@@ -11,7 +11,7 @@
 #include <QVariantMap>
 
 struct ThemeOption {
-    QString id;          // "system", "dark", "light", or "omarchy:<slug>"
+    QString id;          // "system", "dark", "light", "reui", "reui-dark", or "omarchy:<slug>"
     QString slug;        // directory name for omarchy themes
     QString name;        // display label
     QString colorsPath;  // path to colors.toml when file-backed
@@ -30,6 +30,8 @@ class Theme : public QObject {
     Q_PROPERTY(QColor accentBorder READ accentBorder NOTIFY changed)
     Q_PROPERTY(QColor background READ background NOTIFY changed)
     Q_PROPERTY(QColor backgroundBottom READ backgroundBottom NOTIFY changed)
+    Q_PROPERTY(QColor frame READ frame NOTIFY changed)
+    Q_PROPERTY(QColor ring READ ring NOTIFY changed)
     Q_PROPERTY(QColor surface READ surface NOTIFY changed)
     Q_PROPERTY(QColor surfaceElevated READ surfaceElevated NOTIFY changed)
     Q_PROPERTY(QColor keycap READ keycap NOTIFY changed)
@@ -61,6 +63,7 @@ class Theme : public QObject {
     Q_PROPERTY(int radiusOverride READ radiusOverride NOTIFY changed)
     Q_PROPERTY(QString activeThemeId READ activeThemeId NOTIFY changed)
     Q_PROPERTY(QString activeThemeName READ activeThemeName NOTIFY changed)
+    Q_PROPERTY(bool reui READ reui NOTIFY changed)
     Q_PROPERTY(QVariantList availableThemes READ availableThemes NOTIFY availableThemesChanged)
     Q_PROPERTY(QVariantMap colors READ colors NOTIFY changed)
 
@@ -73,6 +76,8 @@ public:
     QColor accentBorder() const { return m_accentBorder; }
     QColor background() const { return m_background; }
     QColor backgroundBottom() const { return m_backgroundBottom; }
+    QColor frame() const { return m_frame; }
+    QColor ring() const { return m_ring; }
     QColor surface() const { return m_surface; }
     QColor surfaceElevated() const { return m_surfaceElevated; }
     QColor keycap() const { return m_keycap; }
@@ -104,6 +109,7 @@ public:
     int radiusOverride() const { return m_radiusOverride; }
     QString activeThemeId() const { return m_activeThemeId; }
     QString activeThemeName() const { return m_activeThemeName; }
+    bool reui() const { return m_reui; }
     QVariantList availableThemes() const { return m_availableThemesVariant; }
     QVariantMap colors() const { return m_colors; }
 
@@ -123,6 +129,7 @@ signals:
 
 private:
     void reloadColors();
+    void applyReuiPalette(bool dark);
     void applyPalette(const QVariantMap &parsed, const QColor &fallbackBg, const QColor &fallbackFg, const QColor &fallbackAccent, bool forceLightValid = false, bool forceLight = false);
     void applyDerivedDefaults();
     void rearmWatcher();
@@ -156,6 +163,8 @@ private:
     QColor m_accentBorder;
     QColor m_background{QStringLiteral("#363336")};
     QColor m_backgroundBottom{QStringLiteral("#2d2b2e")};
+    QColor m_frame{QStringLiteral("#363336")};
+    QColor m_ring{QStringLiteral("#8f898d")};
     QColor m_surface{QStringLiteral("#312e31")};
     QColor m_surfaceElevated{QStringLiteral("#464145")};
     QColor m_keycap{QStringLiteral("#2c292c")};
@@ -181,6 +190,7 @@ private:
     QColor m_orange{QStringLiteral("#d8b68c")};
     QColor m_yellow{QStringLiteral("#a8a2a6")};
     bool m_light = false;
+    bool m_reui = false;
     int m_radius = 12;
     QVariantMap m_colors;
 };

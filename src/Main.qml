@@ -10,13 +10,28 @@ Window {
     title: "Omarchy Launcher"
     flags: Qt.FramelessWindowHint | Qt.Window
 
-    // Soft monochrome radii matching the reference command palette,
-    // while still adapting when Hyprland sets an explicit positive rounding.
-    readonly property int cardRadius: theme.radius > 0 ? Math.min(16, theme.radius) : 12
-    readonly property int rowRadius: Math.max(0, Math.min(8, cardRadius > 0 ? cardRadius - 4 : 0))
-    readonly property int pillRadius: Math.max(0, Math.min(6, cardRadius > 0 ? cardRadius - 6 : 0))
-    readonly property int keyRadius: Math.max(0, Math.min(6, cardRadius > 0 ? cardRadius - 6 : 0))
-    readonly property int rowHeight: backend.compactRows ? 32 : 38
+    // ReUI design-system profile (see docs/REUI-DESIGN.md): 14px cards,
+    // 10px inputs/controls, 8px buttons, 6px command rows/keycaps, 1px hairlines.
+    // Other themes keep the live Omarchy / Hyprland rounding derivation.
+    readonly property bool reui: theme.reui
+    readonly property int cardRadius: reui
+        ? (theme.radiusOverride >= 0 ? Math.min(16, theme.radiusOverride) : 14)
+        : (theme.radius > 0 ? Math.min(16, theme.radius) : 12)
+    readonly property int rowRadius: reui
+        ? Math.max(0, Math.min(8, cardRadius - 8))
+        : Math.max(0, Math.min(8, cardRadius > 0 ? cardRadius - 4 : 0))
+    readonly property int pillRadius: reui
+        ? Math.max(0, Math.min(8, cardRadius - 6))
+        : Math.max(0, Math.min(6, cardRadius > 0 ? cardRadius - 6 : 0))
+    readonly property int keyRadius: reui
+        ? Math.max(0, Math.min(6, cardRadius - 8))
+        : Math.max(0, Math.min(6, cardRadius > 0 ? cardRadius - 6 : 0))
+    readonly property int controlRadius: reui ? Math.min(10, cardRadius) : rowRadius
+    readonly property int rowHeight: backend.compactRows ? 32 : (reui ? 36 : 38)
+    readonly property Gradient legacyCardGradient: Gradient {
+        GradientStop { position: 0.0; color: theme.background }
+        GradientStop { position: 1.0; color: theme.backgroundBottom }
+    }
     readonly property var emojiCategoryTabs: {
         const tabs = []
         if (backend.frequentEmojis.length > 0) {
@@ -86,15 +101,15 @@ Window {
         }
     }
 
-    // Recessed monochrome keycap used in the footer bar and action shortcuts.
+    // Recessed keycap used in the footer bar and action shortcuts.
     component KeyCap: Rectangle {
         property string label: ""
         property bool lifted: false
-        implicitWidth: Math.max(22, capText.implicitWidth + 10)
-        implicitHeight: 22
+        implicitWidth: root.reui ? Math.max(20, capText.implicitWidth + 12) : Math.max(22, capText.implicitWidth + 10)
+        implicitHeight: root.reui ? 20 : 22
         radius: root.keyRadius
-        color: lifted ? theme.pill : theme.keycap
-        border.color: lifted ? theme.pillBorder : theme.keycapBorder
+        color: lifted ? (root.reui ? theme.background : theme.pill) : theme.keycap
+        border.color: lifted ? (root.reui ? theme.border : theme.pillBorder) : theme.keycapBorder
         border.width: 1
 
         Text {
@@ -103,28 +118,39 @@ Window {
             text: parent.label
             textFormat: Text.PlainText
             color: parent.lifted ? theme.foregroundBright : theme.muted
-            font.family: theme.monoFontFamily
-            font.pixelSize: 10
+            font.family: root.reui ? theme.uiFontFamily : theme.monoFontFamily
+            font.pixelSize: root.reui ? 11 : 10
             font.weight: Font.Medium
         }
     }
 
-    // Subtle smoked-graphite monolithic shell with delicate light-catching rim.
+    // ReUI double-hairline frame: muted outer gutter + white inner panel.
+    // Other themes retain the smoked-graphite monolithic shell.
     Rectangle {
         id: card
         anchors.fill: parent
         radius: root.cardRadius
         border.color: theme.border
         border.width: 1
-        gradient: Gradient {
-            GradientStop { position: 0.0; color: theme.background }
-            GradientStop { position: 1.0; color: theme.backgroundBottom }
-        }
+        color: root.reui ? theme.frame : "transparent"
+        gradient: root.reui ? null : root.legacyCardGradient
+    }
+
+    Rectangle {
+        id: innerPanel
+        visible: root.reui
+        anchors.fill: parent
+        anchors.margins: 2
+        radius: root.cardRadius
+        color: theme.background
+        border.color: theme.border
+        border.width: 1
+    }
 
         ColumnLayout {
             visible: !backend.settingsOpen
             anchors.fill: parent
-            anchors.margins: 1
+            anchors.margins: root.reui ? 3 : 1
             spacing: 0
 
             // ── Search Header (minimalist monochrome, generous breathing room) ──
@@ -133,11 +159,42 @@ Window {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 56
 
+                // ReUI focus ring (3px at 50% ring color) behind the command input shell.
+                Rectangle {
+                    id: searchRing
+                    visible: root.reui && searchInput.activeFocus
+                    anchors.fill: searchBox
+                    anchors.margins: -3
+                    radius: searchBox.radius + 3
+                    color: "transparent"
+                    border.width: 3
+                    border.color: theme.ring
+                    opacity: 0.5
+                }
+
+                // ReUI input/command shell: 1px hairline, 10px radius, focused border -> ring color.
+                Rectangle {
+                    id: searchBox
+                    visible: root.reui
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    anchors.leftMargin: 12
+                    anchors.rightMargin: 12
+                    anchors.topMargin: 10
+                    anchors.bottomMargin: 10
+                    radius: root.controlRadius
+                    color: theme.background
+                    border.width: 1
+                    border.color: searchInput.activeFocus ? theme.ring : theme.border
+                }
+
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: 18
-                    anchors.rightMargin: 16
-                    spacing: 12
+                    anchors.leftMargin: root.reui ? 22 : 18
+                    anchors.rightMargin: root.reui ? 20 : 16
+                    spacing: root.reui ? 8 : 12
 
                     // Subtle search or active mode glyph
                     Text {
@@ -147,9 +204,11 @@ Window {
                                  : (backend.clipboardMode ? "\u{F0147}"
                                     : (backend.emojiMode ? "\u{F01F5}" : "\u{F0349}")))
                         textFormat: Text.PlainText
-                        color: (backend.bookmarkMode || backend.fileMode || backend.clipboardMode || backend.emojiMode || backend.googleMode) ? theme.accent : theme.dim
-                        font.family: theme.monoFontFamily
-                        font.pixelSize: 17
+                        color: (backend.bookmarkMode || backend.fileMode || backend.clipboardMode || backend.emojiMode || backend.googleMode)
+                               ? theme.accent
+                               : (root.reui ? theme.muted : theme.dim)
+                        font.family: root.reui ? theme.uiFontFamily : theme.monoFontFamily
+                        font.pixelSize: root.reui ? 16 : 17
                         Layout.alignment: Qt.AlignVCenter
                     }
 
@@ -223,9 +282,9 @@ Window {
                                      ? "Search apps, windows, files, math, or " + backend.googleSearchPrefix + " to Google"
                                      : "Search apps, windows, files, math, or commands")
                             textFormat: Text.PlainText
-                            color: theme.dim
+                            color: root.reui ? theme.muted : theme.dim
                             font.family: theme.uiFontFamily
-                            font.pixelSize: 15
+                            font.pixelSize: root.reui ? 14 : 15
                             elide: Text.ElideRight
                         }
 
@@ -235,10 +294,10 @@ Window {
                             anchors.verticalCenter: parent.verticalCenter
                             width: parent.width
                             color: theme.foregroundBright
-                            selectionColor: theme.pill
-                            selectedTextColor: theme.foregroundBright
+                            selectionColor: root.reui ? theme.accent : theme.pill
+                            selectedTextColor: root.reui ? theme.accentForeground : theme.foregroundBright
                             font.family: theme.uiFontFamily
-                            font.pixelSize: 15
+                            font.pixelSize: root.reui ? 14 : 15
                             clip: true
                             focus: true
                             text: backend.actionsOpen ? backend.actionQuery : backend.query
@@ -319,8 +378,8 @@ Window {
                         Layout.alignment: Qt.AlignVCenter
                         Layout.preferredWidth: 24
                         Layout.preferredHeight: 24
-                        radius: root.keyRadius
-                        color: clearHover.hovered ? theme.selection : "transparent"
+                        radius: root.reui ? Math.min(8, root.controlRadius) : root.keyRadius
+                        color: clearHover.hovered ? (root.reui ? theme.pill : theme.selection) : "transparent"
 
                         HoverHandler {
                             id: clearHover
@@ -344,14 +403,16 @@ Window {
                         }
                     }
 
-                    // Lifted corner shortcut chip (mirrors ⌘/ slot in the reference)
+                    // Corner shortcut chip: ReUI outline button (32px scale -> 28px in 36px shell).
                     Rectangle {
                         Layout.alignment: Qt.AlignVCenter
-                        Layout.preferredWidth: Math.max(30, headerBadgeText.implicitWidth + 12)
-                        Layout.preferredHeight: 26
-                        radius: root.keyRadius
-                        color: headerBadgeHover.hovered ? theme.pill : theme.surfaceElevated
-                        border.color: theme.pillBorder
+                        Layout.preferredWidth: Math.max(root.reui ? 32 : 30, headerBadgeText.implicitWidth + 12)
+                        Layout.preferredHeight: root.reui ? 28 : 26
+                        radius: root.reui ? Math.min(8, root.controlRadius) : root.keyRadius
+                        color: root.reui
+                               ? (headerBadgeHover.hovered ? theme.pill : theme.background)
+                               : (headerBadgeHover.hovered ? theme.pill : theme.surfaceElevated)
+                        border.color: root.reui ? theme.border : theme.pillBorder
                         border.width: 1
 
                         HoverHandler {
@@ -379,7 +440,7 @@ Window {
                             text: backend.actionsOpen ? "esc" : "^K"
                             textFormat: Text.PlainText
                             color: headerBadgeHover.hovered ? theme.foregroundBright : theme.muted
-                            font.family: theme.monoFontFamily
+                            font.family: root.reui ? theme.uiFontFamily : theme.monoFontFamily
                             font.pixelSize: 11
                             font.weight: Font.Medium
                         }
@@ -389,11 +450,11 @@ Window {
                     Rectangle {
                         objectName: "settingsHeaderButton"
                         Layout.alignment: Qt.AlignVCenter
-                        Layout.preferredWidth: 26
-                        Layout.preferredHeight: 26
-                        radius: root.keyRadius
+                        Layout.preferredWidth: root.reui ? 28 : 26
+                        Layout.preferredHeight: root.reui ? 28 : 26
+                        radius: root.reui ? Math.min(8, root.controlRadius) : root.keyRadius
                         color: settingsBtnHover.hovered ? theme.pill : "transparent"
-                        border.color: settingsBtnHover.hovered ? theme.pillBorder : "transparent"
+                        border.color: settingsBtnHover.hovered ? (root.reui ? theme.border : theme.pillBorder) : "transparent"
                         border.width: 1
 
                         HoverHandler {
@@ -408,8 +469,8 @@ Window {
                             anchors.centerIn: parent
                             text: "\u{F0493}"
                             textFormat: Text.PlainText
-                            color: settingsBtnHover.hovered ? theme.foregroundBright : theme.dim
-                            font.family: theme.monoFontFamily
+                            color: settingsBtnHover.hovered ? theme.foregroundBright : (root.reui ? theme.muted : theme.dim)
+                            font.family: root.reui ? theme.uiFontFamily : theme.monoFontFamily
                             font.pixelSize: 14
                         }
                     }
@@ -703,8 +764,8 @@ Window {
                         id: resultList
                         objectName: "resultList"
                         anchors.fill: parent
-                        anchors.topMargin: 6
-                        anchors.bottomMargin: 6
+                        anchors.topMargin: root.reui ? 8 : 6
+                        anchors.bottomMargin: root.reui ? 8 : 6
                         clip: true
                         model: backend.emojiMode ? [] : backend.results
                         currentIndex: backend.selectedIndex
@@ -748,11 +809,11 @@ Window {
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: rowWrap.modelData.groupLabel
                                     textFormat: Text.PlainText
-                                    color: theme.dim
+                                    color: root.reui ? theme.muted : theme.dim
                                     font.family: theme.uiFontFamily
-                                    font.pixelSize: 10
+                                    font.pixelSize: root.reui ? 11 : 10
                                     font.weight: Font.Medium
-                                    font.letterSpacing: 0.7
+                                    font.letterSpacing: root.reui ? 1.2 : 0.7
                                 }
 
                                 Text {
@@ -761,9 +822,9 @@ Window {
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: "Clear"
                                     textFormat: Text.PlainText
-                                    color: clearSectionHover.hovered ? theme.foregroundBright : theme.dim
+                                    color: clearSectionHover.hovered ? theme.foregroundBright : (root.reui ? theme.muted : theme.dim)
                                     font.family: theme.uiFontFamily
-                                    font.pixelSize: 10
+                                    font.pixelSize: root.reui ? 11 : 10
                                     font.weight: Font.Medium
 
                                     HoverHandler {
@@ -791,7 +852,7 @@ Window {
                                 color: rowWrap.isSelected
                                        ? theme.selection
                                        : (rowHover.hovered ? theme.selectionHover : "transparent")
-                                border.width: rowWrap.isSelected ? 1 : 0
+                                border.width: rowWrap.isSelected && !root.reui ? 1 : 0
                                 border.color: theme.borderSubtle
 
                                 HoverHandler {
@@ -804,15 +865,15 @@ Window {
 
                                 RowLayout {
                                     anchors.fill: parent
-                                    anchors.leftMargin: 10
-                                    anchors.rightMargin: 10
-                                    spacing: 11
+                                    anchors.leftMargin: root.reui ? 8 : 10
+                                    anchors.rightMargin: root.reui ? 8 : 10
+                                    spacing: root.reui ? 8 : 11
 
                                     // Real app icon when resolved, else crisp monochrome glyph
                                     Item {
                                         visible: backend.showIcons
-                                        Layout.preferredWidth: 20
-                                        Layout.preferredHeight: 20
+                                        Layout.preferredWidth: root.reui ? 18 : 20
+                                        Layout.preferredHeight: root.reui ? 18 : 20
                                         Layout.alignment: Qt.AlignVCenter
 
                                         Image {
@@ -835,8 +896,8 @@ Window {
                                             color: rowWrap.modelData.kind === "CALC"
                                                    ? theme.accent
                                                    : (rowWrap.isSelected ? theme.foregroundBright : theme.muted)
-                                            font.family: theme.monoFontFamily
-                                            font.pixelSize: 15
+                                            font.family: root.reui ? theme.uiFontFamily : theme.monoFontFamily
+                                            font.pixelSize: root.reui ? 14 : 15
                                         }
                                     }
 
@@ -883,7 +944,7 @@ Window {
                                             Layout.minimumWidth: 0
                                             text: rowWrap.modelData.detail
                                             textFormat: Text.PlainText
-                                            color: theme.dim
+                                            color: root.reui ? theme.muted : theme.dim
                                             font.family: theme.uiFontFamily
                                             font.pixelSize: 12
                                             elide: Text.ElideMiddle
@@ -901,16 +962,17 @@ Window {
                                         font.pixelSize: 10
                                     }
 
-                                    // Soft rounded action pill on selected row ("Jump to..." style)
+                                    // Primary-text action pill on the selected row.
+                                    // ReUI uses the filled 8px primary button (accent bg, accentForeground text).
                                     Rectangle {
                                         visible: rowWrap.isSelected && rowWrap.modelData.verb.length > 0
                                         Layout.alignment: Qt.AlignVCenter
-                                        radius: root.pillRadius
-                                        color: theme.pill
-                                        border.color: theme.pillBorder
+                                        radius: root.reui ? Math.min(8, root.controlRadius) : root.pillRadius
+                                        color: root.reui ? theme.accent : theme.pill
+                                        border.color: root.reui ? theme.accent : theme.pillBorder
                                         border.width: 1
-                                        implicitWidth: verbLabel.implicitWidth + 16
-                                        implicitHeight: 22
+                                        implicitWidth: verbLabel.implicitWidth + (root.reui ? 20 : 16)
+                                        implicitHeight: root.reui ? 24 : 22
 
                                         Text {
                                             id: verbLabel
@@ -919,9 +981,9 @@ Window {
                                                   ? "Jump to"
                                                   : rowWrap.modelData.verb
                                             textFormat: Text.PlainText
-                                            color: theme.foregroundBright
+                                            color: root.reui ? theme.accentForeground : theme.foregroundBright
                                             font.family: theme.uiFontFamily
-                                            font.pixelSize: 11
+                                            font.pixelSize: root.reui ? 12 : 11
                                             font.weight: Font.Medium
                                         }
                                     }
@@ -934,7 +996,7 @@ Window {
                                         Layout.alignment: Qt.AlignVCenter
                                         text: "\u{F0142}"
                                         textFormat: Text.PlainText
-                                        color: theme.dim
+                                        color: root.reui ? theme.muted : theme.dim
                                         font.family: theme.monoFontFamily
                                         font.pixelSize: 13
                                     }
@@ -956,14 +1018,33 @@ Window {
                         opacity: 0.45
                     }
 
-                    // Calm monochrome empty state
+                    // Calm empty state (ReUI: 40px muted icon tile, 10px radius).
                     ColumnLayout {
                         anchors.centerIn: parent
                         width: parent.width - 64
                         visible: backend.resultCount === 0
-                        spacing: 6
+                        spacing: root.reui ? 10 : 6
+
+                        Rectangle {
+                            visible: root.reui
+                            Layout.alignment: Qt.AlignHCenter
+                            Layout.preferredWidth: 40
+                            Layout.preferredHeight: 40
+                            radius: root.controlRadius
+                            color: theme.keycap
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: backend.windowsAvailable ? "\u{F0349}" : "\u{F0026}"
+                                textFormat: Text.PlainText
+                                color: backend.windowsAvailable ? theme.foreground : theme.warning
+                                font.family: theme.monoFontFamily
+                                font.pixelSize: 20
+                            }
+                        }
 
                         Text {
+                            visible: !root.reui
                             Layout.alignment: Qt.AlignHCenter
                             text: backend.windowsAvailable ? "\u{F0349}" : "\u{F0026}"
                             textFormat: Text.PlainText
@@ -999,7 +1080,7 @@ Window {
                                               ? "Try a shorter keyword or press Ctrl+U to clear"
                                               : "Installed applications and system controls remain available"))))
                             textFormat: Text.PlainText
-                            color: theme.dim
+                            color: root.reui ? theme.muted : theme.dim
                             font.family: theme.uiFontFamily
                             font.pixelSize: 12
                         }
@@ -1016,19 +1097,19 @@ Window {
 
                     RowLayout {
                         Layout.fillWidth: true
-                        Layout.leftMargin: 18
-                        Layout.rightMargin: 18
-                        Layout.topMargin: 2
-                        Layout.bottomMargin: 2
+                        Layout.leftMargin: root.reui ? 16 : 18
+                        Layout.rightMargin: root.reui ? 16 : 18
+                        Layout.topMargin: root.reui ? 4 : 2
+                        Layout.bottomMargin: root.reui ? 4 : 2
 
                         Text {
                             text: "ACTIONS"
                             textFormat: Text.PlainText
-                            color: theme.dim
+                            color: root.reui ? theme.muted : theme.dim
                             font.family: theme.uiFontFamily
-                            font.pixelSize: 10
+                            font.pixelSize: root.reui ? 11 : 10
                             font.weight: Font.Medium
-                            font.letterSpacing: 0.7
+                            font.letterSpacing: root.reui ? 1.2 : 0.7
                         }
 
                         Item { Layout.fillWidth: true }
@@ -1064,18 +1145,18 @@ Window {
                             readonly property bool isSelected: index === backend.actionSelectedIndex
 
                             width: actionList.width
-                            height: 40
+                            height: root.reui ? 36 : 40
 
                             Rectangle {
                                 x: 8
                                 y: 0
                                 width: actWrap.width - 16
-                                height: 40
+                                height: root.reui ? 36 : 40
                                 radius: root.rowRadius
                                 color: actWrap.isSelected
                                        ? theme.selection
                                        : (actHover.hovered ? theme.selectionHover : "transparent")
-                                border.width: actWrap.isSelected ? 1 : 0
+                                border.width: actWrap.isSelected && !root.reui ? 1 : 0
                                 border.color: theme.borderSubtle
 
                                 HoverHandler {
@@ -1088,9 +1169,9 @@ Window {
 
                                 RowLayout {
                                     anchors.fill: parent
-                                    anchors.leftMargin: 10
-                                    anchors.rightMargin: 10
-                                    spacing: 11
+                                    anchors.leftMargin: root.reui ? 8 : 10
+                                    anchors.rightMargin: root.reui ? 8 : 10
+                                    spacing: root.reui ? 8 : 11
 
                                     // Naked monochrome outline glyph
                                     Text {
@@ -1100,8 +1181,8 @@ Window {
                                         text: actWrap.modelData.icon
                                         textFormat: Text.PlainText
                                         color: actWrap.isSelected ? theme.foregroundBright : theme.muted
-                                        font.family: theme.monoFontFamily
-                                        font.pixelSize: 15
+                                        font.family: root.reui ? theme.uiFontFamily : theme.monoFontFamily
+                                        font.pixelSize: root.reui ? 14 : 15
                                     }
 
                                     RowLayout {
@@ -1125,7 +1206,7 @@ Window {
                                             Layout.minimumWidth: 0
                                             text: actWrap.modelData.detail
                                             textFormat: Text.PlainText
-                                            color: theme.dim
+                                            color: root.reui ? theme.muted : theme.dim
                                             font.family: theme.uiFontFamily
                                             font.pixelSize: 12
                                             elide: Text.ElideMiddle
@@ -1194,12 +1275,12 @@ Window {
 
                 visible: backend.emojiMode && !backend.actionsOpen
                 Layout.fillWidth: true
-                Layout.preferredHeight: 46
+                Layout.preferredHeight: root.reui ? 44 : 46
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: 16
-                    anchors.rightMargin: 16
+                    anchors.leftMargin: root.reui ? 12 : 16
+                    anchors.rightMargin: root.reui ? 12 : 16
                     spacing: 11
 
                     Rectangle {
@@ -1227,7 +1308,7 @@ Window {
                         Layout.minimumWidth: 0
                         text: emojiPreviewBar.previewLabel.length > 0 ? emojiPreviewBar.previewLabel : "No matching emoji"
                         textFormat: Text.PlainText
-                        color: emojiPreviewBar.previewLabel.length > 0 ? theme.foregroundBright : theme.dim
+                        color: emojiPreviewBar.previewLabel.length > 0 ? theme.foregroundBright : (root.reui ? theme.muted : theme.dim)
                         font.family: theme.uiFontFamily
                         font.pixelSize: 13
                         font.weight: Font.Medium
@@ -1243,7 +1324,7 @@ Window {
                         Text {
                             text: "copy"
                             textFormat: Text.PlainText
-                            color: theme.dim
+                            color: root.reui ? theme.muted : theme.dim
                             font.family: theme.uiFontFamily
                             font.pixelSize: 12
                         }
@@ -1255,13 +1336,13 @@ Window {
             Item {
                 visible: backend.showFooterHints && !(backend.emojiMode && !backend.actionsOpen)
                 Layout.fillWidth: true
-                Layout.preferredHeight: 42
+                Layout.preferredHeight: root.reui ? 40 : 42
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: 16
-                    anchors.rightMargin: 16
-                    spacing: 14
+                    anchors.leftMargin: root.reui ? 12 : 16
+                    anchors.rightMargin: root.reui ? 12 : 16
+                    spacing: root.reui ? 12 : 14
 
                     // ↑ ↓ navigate
                     RowLayout {
@@ -1273,7 +1354,7 @@ Window {
                         Text {
                             text: "navigate"
                             textFormat: Text.PlainText
-                            color: theme.dim
+                            color: root.reui ? theme.muted : theme.dim
                             font.family: theme.uiFontFamily
                             font.pixelSize: 12
                             leftPadding: 2
@@ -1289,7 +1370,7 @@ Window {
                         Text {
                             text: root.primaryVerbLabel()
                             textFormat: Text.PlainText
-                            color: theme.dim
+                            color: root.reui ? theme.muted : theme.dim
                             font.family: theme.uiFontFamily
                             font.pixelSize: 12
                         }
@@ -1303,7 +1384,7 @@ Window {
                         Text {
                             text: backend.actionsOpen ? "back" : "close"
                             textFormat: Text.PlainText
-                            color: theme.dim
+                            color: root.reui ? theme.muted : theme.dim
                             font.family: theme.uiFontFamily
                             font.pixelSize: 12
                         }
@@ -1330,7 +1411,7 @@ Window {
                         Text {
                             text: "actions"
                             textFormat: Text.PlainText
-                            color: actionsHintHover.hovered ? theme.foregroundBright : theme.dim
+                            color: actionsHintHover.hovered ? theme.foregroundBright : (root.reui ? theme.muted : theme.dim)
                             font.family: theme.uiFontFamily
                             font.pixelSize: 12
                         }
@@ -1355,7 +1436,7 @@ Window {
                         Text {
                             text: "parent"
                             textFormat: Text.PlainText
-                            color: parentHintHover.hovered ? theme.foregroundBright : theme.dim
+                            color: parentHintHover.hovered ? theme.foregroundBright : (root.reui ? theme.muted : theme.dim)
                             font.family: theme.uiFontFamily
                             font.pixelSize: 12
                         }
@@ -1383,7 +1464,7 @@ Window {
                         Text {
                             text: "files"
                             textFormat: Text.PlainText
-                            color: fileHintHover.hovered ? theme.foregroundBright : theme.dim
+                            color: fileHintHover.hovered ? theme.foregroundBright : (root.reui ? theme.muted : theme.dim)
                             font.family: theme.uiFontFamily
                             font.pixelSize: 12
                         }
@@ -1408,7 +1489,7 @@ Window {
                         Text {
                             text: "emoji"
                             textFormat: Text.PlainText
-                            color: emojiHintHover.hovered ? theme.foregroundBright : theme.dim
+                            color: emojiHintHover.hovered ? theme.foregroundBright : (root.reui ? theme.muted : theme.dim)
                             font.family: theme.uiFontFamily
                             font.pixelSize: 12
                         }
@@ -1433,7 +1514,7 @@ Window {
                         Text {
                             text: "clip"
                             textFormat: Text.PlainText
-                            color: clipHintHover.hovered ? theme.foregroundBright : theme.dim
+                            color: clipHintHover.hovered ? theme.foregroundBright : (root.reui ? theme.muted : theme.dim)
                             font.family: theme.uiFontFamily
                             font.pixelSize: 12
                         }
@@ -1458,7 +1539,7 @@ Window {
                         Text {
                             text: "bookmarks"
                             textFormat: Text.PlainText
-                            color: bmHintHover.hovered ? theme.foregroundBright : theme.dim
+                            color: bmHintHover.hovered ? theme.foregroundBright : (root.reui ? theme.muted : theme.dim)
                             font.family: theme.uiFontFamily
                             font.pixelSize: 12
                         }
@@ -1483,7 +1564,7 @@ Window {
                         Text {
                             text: "google"
                             textFormat: Text.PlainText
-                            color: googleHintHover.hovered ? theme.foregroundBright : theme.dim
+                            color: googleHintHover.hovered ? theme.foregroundBright : (root.reui ? theme.muted : theme.dim)
                             font.family: theme.uiFontFamily
                             font.pixelSize: 12
                         }
@@ -1508,10 +1589,9 @@ Window {
         Loader {
             id: settingsLoader
             anchors.fill: parent
-            anchors.margins: 1
+            anchors.margins: root.reui ? 3 : 1
             active: backend.settingsOpen
             visible: backend.settingsOpen
             source: "qrc:/SettingsView.qml"
         }
-    }
 }

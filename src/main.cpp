@@ -11,6 +11,7 @@
 #include <QImage>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <QQuickItem>
 #include <QQuickWindow>
 #include <QSize>
 #include <QStringList>
@@ -208,6 +209,8 @@ int main(int argc, char *argv[]) {
 
     const QString lookShotPath = qEnvironmentVariable("OMARCHY_LOOK_SCREENSHOT");
     if (!lookShotPath.isEmpty()) {
+        if (const QString lookTheme = qEnvironmentVariable("OMARCHY_LOOK_THEME"); !lookTheme.isEmpty())
+            theme.setThemeSelection(lookTheme);
         if (const QString lookRadius = qEnvironmentVariable("OMARCHY_LOOK_RADIUS"); !lookRadius.isEmpty())
             theme.setRadiusForPreview(lookRadius.toInt());
         if (const QString lookQuery = qEnvironmentVariable("OMARCHY_LOOK_QUERY"); !lookQuery.isEmpty())
@@ -218,6 +221,12 @@ int main(int argc, char *argv[]) {
             backend.openActions();
         if (qEnvironmentVariableIntValue("OMARCHY_LOOK_SETTINGS") > 0)
             backend.openSettings();
+        if (const int lookTab = qEnvironmentVariableIntValue("OMARCHY_LOOK_TAB"); lookTab > 0) {
+            QTimer::singleShot(60, win, [win, lookTab]() {
+                if (auto *settingsView = win->findChild<QQuickItem *>(QStringLiteral("settingsView")))
+                    settingsView->setProperty("activeTab", lookTab);
+            });
+        }
         if (const QString lookKeys = qEnvironmentVariable("OMARCHY_LOOK_KEYS"); !lookKeys.isEmpty()) {
             const QStringList tokens = lookKeys.split(QLatin1Char(' '), Qt::SkipEmptyParts);
             for (const QString &tok : tokens) {
@@ -233,7 +242,7 @@ int main(int argc, char *argv[]) {
         }
         win->setColor(Qt::transparent);
         win->show();
-        QTimer::singleShot(120, &app, [win, lookShotPath]() {
+        QTimer::singleShot(160, &app, [win, lookShotPath]() {
             const QImage img = win->grabWindow();
             if (!img.save(lookShotPath)) {
                 QTextStream(stderr) << "error: failed to save screenshot to " << lookShotPath << '\n';

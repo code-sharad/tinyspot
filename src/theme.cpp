@@ -160,6 +160,8 @@ void Theme::refreshAvailableThemes() {
     opts.push_back({QStringLiteral("system"), {}, QStringLiteral("Follow Omarchy"), m_themeFile, sysBg, sysFg, sysAccent, sysLight, false});
     opts.push_back({QStringLiteral("dark"), {}, QStringLiteral("Graphite Dark"), {}, QColor(QStringLiteral("#1c1c1e")), QColor(QStringLiteral("#e4e4e7")), QColor(QStringLiteral("#a1a1aa")), false, false});
     opts.push_back({QStringLiteral("light"), {}, QStringLiteral("Paper Light"), {}, QColor(QStringLiteral("#f5f5f7")), QColor(QStringLiteral("#1d1d1f")), QColor(QStringLiteral("#3f3f46")), true, false});
+    opts.push_back({QStringLiteral("reui"), {}, QStringLiteral("ReUI Light"), {}, QColor(QStringLiteral("#ffffff")), QColor(QStringLiteral("#0a0a0a")), QColor(QStringLiteral("#171717")), true, false});
+    opts.push_back({QStringLiteral("reui-dark"), {}, QStringLiteral("ReUI Dark"), {}, QColor(QStringLiteral("#0a0a0a")), QColor(QStringLiteral("#fafafa")), QColor(QStringLiteral("#e5e5e5")), false, false});
 
     // Installed Omarchy themes (user dir takes precedence over system dir).
     QSet<QString> seenSlugs;
@@ -228,6 +230,12 @@ void Theme::setThemeSelection(const QString &themeId) {
     } else if (cleaned == QLatin1String("light")) {
         nextId = QStringLiteral("light");
         nextName = QStringLiteral("Paper Light");
+    } else if (cleaned == QLatin1String("reui")) {
+        nextId = QStringLiteral("reui");
+        nextName = QStringLiteral("ReUI Light");
+    } else if (cleaned == QLatin1String("reui-dark")) {
+        nextId = QStringLiteral("reui-dark");
+        nextName = QStringLiteral("ReUI Dark");
     } else if (cleaned.startsWith(QLatin1String("omarchy:"))) {
         bool found = false;
         for (const ThemeOption &o : m_themeOptions) {
@@ -354,13 +362,114 @@ QColor Theme::ensureContrast(const QColor &fg, const QColor &bg, double minRatio
 }
 
 void Theme::applyDerivedDefaults() {
+    m_reui = false;
+    m_frame = m_background;
+    m_ring = blend(m_background, m_foreground, 0.45);
     m_accentSoft = blend(m_background, m_accent, m_light ? 0.10 : 0.14);
     m_accentBorder = blend(m_background, m_accent, m_light ? 0.28 : 0.34);
     m_warningSoft = blend(m_background, m_warning, m_light ? 0.10 : 0.12);
     m_warningBorder = blend(m_background, m_warning, m_light ? 0.30 : 0.36);
 }
 
+void Theme::applyReuiPalette(bool dark) {
+    m_light = !dark;
+    m_reui = true;
+
+    if (!dark) {
+        m_background = QColor(QStringLiteral("#ffffff"));
+        m_backgroundBottom = QColor(QStringLiteral("#ffffff"));
+        m_frame = QColor(QStringLiteral("#f5f5f5"));
+        m_ring = QColor(QStringLiteral("#a1a1a1"));
+        m_surface = QColor(QStringLiteral("#ffffff"));
+        m_surfaceElevated = QColor(QStringLiteral("#ffffff"));
+        m_keycap = QColor(QStringLiteral("#f5f5f5"));
+        m_keycapBorder = QColor(0, 0, 0, 0);
+        m_pill = QColor(QStringLiteral("#f5f5f5"));
+        m_pillBorder = QColor(QStringLiteral("#e5e5e5"));
+        m_foreground = QColor(QStringLiteral("#0a0a0a"));
+        m_foregroundBright = QColor(QStringLiteral("#0a0a0a"));
+        m_muted = QColor(QStringLiteral("#696969"));
+        m_dim = QColor(QStringLiteral("#737373"));
+        m_selection = QColor(QStringLiteral("#f5f5f5"));
+        m_selectionHover = QColor(QStringLiteral("#fafafa"));
+        m_border = QColor(QStringLiteral("#e5e5e5"));
+        m_borderSubtle = QColor(QStringLiteral("#e5e5e5"));
+        m_accent = QColor(QStringLiteral("#171717"));
+        m_accentForeground = QColor(QStringLiteral("#fafafa"));
+        m_accentSoft = QColor(QStringLiteral("#f5f5f5"));
+        m_accentBorder = QColor(QStringLiteral("#e5e5e5"));
+        m_warning = QColor(QStringLiteral("#a16207"));
+        m_warningSoft = QColor(QStringLiteral("#fefce8"));
+        m_warningBorder = QColor(QStringLiteral("#fde68a"));
+        m_danger = QColor(QStringLiteral("#e40014"));
+        m_blue = QColor(QStringLiteral("#696969"));
+        m_cyan = QColor(QStringLiteral("#696969"));
+        m_green = QColor(QStringLiteral("#696969"));
+        m_magenta = QColor(QStringLiteral("#696969"));
+        m_orange = m_warning;
+        m_yellow = QColor(QStringLiteral("#696969"));
+        m_colors = QVariantMap{
+            {QStringLiteral("mode"), QStringLiteral("light")},
+            {QStringLiteral("background"), QStringLiteral("#ffffff")},
+            {QStringLiteral("foreground"), QStringLiteral("#0a0a0a")},
+            {QStringLiteral("accent"), QStringLiteral("#171717")},
+            {QStringLiteral("border"), QStringLiteral("#e5e5e5")},
+            {QStringLiteral("muted"), QStringLiteral("#f5f5f5")},
+            {QStringLiteral("ring"), QStringLiteral("#a1a1a1")},
+        };
+    } else {
+        m_background = QColor(QStringLiteral("#0a0a0a"));
+        m_backgroundBottom = QColor(QStringLiteral("#0a0a0a"));
+        m_frame = QColor(QStringLiteral("#161616"));
+        m_ring = QColor(QStringLiteral("#737373"));
+        m_surface = QColor(QStringLiteral("#171717"));
+        m_surfaceElevated = QColor(QStringLiteral("#262626"));
+        m_keycap = QColor(QStringLiteral("#262626"));
+        m_keycapBorder = QColor(0, 0, 0, 0);
+        m_pill = QColor(QStringLiteral("#262626"));
+        m_pillBorder = QColor(255, 255, 255, 26);
+        m_foreground = QColor(QStringLiteral("#fafafa"));
+        m_foregroundBright = QColor(QStringLiteral("#fafafa"));
+        m_muted = QColor(QStringLiteral("#a1a1a1"));
+        m_dim = QColor(QStringLiteral("#8a8a8a"));
+        m_selection = QColor(QStringLiteral("#262626"));
+        m_selectionHover = QColor(QStringLiteral("#161616"));
+        m_border = QColor(255, 255, 255, 26);
+        m_borderSubtle = QColor(255, 255, 255, 18);
+        m_accent = QColor(QStringLiteral("#e5e5e5"));
+        m_accentForeground = QColor(QStringLiteral("#171717"));
+        m_accentSoft = QColor(QStringLiteral("#262626"));
+        m_accentBorder = QColor(255, 255, 255, 38);
+        m_warning = QColor(QStringLiteral("#facc15"));
+        m_warningSoft = QColor(QStringLiteral("#2a2308"));
+        m_warningBorder = QColor(QStringLiteral("#5c4a0b"));
+        m_danger = QColor(QStringLiteral("#ff6568"));
+        m_blue = QColor(QStringLiteral("#a1a1a1"));
+        m_cyan = QColor(QStringLiteral("#a1a1a1"));
+        m_green = QColor(QStringLiteral("#a1a1a1"));
+        m_magenta = QColor(QStringLiteral("#a1a1a1"));
+        m_orange = m_warning;
+        m_yellow = QColor(QStringLiteral("#a1a1a1"));
+        m_colors = QVariantMap{
+            {QStringLiteral("mode"), QStringLiteral("dark")},
+            {QStringLiteral("background"), QStringLiteral("#0a0a0a")},
+            {QStringLiteral("foreground"), QStringLiteral("#fafafa")},
+            {QStringLiteral("accent"), QStringLiteral("#e5e5e5")},
+            {QStringLiteral("border"), QStringLiteral("#ffffff1a")},
+            {QStringLiteral("muted"), QStringLiteral("#262626")},
+            {QStringLiteral("ring"), QStringLiteral("#737373")},
+        };
+    }
+
+    emit changed();
+}
+
 void Theme::reloadColors() {
+    if (m_activeThemeId == QLatin1String("reui") || m_activeThemeId == QLatin1String("reui-dark")) {
+        applyReuiPalette(m_activeThemeId == QLatin1String("reui-dark"));
+        return;
+    }
+
     if (m_activeThemeId == QLatin1String("dark")) {
         QVariantMap parsed;
         parsed.insert(QStringLiteral("mode"), QStringLiteral("dark"));
@@ -489,8 +598,11 @@ void Theme::applyPalette(const QVariantMap &parsed,
     const QColor iconNeutral = muted;
 
     m_colors = parsed;
+    m_reui = false;
     m_background = bg;
     m_backgroundBottom = bgBottom;
+    m_frame = bg;
+    m_ring = blend(bg, fg, isLight ? 0.45 : 0.5);
     m_surface = surface;
     m_surfaceElevated = surfaceElevated;
     m_keycap = keycap;

@@ -15,7 +15,8 @@
 namespace {
 
 bool isSafeThemeId(const QString &id) {
-    if (id == QLatin1String("system") || id == QLatin1String("dark") || id == QLatin1String("light"))
+    if (id == QLatin1String("system") || id == QLatin1String("dark") || id == QLatin1String("light") ||
+        id == QLatin1String("reui") || id == QLatin1String("reui-dark"))
         return true;
     constexpr QLatin1String kPrefix("omarchy:");
     if (!id.startsWith(kPrefix))

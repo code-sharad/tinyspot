@@ -6,27 +6,43 @@ Item {
     objectName: "settingsView"
 
     property int activeTab: 0
-    readonly property int cardRadius: theme.radius > 0 ? Math.min(16, theme.radius) : 12
-    readonly property int rowRadius: Math.max(0, Math.min(8, cardRadius > 0 ? cardRadius - 4 : 0))
-    readonly property int pillRadius: Math.max(0, Math.min(6, cardRadius > 0 ? cardRadius - 6 : 0))
-    readonly property int keyRadius: Math.max(0, Math.min(6, cardRadius > 0 ? cardRadius - 6 : 0))
+    readonly property bool reui: theme.reui
+    readonly property int cardRadius: reui
+        ? (theme.radiusOverride >= 0 ? Math.min(16, theme.radiusOverride) : 14)
+        : (theme.radius > 0 ? Math.min(16, theme.radius) : 12)
+    readonly property int rowRadius: reui
+        ? Math.max(0, Math.min(8, cardRadius - 8))
+        : Math.max(0, Math.min(8, cardRadius > 0 ? cardRadius - 4 : 0))
+    readonly property int pillRadius: reui
+        ? Math.max(0, Math.min(8, cardRadius - 6))
+        : Math.max(0, Math.min(6, cardRadius > 0 ? cardRadius - 6 : 0))
+    readonly property int keyRadius: reui
+        ? Math.max(0, Math.min(6, cardRadius - 8))
+        : Math.max(0, Math.min(6, cardRadius > 0 ? cardRadius - 6 : 0))
+    readonly property int controlRadius: reui ? Math.min(10, cardRadius) : rowRadius
+    readonly property int buttonRadius: reui ? Math.min(8, cardRadius) : pillRadius
+    readonly property int panelRadius: reui ? Math.min(10, cardRadius) : rowRadius
     property string systemApplyNote: ""
     property string customPathError: ""
     property string fileRootError: ""
 
-    // Inline toggle switch matching the calm monochrome palette
+    function hoveredSurface(base) {
+        return reui ? (theme.light ? Qt.darker(base, 1.05) : Qt.lighter(base, 1.18)) : theme.pill
+    }
+
+    // Inline toggle switch (ReUI: 32x18 track, 14px thumb, primary checked fill).
     component ToggleSwitch: Item {
         id: swRoot
         property bool checked: false
         signal toggled(bool next)
 
-        implicitWidth: 34
-        implicitHeight: 20
+        implicitWidth: settingsRoot.reui ? 32 : 34
+        implicitHeight: settingsRoot.reui ? 18 : 20
 
         Rectangle {
             id: swTrack
             anchors.fill: parent
-            radius: 10
+            radius: height / 2
             color: swRoot.checked ? theme.accent : theme.keycap
             border.color: swRoot.checked ? theme.accent : theme.border
             border.width: 1
@@ -35,9 +51,11 @@ Item {
                 width: 14
                 height: 14
                 radius: 7
-                y: 3
-                x: swRoot.checked ? swTrack.width - width - 3 : 3
-                color: swRoot.checked ? theme.accentForeground : theme.muted
+                y: settingsRoot.reui ? 2 : 3
+                x: swRoot.checked ? swTrack.width - width - y : y
+                color: swRoot.checked
+                       ? theme.accentForeground
+                       : (settingsRoot.reui ? (theme.light ? theme.background : theme.foreground) : theme.muted)
             }
         }
 
@@ -58,10 +76,12 @@ Item {
         signal toggled(bool next)
 
         Layout.fillWidth: true
-        implicitHeight: description.length > 0 ? 52 : 40
-        radius: settingsRoot.rowRadius
+        implicitHeight: description.length > 0
+                        ? (settingsRoot.reui ? 56 : 52)
+                        : (settingsRoot.reui ? 44 : 40)
+        radius: settingsRoot.panelRadius
         color: rowHover.hovered ? theme.selectionHover : theme.surface
-        border.color: theme.borderSubtle
+        border.color: settingsRoot.reui ? theme.border : theme.borderSubtle
         border.width: 1
 
         HoverHandler {
@@ -75,8 +95,8 @@ Item {
 
         RowLayout {
             anchors.fill: parent
-            anchors.leftMargin: 12
-            anchors.rightMargin: 12
+            anchors.leftMargin: settingsRoot.reui ? 14 : 12
+            anchors.rightMargin: settingsRoot.reui ? 14 : 12
             spacing: 12
 
             ColumnLayout {
@@ -90,7 +110,7 @@ Item {
                     textFormat: Text.PlainText
                     color: theme.foregroundBright
                     font.family: theme.uiFontFamily
-                    font.pixelSize: 12
+                    font.pixelSize: settingsRoot.reui ? 13 : 12
                     font.weight: Font.Medium
                     elide: Text.ElideRight
                 }
@@ -100,9 +120,9 @@ Item {
                     Layout.fillWidth: true
                     text: sRow.description
                     textFormat: Text.PlainText
-                    color: theme.dim
+                    color: settingsRoot.reui ? theme.muted : theme.dim
                     font.family: theme.uiFontFamily
-                    font.pixelSize: 11
+                    font.pixelSize: settingsRoot.reui ? 12 : 11
                     elide: Text.ElideRight
                 }
             }
@@ -119,11 +139,11 @@ Item {
         property string label: ""
         text: label
         textFormat: Text.PlainText
-        color: theme.dim
+        color: settingsRoot.reui ? theme.muted : theme.dim
         font.family: theme.uiFontFamily
-        font.pixelSize: 10
+        font.pixelSize: settingsRoot.reui ? 11 : 10
         font.weight: Font.Medium
-        font.letterSpacing: 0.7
+        font.letterSpacing: settingsRoot.reui ? 1.2 : 0.7
         Layout.topMargin: 6
         Layout.bottomMargin: 2
     }
@@ -134,11 +154,16 @@ Item {
         property bool active: false
         signal clicked()
 
-        implicitWidth: Math.max(32, chipTxt.implicitWidth + 16)
-        implicitHeight: 24
-        radius: settingsRoot.pillRadius
-        color: chipRoot.active ? theme.accent : (chipHover.hovered ? theme.pill : theme.keycap)
-        border.color: chipRoot.active ? theme.accent : (chipHover.hovered ? theme.pillBorder : theme.keycapBorder)
+        implicitWidth: Math.max(32, chipTxt.implicitWidth + (settingsRoot.reui ? 20 : 16))
+        implicitHeight: settingsRoot.reui ? 28 : 24
+        radius: settingsRoot.reui ? settingsRoot.buttonRadius : settingsRoot.pillRadius
+        color: chipRoot.active
+               ? theme.accent
+               : (chipHover.hovered ? settingsRoot.hoveredSurface(theme.keycap) : theme.keycap)
+        border.color: chipRoot.active
+                      ? theme.accent
+                      : (chipHover.hovered ? (settingsRoot.reui ? theme.border : theme.pillBorder)
+                                           : (settingsRoot.reui ? "transparent" : theme.keycapBorder))
         border.width: 1
 
         HoverHandler {
@@ -154,9 +179,11 @@ Item {
             anchors.centerIn: parent
             text: chipRoot.label
             textFormat: Text.PlainText
-            color: chipRoot.active ? theme.accentForeground : (chipHover.hovered ? theme.foregroundBright : theme.muted)
-            font.family: theme.monoFontFamily
-            font.pixelSize: 11
+            color: chipRoot.active
+                   ? theme.accentForeground
+                   : (chipHover.hovered ? theme.foregroundBright : (settingsRoot.reui ? theme.foreground : theme.muted))
+            font.family: settingsRoot.reui ? theme.uiFontFamily : theme.monoFontFamily
+            font.pixelSize: settingsRoot.reui ? 12 : 11
             font.weight: Font.Medium
         }
     }
@@ -169,11 +196,11 @@ Item {
         readonly property bool isCurrent: settingsRoot.activeTab === tabIndex
 
         Layout.fillWidth: true
-        implicitHeight: 34
+        implicitHeight: settingsRoot.reui ? 36 : 34
         radius: settingsRoot.rowRadius
         color: navRoot.isCurrent ? theme.selection : (navHover.hovered ? theme.selectionHover : "transparent")
-        border.color: navRoot.isCurrent ? theme.borderSubtle : "transparent"
-        border.width: navRoot.isCurrent ? 1 : 0
+        border.color: settingsRoot.reui ? "transparent" : (navRoot.isCurrent ? theme.borderSubtle : "transparent")
+        border.width: navRoot.isCurrent && !settingsRoot.reui ? 1 : 0
 
         HoverHandler {
             id: navHover
@@ -188,16 +215,16 @@ Item {
 
         RowLayout {
             anchors.fill: parent
-            anchors.leftMargin: 10
-            anchors.rightMargin: 10
+            anchors.leftMargin: settingsRoot.reui ? 12 : 10
+            anchors.rightMargin: settingsRoot.reui ? 12 : 10
             spacing: 9
 
             Text {
                 text: navRoot.iconGlyph
                 textFormat: Text.PlainText
                 color: navRoot.isCurrent ? theme.foregroundBright : theme.muted
-                font.family: theme.monoFontFamily
-                font.pixelSize: 14
+                font.family: settingsRoot.reui ? theme.uiFontFamily : theme.monoFontFamily
+                font.pixelSize: settingsRoot.reui ? 15 : 14
             }
 
             Text {
@@ -206,7 +233,7 @@ Item {
                 textFormat: Text.PlainText
                 color: navRoot.isCurrent ? theme.foregroundBright : theme.foreground
                 font.family: theme.uiFontFamily
-                font.pixelSize: 12
+                font.pixelSize: settingsRoot.reui ? 13 : 12
                 font.weight: navRoot.isCurrent ? Font.Medium : Font.Normal
                 elide: Text.ElideRight
             }
@@ -215,11 +242,11 @@ Item {
 
     component SmallKeyCap: Rectangle {
         property string label: ""
-        implicitWidth: Math.max(22, skTxt.implicitWidth + 10)
-        implicitHeight: 21
+        implicitWidth: Math.max(22, skTxt.implicitWidth + (settingsRoot.reui ? 12 : 10))
+        implicitHeight: settingsRoot.reui ? 22 : 21
         radius: settingsRoot.keyRadius
         color: theme.keycap
-        border.color: theme.keycapBorder
+        border.color: settingsRoot.reui ? "transparent" : theme.keycapBorder
         border.width: 1
 
         Text {
@@ -228,8 +255,8 @@ Item {
             text: parent.label
             textFormat: Text.PlainText
             color: theme.muted
-            font.family: theme.monoFontFamily
-            font.pixelSize: 10
+            font.family: settingsRoot.reui ? theme.uiFontFamily : theme.monoFontFamily
+            font.pixelSize: settingsRoot.reui ? 11 : 10
             font.weight: Font.Medium
         }
     }
@@ -241,7 +268,7 @@ Item {
         // ── Settings Header ──
         Item {
             Layout.fillWidth: true
-            Layout.preferredHeight: 50
+            Layout.preferredHeight: settingsRoot.reui ? 56 : 50
 
             RowLayout {
                 anchors.fill: parent
@@ -250,11 +277,11 @@ Item {
                 spacing: 10
 
                 Rectangle {
-                    Layout.preferredWidth: 28
-                    Layout.preferredHeight: 28
-                    radius: settingsRoot.keyRadius
-                    color: backHover.hovered ? theme.selection : "transparent"
-                    border.color: backHover.hovered ? theme.borderSubtle : "transparent"
+                    Layout.preferredWidth: settingsRoot.reui ? 32 : 28
+                    Layout.preferredHeight: settingsRoot.reui ? 32 : 28
+                    radius: settingsRoot.reui ? settingsRoot.buttonRadius : settingsRoot.keyRadius
+                    color: backHover.hovered ? (settingsRoot.reui ? theme.pill : theme.selection) : "transparent"
+                    border.color: backHover.hovered && !settingsRoot.reui ? theme.borderSubtle : "transparent"
                     border.width: 1
 
                     HoverHandler {
@@ -270,8 +297,8 @@ Item {
                         text: "\u{F004D}"
                         textFormat: Text.PlainText
                         color: backHover.hovered ? theme.foregroundBright : theme.muted
-                        font.family: theme.monoFontFamily
-                        font.pixelSize: 15
+                        font.family: settingsRoot.reui ? theme.uiFontFamily : theme.monoFontFamily
+                        font.pixelSize: settingsRoot.reui ? 16 : 15
                     }
                 }
 
@@ -280,8 +307,8 @@ Item {
                     textFormat: Text.PlainText
                     color: theme.foregroundBright
                     font.family: theme.uiFontFamily
-                    font.pixelSize: 15
-                    font.weight: Font.Medium
+                    font.pixelSize: settingsRoot.reui ? 16 : 15
+                    font.weight: settingsRoot.reui ? Font.DemiBold : Font.Medium
                 }
 
                 Item { Layout.fillWidth: true }
@@ -289,17 +316,17 @@ Item {
                 Text {
                     text: backend.fileCount + " files · " + backend.bookmarkCount + " bookmarks"
                     textFormat: Text.PlainText
-                    color: theme.dim
+                    color: settingsRoot.reui ? theme.muted : theme.dim
                     font.family: theme.monoFontFamily
                     font.pixelSize: 11
                 }
 
                 Rectangle {
                     Layout.preferredWidth: Math.max(36, escTxt.implicitWidth + 12)
-                    Layout.preferredHeight: 24
-                    radius: settingsRoot.keyRadius
-                    color: escHover.hovered ? theme.pill : theme.surfaceElevated
-                    border.color: theme.pillBorder
+                    Layout.preferredHeight: settingsRoot.reui ? 28 : 24
+                    radius: settingsRoot.reui ? settingsRoot.buttonRadius : settingsRoot.keyRadius
+                    color: escHover.hovered ? theme.pill : (settingsRoot.reui ? theme.background : theme.surfaceElevated)
+                    border.color: settingsRoot.reui ? theme.border : theme.pillBorder
                     border.width: 1
 
                     HoverHandler {
@@ -316,8 +343,8 @@ Item {
                         text: "esc"
                         textFormat: Text.PlainText
                         color: escHover.hovered ? theme.foregroundBright : theme.muted
-                        font.family: theme.monoFontFamily
-                        font.pixelSize: 10
+                        font.family: settingsRoot.reui ? theme.uiFontFamily : theme.monoFontFamily
+                        font.pixelSize: settingsRoot.reui ? 11 : 10
                         font.weight: Font.Medium
                     }
                 }
@@ -338,7 +365,7 @@ Item {
 
             // Left Sidebar
             Item {
-                Layout.preferredWidth: 154
+                Layout.preferredWidth: settingsRoot.reui ? 160 : 154
                 Layout.fillHeight: true
 
                 ColumnLayout {
@@ -356,7 +383,7 @@ Item {
 
                     Rectangle {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 30
+                        Layout.preferredHeight: settingsRoot.reui ? 32 : 30
                         radius: settingsRoot.rowRadius
                         color: resetHover.hovered ? theme.selectionHover : "transparent"
 
@@ -380,17 +407,17 @@ Item {
                             Text {
                                 text: "\u{F0453}"
                                 textFormat: Text.PlainText
-                                color: resetHover.hovered ? theme.foregroundBright : theme.dim
-                                font.family: theme.monoFontFamily
+                                color: resetHover.hovered ? theme.foregroundBright : (settingsRoot.reui ? theme.muted : theme.dim)
+                                font.family: settingsRoot.reui ? theme.uiFontFamily : theme.monoFontFamily
                                 font.pixelSize: 13
                             }
 
                             Text {
                                 text: "Reset defaults"
                                 textFormat: Text.PlainText
-                                color: resetHover.hovered ? theme.foregroundBright : theme.dim
+                                color: resetHover.hovered ? theme.foregroundBright : (settingsRoot.reui ? theme.muted : theme.dim)
                                 font.family: theme.uiFontFamily
-                                font.pixelSize: 11
+                                font.pixelSize: settingsRoot.reui ? 12 : 11
                             }
                         }
                     }
@@ -419,9 +446,9 @@ Item {
                     ColumnLayout {
                         id: paneCol
                         x: 16
-                        y: 12
+                        y: settingsRoot.reui ? 14 : 12
                         width: paneScroll.width - 32
-                        spacing: 8
+                        spacing: settingsRoot.reui ? 10 : 8
 
                         // ── TAB 0: BOOKMARKS ──
                         ColumnLayout {
@@ -441,16 +468,16 @@ Item {
                             // Trigger prefix card
                             Rectangle {
                                 Layout.fillWidth: true
-                                implicitHeight: prefixCol.implicitHeight + 20
-                                radius: settingsRoot.rowRadius
+                                implicitHeight: prefixCol.implicitHeight + (settingsRoot.reui ? 24 : 20)
+                                radius: settingsRoot.panelRadius
                                 color: theme.surface
-                                border.color: theme.borderSubtle
+                                border.color: settingsRoot.reui ? theme.border : theme.borderSubtle
                                 border.width: 1
 
                                 ColumnLayout {
                                     id: prefixCol
                                     anchors.fill: parent
-                                    anchors.margins: 10
+                                    anchors.margins: settingsRoot.reui ? 12 : 10
                                     spacing: 8
 
                                     RowLayout {
@@ -466,27 +493,29 @@ Item {
                                                 textFormat: Text.PlainText
                                                 color: theme.foregroundBright
                                                 font.family: theme.uiFontFamily
-                                                font.pixelSize: 12
+                                                font.pixelSize: settingsRoot.reui ? 13 : 12
                                                 font.weight: Font.Medium
                                             }
 
                                             Text {
                                                 text: "Type \"" + backend.bookmarkPrefix + "\" or \"" + backend.bookmarkPrefix + " docs\" to browse bookmarks"
                                                 textFormat: Text.PlainText
-                                                color: theme.dim
+                                                color: settingsRoot.reui ? theme.muted : theme.dim
                                                 font.family: theme.uiFontFamily
-                                                font.pixelSize: 11
+                                                font.pixelSize: settingsRoot.reui ? 12 : 11
                                                 elide: Text.ElideRight
                                                 Layout.fillWidth: true
                                             }
                                         }
 
                                         Rectangle {
-                                            Layout.preferredWidth: 70
-                                            Layout.preferredHeight: 28
-                                            radius: settingsRoot.pillRadius
-                                            color: theme.keycap
-                                            border.color: prefixInput.activeFocus ? theme.accent : theme.keycapBorder
+                                            Layout.preferredWidth: settingsRoot.reui ? 72 : 70
+                                            Layout.preferredHeight: settingsRoot.reui ? 32 : 28
+                                            radius: settingsRoot.reui ? settingsRoot.controlRadius : settingsRoot.pillRadius
+                                            color: settingsRoot.reui ? theme.background : theme.keycap
+                                            border.color: prefixInput.activeFocus
+                                                          ? (settingsRoot.reui ? theme.ring : theme.accent)
+                                                          : (settingsRoot.reui ? theme.border : theme.keycapBorder)
                                             border.width: 1
 
                                             TextInput {
@@ -500,10 +529,10 @@ Item {
                                                 maximumLength: 6
                                                 text: backend.bookmarkPrefix
                                                 color: theme.foregroundBright
-                                                selectionColor: theme.pill
-                                                selectedTextColor: theme.foregroundBright
-                                                font.family: theme.monoFontFamily
-                                                font.pixelSize: 12
+                                                selectionColor: settingsRoot.reui ? theme.accent : theme.pill
+                                                selectedTextColor: settingsRoot.reui ? theme.accentForeground : theme.foregroundBright
+                                                font.family: settingsRoot.reui ? theme.uiFontFamily : theme.monoFontFamily
+                                                font.pixelSize: settingsRoot.reui ? 13 : 12
                                                 onEditingFinished: {
                                                     if (text.trim().length > 0)
                                                         backend.bookmarkPrefix = text
@@ -527,9 +556,9 @@ Item {
                                         Text {
                                             text: "Presets:"
                                             textFormat: Text.PlainText
-                                            color: theme.dim
+                                            color: settingsRoot.reui ? theme.muted : theme.dim
                                             font.family: theme.uiFontFamily
-                                            font.pixelSize: 11
+                                            font.pixelSize: settingsRoot.reui ? 12 : 11
                                         }
                                         ActionChip { label: "br"; active: backend.bookmarkPrefix === "br"; onClicked: backend.bookmarkPrefix = "br" }
                                         ActionChip { label: "b"; active: backend.bookmarkPrefix === "b"; onClicked: backend.bookmarkPrefix = "b" }
@@ -580,9 +609,9 @@ Item {
                                 visible: backend.bookmarkSources.length === 0
                                 Layout.fillWidth: true
                                 implicitHeight: 54
-                                radius: settingsRoot.rowRadius
+                                radius: settingsRoot.panelRadius
                                 color: theme.surface
-                                border.color: theme.borderSubtle
+                                border.color: settingsRoot.reui ? theme.border : theme.borderSubtle
                                 border.width: 1
 
                                 ColumnLayout {
@@ -595,7 +624,7 @@ Item {
                                         textFormat: Text.PlainText
                                         color: theme.foreground
                                         font.family: theme.uiFontFamily
-                                        font.pixelSize: 12
+                                        font.pixelSize: settingsRoot.reui ? 13 : 12
                                         font.weight: Font.Medium
                                     }
 
@@ -603,9 +632,9 @@ Item {
                                         Layout.alignment: Qt.AlignHCenter
                                         text: "Install Brave, Chrome, Chromium, Firefox, or Zen and click Rescan"
                                         textFormat: Text.PlainText
-                                        color: theme.dim
+                                        color: settingsRoot.reui ? theme.muted : theme.dim
                                         font.family: theme.uiFontFamily
-                                        font.pixelSize: 11
+                                        font.pixelSize: settingsRoot.reui ? 12 : 11
                                     }
                                 }
                             }
@@ -616,10 +645,10 @@ Item {
                                 delegate: Rectangle {
                                     required property var modelData
                                     Layout.fillWidth: true
-                                    implicitHeight: 50
-                                    radius: settingsRoot.rowRadius
+                                    implicitHeight: settingsRoot.reui ? 54 : 50
+                                    radius: settingsRoot.panelRadius
                                     color: bHover.hovered ? theme.selectionHover : theme.surface
-                                    border.color: theme.borderSubtle
+                                    border.color: settingsRoot.reui ? theme.border : theme.borderSubtle
                                     border.width: 1
 
                                     HoverHandler {
@@ -675,7 +704,7 @@ Item {
                                                 textFormat: Text.PlainText
                                                 color: theme.foregroundBright
                                                 font.family: theme.uiFontFamily
-                                                font.pixelSize: 12
+                                                font.pixelSize: settingsRoot.reui ? 13 : 12
                                                 font.weight: Font.Medium
                                             }
 
@@ -691,9 +720,11 @@ Item {
                                                     return modelData.bookmarkCount + " bookmarks · " + modelData.profileCount + " profile" + (modelData.profileCount === 1 ? "" : "s")
                                                 }
                                                 textFormat: Text.PlainText
-                                                color: (modelData.lastError && modelData.lastError.length > 0) ? theme.warning : theme.dim
+                                                color: (modelData.lastError && modelData.lastError.length > 0)
+                                                       ? theme.warning
+                                                       : (settingsRoot.reui ? theme.muted : theme.dim)
                                                 font.family: theme.uiFontFamily
-                                                font.pixelSize: 11
+                                                font.pixelSize: settingsRoot.reui ? 12 : 11
                                                 elide: Text.ElideRight
                                             }
                                         }
@@ -710,16 +741,16 @@ Item {
 
                             Rectangle {
                                 Layout.fillWidth: true
-                                implicitHeight: customCol.implicitHeight + 18
-                                radius: settingsRoot.rowRadius
+                                implicitHeight: customCol.implicitHeight + (settingsRoot.reui ? 24 : 18)
+                                radius: settingsRoot.panelRadius
                                 color: theme.surface
-                                border.color: theme.borderSubtle
+                                border.color: settingsRoot.reui ? theme.border : theme.borderSubtle
                                 border.width: 1
 
                                 ColumnLayout {
                                     id: customCol
                                     anchors.fill: parent
-                                    anchors.margins: 9
+                                    anchors.margins: settingsRoot.reui ? 12 : 9
                                     spacing: 6
 
                                     RowLayout {
@@ -728,23 +759,25 @@ Item {
 
                                         Rectangle {
                                             Layout.fillWidth: true
-                                            Layout.preferredHeight: 28
-                                            radius: settingsRoot.pillRadius
-                                            color: theme.keycap
-                                            border.color: customPathInput.activeFocus ? theme.accent : theme.keycapBorder
+                                            Layout.preferredHeight: settingsRoot.reui ? 32 : 28
+                                            radius: settingsRoot.reui ? settingsRoot.controlRadius : settingsRoot.pillRadius
+                                            color: settingsRoot.reui ? theme.background : theme.keycap
+                                            border.color: customPathInput.activeFocus
+                                                          ? (settingsRoot.reui ? theme.ring : theme.accent)
+                                                          : (settingsRoot.reui ? theme.border : theme.keycapBorder)
                                             border.width: 1
 
                                             TextInput {
                                                 id: customPathInput
                                                 anchors.fill: parent
-                                                anchors.leftMargin: 8
-                                                anchors.rightMargin: 8
+                                                anchors.leftMargin: 10
+                                                anchors.rightMargin: 10
                                                 verticalAlignment: TextInput.AlignVCenter
                                                 color: theme.foregroundBright
-                                                selectionColor: theme.pill
-                                                selectedTextColor: theme.foregroundBright
-                                                font.family: theme.monoFontFamily
-                                                font.pixelSize: 11
+                                                selectionColor: settingsRoot.reui ? theme.accent : theme.pill
+                                                selectedTextColor: settingsRoot.reui ? theme.accentForeground : theme.foregroundBright
+                                                font.family: settingsRoot.reui ? theme.uiFontFamily : theme.monoFontFamily
+                                                font.pixelSize: settingsRoot.reui ? 13 : 11
                                                 clip: true
 
                                                 Text {
@@ -752,9 +785,9 @@ Item {
                                                     visible: customPathInput.text.length === 0
                                                     text: "~/.config/my-browser or /path/to/Bookmarks"
                                                     textFormat: Text.PlainText
-                                                    color: theme.dim
-                                                    font.family: theme.monoFontFamily
-                                                    font.pixelSize: 10
+                                                    color: settingsRoot.reui ? theme.muted : theme.dim
+                                                    font.family: settingsRoot.reui ? theme.uiFontFamily : theme.monoFontFamily
+                                                    font.pixelSize: settingsRoot.reui ? 12 : 10
                                                 }
                                             }
                                         }
@@ -860,10 +893,10 @@ Item {
                                         readonly property bool selected: theme.activeThemeId === modelData.id
 
                                         Layout.fillWidth: true
-                                        implicitHeight: 38
-                                        radius: settingsRoot.rowRadius
+                                        implicitHeight: settingsRoot.reui ? 40 : 38
+                                        radius: settingsRoot.reui ? settingsRoot.buttonRadius : settingsRoot.rowRadius
                                         color: selected ? theme.selection : (tHover.hovered ? theme.selectionHover : theme.surface)
-                                        border.color: selected ? theme.accent : theme.borderSubtle
+                                        border.color: selected ? theme.accent : (settingsRoot.reui ? theme.border : theme.borderSubtle)
                                         border.width: 1
 
                                         HoverHandler {
@@ -879,16 +912,16 @@ Item {
 
                                         RowLayout {
                                             anchors.fill: parent
-                                            anchors.leftMargin: 10
-                                            anchors.rightMargin: 10
-                                            spacing: 8
+                                            anchors.leftMargin: settingsRoot.reui ? 12 : 10
+                                            anchors.rightMargin: settingsRoot.reui ? 12 : 10
+                                            spacing: settingsRoot.reui ? 10 : 8
 
                                             // Compact 3-swatch color preview
                                             Row {
                                                 spacing: 2
-                                                Rectangle { width: 10; height: 10; radius: 5; color: modelData.bg; border.color: theme.border; border.width: 1 }
-                                                Rectangle { width: 10; height: 10; radius: 5; color: modelData.accent }
-                                                Rectangle { width: 10; height: 10; radius: 5; color: modelData.fg }
+                                                Rectangle { width: settingsRoot.reui ? 12 : 10; height: width; radius: width / 2; color: modelData.bg; border.color: theme.border; border.width: 1 }
+                                                Rectangle { width: settingsRoot.reui ? 12 : 10; height: width; radius: width / 2; color: modelData.accent }
+                                                Rectangle { width: settingsRoot.reui ? 12 : 10; height: width; radius: width / 2; color: modelData.fg }
                                             }
 
                                             Text {
@@ -898,7 +931,7 @@ Item {
                                                 textFormat: Text.PlainText
                                                 color: selected ? theme.foregroundBright : theme.foreground
                                                 font.family: theme.uiFontFamily
-                                                font.pixelSize: 11
+                                                font.pixelSize: settingsRoot.reui ? 13 : 11
                                                 font.weight: selected ? Font.Medium : Font.Normal
                                                 elide: Text.ElideRight
                                             }
@@ -991,9 +1024,9 @@ Item {
                             Rectangle {
                                 Layout.fillWidth: true
                                 implicitHeight: 44
-                                radius: settingsRoot.rowRadius
+                                radius: settingsRoot.panelRadius
                                 color: theme.surface
-                                border.color: theme.borderSubtle
+                                border.color: settingsRoot.reui ? theme.border : theme.borderSubtle
                                 border.width: 1
 
                                 RowLayout {
@@ -1025,23 +1058,23 @@ Item {
 
                             Rectangle {
                                 Layout.fillWidth: true
-                                implicitHeight: 62
-                                radius: settingsRoot.rowRadius
+                                implicitHeight: settingsRoot.reui ? 68 : 62
+                                radius: settingsRoot.panelRadius
                                 color: theme.surface
-                                border.color: theme.borderSubtle
+                                border.color: settingsRoot.reui ? theme.border : theme.borderSubtle
                                 border.width: 1
 
                                 ColumnLayout {
                                     anchors.fill: parent
-                                    anchors.margins: 10
-                                    spacing: 6
+                                    anchors.margins: settingsRoot.reui ? 12 : 10
+                                    spacing: settingsRoot.reui ? 8 : 6
 
                                     Text {
                                         text: "Max default results"
                                         textFormat: Text.PlainText
                                         color: theme.foregroundBright
                                         font.family: theme.uiFontFamily
-                                        font.pixelSize: 12
+                                        font.pixelSize: settingsRoot.reui ? 13 : 12
                                         font.weight: Font.Medium
                                     }
 
@@ -1106,16 +1139,16 @@ Item {
                                 delegate: Rectangle {
                                     required property var modelData
                                     Layout.fillWidth: true
-                                    implicitHeight: 34
-                                    radius: settingsRoot.rowRadius
+                                    implicitHeight: settingsRoot.reui ? 40 : 34
+                                    radius: settingsRoot.panelRadius
                                     color: theme.surface
-                                    border.color: theme.borderSubtle
+                                    border.color: settingsRoot.reui ? theme.border : theme.borderSubtle
                                     border.width: 1
 
                                     RowLayout {
                                         anchors.fill: parent
-                                        anchors.leftMargin: 12
-                                        anchors.rightMargin: 12
+                                        anchors.leftMargin: settingsRoot.reui ? 14 : 12
+                                        anchors.rightMargin: settingsRoot.reui ? 14 : 12
                                         spacing: 10
 
                                         Text {
@@ -1124,7 +1157,7 @@ Item {
                                             textFormat: Text.PlainText
                                             color: theme.foreground
                                             font.family: theme.uiFontFamily
-                                            font.pixelSize: 11
+                                            font.pixelSize: settingsRoot.reui ? 12 : 11
                                             elide: Text.ElideRight
                                         }
 
@@ -1137,16 +1170,16 @@ Item {
 
                             Rectangle {
                                 Layout.fillWidth: true
-                                implicitHeight: diagCol.implicitHeight + 18
-                                radius: settingsRoot.rowRadius
+                                implicitHeight: diagCol.implicitHeight + (settingsRoot.reui ? 24 : 18)
+                                radius: settingsRoot.panelRadius
                                 color: theme.surface
-                                border.color: theme.borderSubtle
+                                border.color: settingsRoot.reui ? theme.border : theme.borderSubtle
                                 border.width: 1
 
                                 ColumnLayout {
                                     id: diagCol
                                     anchors.fill: parent
-                                    anchors.margins: 10
+                                    anchors.margins: settingsRoot.reui ? 12 : 10
                                     spacing: 4
 
                                     Text {
@@ -1157,7 +1190,7 @@ Item {
                                         font.pixelSize: 11
                                     }
                                     Text {
-                                        text: "Theme: " + theme.activeThemeName + " · radius: " + theme.radius + "px"
+                                        text: "Theme: " + theme.activeThemeName + " · radius: " + (theme.reui && theme.radiusOverride < 0 ? 14 : theme.radius) + "px"
                                         textFormat: Text.PlainText
                                         color: theme.muted
                                         font.family: theme.monoFontFamily
@@ -1206,9 +1239,9 @@ Item {
                                 Text {
                                     text: "Prefix:"
                                     textFormat: Text.PlainText
-                                    color: theme.dim
+                                    color: settingsRoot.reui ? theme.muted : theme.dim
                                     font.family: theme.uiFontFamily
-                                    font.pixelSize: 11
+                                    font.pixelSize: settingsRoot.reui ? 12 : 11
                                 }
                                 ActionChip { label: "em"; active: backend.emojiPrefix === "em"; onClicked: backend.emojiPrefix = "em" }
                                 ActionChip { label: "e"; active: backend.emojiPrefix === "e"; onClicked: backend.emojiPrefix = "e" }
@@ -1254,16 +1287,16 @@ Item {
 
                             Rectangle {
                                 Layout.fillWidth: true
-                                implicitHeight: fileRootsCol.implicitHeight + 18
-                                radius: settingsRoot.rowRadius
+                                implicitHeight: fileRootsCol.implicitHeight + (settingsRoot.reui ? 24 : 18)
+                                radius: settingsRoot.panelRadius
                                 color: theme.surface
-                                border.color: theme.borderSubtle
+                                border.color: settingsRoot.reui ? theme.border : theme.borderSubtle
                                 border.width: 1
 
                                 ColumnLayout {
                                     id: fileRootsCol
                                     anchors.fill: parent
-                                    anchors.margins: 9
+                                    anchors.margins: settingsRoot.reui ? 12 : 9
                                     spacing: 6
 
                                     RowLayout {
@@ -1287,23 +1320,25 @@ Item {
 
                                         Rectangle {
                                             Layout.fillWidth: true
-                                            Layout.preferredHeight: 28
-                                            radius: settingsRoot.pillRadius
-                                            color: theme.keycap
-                                            border.color: fileRootInput.activeFocus ? theme.accent : theme.keycapBorder
+                                            Layout.preferredHeight: settingsRoot.reui ? 32 : 28
+                                            radius: settingsRoot.reui ? settingsRoot.controlRadius : settingsRoot.pillRadius
+                                            color: settingsRoot.reui ? theme.background : theme.keycap
+                                            border.color: fileRootInput.activeFocus
+                                                          ? (settingsRoot.reui ? theme.ring : theme.accent)
+                                                          : (settingsRoot.reui ? theme.border : theme.keycapBorder)
                                             border.width: 1
 
                                             TextInput {
                                                 id: fileRootInput
                                                 anchors.fill: parent
-                                                anchors.leftMargin: 8
-                                                anchors.rightMargin: 8
+                                                anchors.leftMargin: 10
+                                                anchors.rightMargin: 10
                                                 verticalAlignment: TextInput.AlignVCenter
                                                 color: theme.foregroundBright
-                                                selectionColor: theme.pill
-                                                selectedTextColor: theme.foregroundBright
-                                                font.family: theme.monoFontFamily
-                                                font.pixelSize: 11
+                                                selectionColor: settingsRoot.reui ? theme.accent : theme.pill
+                                                selectedTextColor: settingsRoot.reui ? theme.accentForeground : theme.foregroundBright
+                                                font.family: settingsRoot.reui ? theme.uiFontFamily : theme.monoFontFamily
+                                                font.pixelSize: settingsRoot.reui ? 13 : 11
                                                 clip: true
 
                                                 Text {
@@ -1311,9 +1346,9 @@ Item {
                                                     visible: fileRootInput.text.length === 0
                                                     text: "~/Work or /absolute/folder"
                                                     textFormat: Text.PlainText
-                                                    color: theme.dim
-                                                    font.family: theme.monoFontFamily
-                                                    font.pixelSize: 10
+                                                    color: settingsRoot.reui ? theme.muted : theme.dim
+                                                    font.family: settingsRoot.reui ? theme.uiFontFamily : theme.monoFontFamily
+                                                    font.pixelSize: settingsRoot.reui ? 12 : 10
                                                 }
                                             }
                                         }
@@ -1381,9 +1416,9 @@ Item {
                                 Text {
                                     text: "Prefix:"
                                     textFormat: Text.PlainText
-                                    color: theme.dim
+                                    color: settingsRoot.reui ? theme.muted : theme.dim
                                     font.family: theme.uiFontFamily
-                                    font.pixelSize: 11
+                                    font.pixelSize: settingsRoot.reui ? 12 : 11
                                 }
                                 ActionChip { label: "cb"; active: backend.clipboardPrefix === "cb"; onClicked: backend.clipboardPrefix = "cb" }
                                 ActionChip { label: "clip"; active: backend.clipboardPrefix === "clip"; onClicked: backend.clipboardPrefix = "clip" }
@@ -1412,9 +1447,9 @@ Item {
                                 Text {
                                     text: "Prefix:"
                                     textFormat: Text.PlainText
-                                    color: theme.dim
+                                    color: settingsRoot.reui ? theme.muted : theme.dim
                                     font.family: theme.uiFontFamily
-                                    font.pixelSize: 11
+                                    font.pixelSize: settingsRoot.reui ? 12 : 11
                                 }
                                 ActionChip { label: "gg"; active: backend.googleSearchPrefix === "gg"; onClicked: backend.googleSearchPrefix = "gg" }
                                 ActionChip { label: "g"; active: backend.googleSearchPrefix === "g"; onClicked: backend.googleSearchPrefix = "g" }

@@ -176,6 +176,18 @@ private slots:
         QCOMPARE(migrated.settings().bookmarkPrefix, QStringLiteral("br"));
         QCOMPARE(migrated.settings().themeId, QStringLiteral("system"));
         QVERIFY(migrated.settings().disabledBrowsers.isEmpty());
+
+        // Built-in ReUI Light/Dark ids survive settings validation and atomic save/load.
+        for (const QString &tid : {QStringLiteral("reui"), QStringLiteral("reui-dark")}) {
+            LauncherSettings reuiSettings = LauncherSettings::defaults();
+            reuiSettings.themeId = tid;
+            SettingsStore reuiStore(dir.filePath(QStringLiteral("reui-settings.json")));
+            reuiStore.setSettings(reuiSettings);
+            QVERIFY(reuiStore.save(&err));
+            SettingsStore reuiReloaded(dir.filePath(QStringLiteral("reui-settings.json")));
+            QVERIFY(reuiReloaded.load(&err));
+            QCOMPARE(reuiReloaded.settings().themeId, tid);
+        }
     }
 
     void chromiumAndGeckoParsingDedupAndFrecency() {
@@ -333,20 +345,45 @@ private slots:
         Theme theme(dir.filePath(QStringLiteral("missing.toml")));
         theme.setThemeSearchDirsForTest({themeDir});
 
-        QCOMPARE(theme.availableThemes().size(), 4);
+        QCOMPARE(theme.availableThemes().size(), 6);
 
         theme.setThemeSelection(QStringLiteral("light"));
         QVERIFY(theme.light());
         QCOMPARE(theme.activeThemeId(), QStringLiteral("light"));
+        QVERIFY(!theme.reui());
 
         theme.setThemeSelection(QStringLiteral("dark"));
         QVERIFY(!theme.light());
         QCOMPARE(theme.activeThemeId(), QStringLiteral("dark"));
 
+        theme.setThemeSelection(QStringLiteral("reui"));
+        QVERIFY(theme.light());
+        QVERIFY(theme.reui());
+        QCOMPARE(theme.activeThemeName(), QStringLiteral("ReUI Light"));
+        QCOMPARE(theme.background(), QColor(QStringLiteral("#ffffff")));
+        QCOMPARE(theme.frame(), QColor(QStringLiteral("#f5f5f5")));
+        QCOMPARE(theme.accent(), QColor(QStringLiteral("#171717")));
+        QCOMPARE(theme.accentForeground(), QColor(QStringLiteral("#fafafa")));
+        QCOMPARE(theme.border(), QColor(QStringLiteral("#e5e5e5")));
+        QCOMPARE(theme.selection(), QColor(QStringLiteral("#f5f5f5")));
+        QCOMPARE(theme.keycap(), QColor(QStringLiteral("#f5f5f5")));
+        QCOMPARE(theme.ring(), QColor(QStringLiteral("#a1a1a1")));
+
+        theme.setThemeSelection(QStringLiteral("reui-dark"));
+        QVERIFY(!theme.light());
+        QVERIFY(theme.reui());
+        QCOMPARE(theme.activeThemeName(), QStringLiteral("ReUI Dark"));
+        QCOMPARE(theme.background(), QColor(QStringLiteral("#0a0a0a")));
+        QCOMPARE(theme.surface(), QColor(QStringLiteral("#171717")));
+        QCOMPARE(theme.accent(), QColor(QStringLiteral("#e5e5e5")));
+        QCOMPARE(theme.accentForeground(), QColor(QStringLiteral("#171717")));
+        QCOMPARE(theme.border(), QColor(255, 255, 255, 26));
+
         theme.setThemeSelection(QStringLiteral("omarchy:nord-demo"));
         QCOMPARE(theme.activeThemeId(), QStringLiteral("omarchy:nord-demo"));
         QCOMPARE(theme.background(), QColor(QStringLiteral("#2e3440")));
         QCOMPARE(theme.accent(), QColor(QStringLiteral("#88c0d0")));
+        QVERIFY(!theme.reui());
 
         theme.setThemeSelection(QStringLiteral("omarchy:../bad"));
         QCOMPARE(theme.activeThemeId(), QStringLiteral("system"));
