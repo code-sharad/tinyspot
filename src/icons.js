@@ -138,3 +138,41 @@ function smoothBottomPath(w, h, radius, inset) {
     d += smoothCorner(x0 + r, y1 - r, -1, -1, false, r);
     return d + " L" + smoothPoint(x0, 0) + " Z";
 }
+
+// Top band clipped from the same superellipse silhouette as smoothRectPath.
+// Used by the Actions mode-swap header so its top corners align with the panel.
+function smoothTopPath(w, h, radius, inset) {
+    inset = inset || 0;
+    const x0 = inset;
+    const x1 = w - inset;
+    const y0 = inset;
+    const r = Math.min(radius || 0, (x1 - x0) / 2, h - y0);
+    if (!(r > 0.5))
+        return "M" + x0 + " " + h + "V" + y0 + "H" + x1 + "V" + h + "Z";
+    let d = "M" + smoothPoint(x0, h);
+    d += " L" + smoothPoint(x0, y0 + r);
+    d += smoothCorner(x0 + r, y0 + r, -1, 1, true, r);
+    d += " L" + smoothPoint(x1 - r, y0);
+    d += smoothCorner(x1 - r, y0 + r, 1, 1, false, r);
+    d += " L" + smoothPoint(x1, h);
+    return d + " Z";
+}
+
+// Open stroke path covering the bottom edge and rounded bottom corners only,
+// for attached drop sheets that share their top edge with the header bar.
+function smoothBottomStrokePath(w, h, radius, inset) {
+    inset = inset || 0;
+    const x0 = inset;
+    const x1 = w - inset;
+    const y1 = h - inset;
+    const r = Math.min(radius || 0, (x1 - x0) / 2, y1);
+    if (!(r > 0.5))
+        return "M" + x0 + " 0V" + y1 + "H" + x1 + "V0";
+    let d = "M" + smoothPoint(x1, 0);
+    d += " L" + smoothPoint(x1, y1 - r);
+    d += smoothCorner(x1 - r, y1 - r, 1, -1, true, r);
+    d += " L" + smoothPoint(x0 + r, y1);
+    d += smoothCorner(x0 + r, y1 - r, -1, -1, false, r);
+    d += " L" + smoothPoint(x0, 0);
+    return d;
+}

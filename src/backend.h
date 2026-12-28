@@ -109,6 +109,7 @@ class Backend : public QObject {
     Q_PROPERTY(QString selectedEntryKind READ selectedEntryKind NOTIFY selectionChanged)
     Q_PROPERTY(QString selectedEntryVerb READ selectedEntryVerb NOTIFY selectionChanged)
     Q_PROPERTY(QString selectedEntryIcon READ selectedEntryIcon NOTIFY selectionChanged)
+    Q_PROPERTY(QString selectedEntryIconName READ selectedEntryIconName NOTIFY selectionChanged)
     Q_PROPERTY(QString selectedEntryIconUrl READ selectedEntryIconUrl NOTIFY selectionChanged)
     Q_PROPERTY(QString selectedEntryWorkspace READ selectedEntryWorkspace NOTIFY selectionChanged)
     Q_PROPERTY(QString lastStatus READ lastStatus NOTIFY statusChanged)
@@ -264,6 +265,7 @@ public:
     QString selectedEntryKind() const;
     QString selectedEntryVerb() const;
     QString selectedEntryIcon() const;
+    QString selectedEntryIconName() const;
     QString selectedEntryIconUrl() const;
     QString selectedEntryWorkspace() const;
     QString lastStatus() const { return m_lastStatus; }

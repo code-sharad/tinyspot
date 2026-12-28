@@ -231,12 +231,23 @@ Window {
     }
     readonly property int emojiMenuHeight: 8 + 30 + 8 + emojiMenuListBody + 8
 
+    readonly property int actionRowHeight: 33
+    readonly property int actionRowGap: 2
+    readonly property int actionMaxVisibleRows: 8
+    readonly property int actionPaddingY: 8
+    readonly property int actionHintBarHeight: 30
+    readonly property int actionMaxListBody: actionMaxVisibleRows * actionRowHeight
+                                             + (actionMaxVisibleRows - 1) * actionRowGap
     readonly property int actionMenuListBody: {
         const n = Math.max(1, backend.actionCount)
-        return Math.min(n * menuRowHeight + Math.max(0, n - 1), 204)
+        return Math.min(n * actionRowHeight + Math.max(0, n - 1) * actionRowGap,
+                        actionMaxListBody)
     }
-    readonly property int actionMenuHeaderHeight: backend.selectedEntryTitle.length > 0 ? 22 : 0
-    readonly property int actionMenuHeight: actionMenuHeaderHeight + (actionMenuListBody + 16) + 1 + 38
+    readonly property int actionMenuHeaderHeight: 0
+    readonly property int actionMenuHeight: {
+        const maxAvail = Math.max(96, root.height - root.headerExtent - root.footerReservedHeight - 10)
+        return Math.min(maxAvail, actionMenuListBody + actionPaddingY * 2 + 1 + actionHintBarHeight)
+    }
 
     // ── Helper functions ───────────────────────────────────────────────────
 
@@ -2423,7 +2434,7 @@ Window {
         }
     }
 
-    // ── Actions popover (Ctrl+K) ──────────────────────────────────────────
+    // ── Actions drop sheet (Ctrl+K, T1 mode-swap header + slim rows) ─────
 
     Item {
         id: actionMenuLayer
@@ -2431,31 +2442,346 @@ Window {
         visible: backend.actionsOpen && !backend.onboardingOpen
         z: 50
 
-        MenuSurface {
+        // Tinted dim scrim below the mode-swap header (no runtime blur cost on
+        // the software backend); follows the panel's bottom superellipse when
+        // the footer strip is hidden.
+        Item {
+            id: actionScrim
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.topMargin: root.headerExtent
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: root.footerReservedHeight
+
+            Shape {
+                anchors.fill: parent
+
+                ShapePath {
+                    fillColor: theme.light ? Qt.rgba(0, 0, 0, 0.16) : Qt.rgba(0, 0, 0, 0.44)
+                    strokeColor: "transparent"
+                    strokeWidth: 0
+                    PathSvg {
+                        path: Icons.smoothBottomPath(
+                                  actionScrim.width, actionScrim.height,
+                                  backend.showFooterStrip ? 0 : root.panelRadius, 1)
+                    }
+                }
+            }
+
+            TapHandler {
+                gesturePolicy: TapHandler.WithinBounds
+                onTapped: root.dismissMenus()
+            }
+        }
+
+        // Mode-swap header replacing the search bar cleanly while Actions is open.
+        Item {
+            id: actionHeader
+            objectName: "actionMenuHeader"
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            height: root.headerExtent
+
+            Shape {
+                anchors.fill: parent
+
+                ShapePath {
+                    fillColor: Qt.alpha(theme.uiPopoverBackground, 1)
+                    strokeColor: "transparent"
+                    strokeWidth: 0
+                    PathSvg {
+                        path: Icons.smoothTopPath(actionHeader.width, actionHeader.height,
+                                                  root.panelRadius, 1)
+                    }
+                }
+            }
+
+            // Swallow clicks in the header strip so they never fall through to
+            // the main search bar or close the sheet accidentally.
+            TapHandler {
+                gesturePolicy: TapHandler.WithinBounds
+                onTapped: root.focusActionSearch()
+            }
+
+            Rectangle {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.leftMargin: 1
+                anchors.rightMargin: 1
+                anchors.bottom: parent.bottom
+                height: 1
+                color: theme.uiSeparator
+            }
+
+            RowLayout {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                anchors.leftMargin: 18
+                anchors.rightMargin: 18
+                anchors.topMargin: root.headerPadding - 4
+                anchors.bottomMargin: 4
+                spacing: 10
+
+                // Back button to exit Actions back to results.
+                Rectangle {
+                    id: actionBackButton
+                    objectName: "actionBackButton"
+                    Layout.preferredWidth: 26
+                    Layout.preferredHeight: 26
+                    Layout.alignment: Qt.AlignVCenter
+                    radius: 7
+                    color: actionBackHover.hovered ? theme.uiControlHover : theme.uiControlSurface
+                    border.width: 1
+                    border.color: theme.uiControlBorder
+
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Back to results"
+                    Accessible.onPressAction: {
+                        backend.closeActions()
+                        Qt.callLater(root.focusSearch)
+                    }
+
+                    IconView {
+                        anchors.centerIn: parent
+                        name: "chevron-left"
+                        color: actionBackHover.hovered ? theme.uiTextPrimary : theme.uiTextSecondary
+                        size: 14
+                        strokeWidth: 2.0
+                    }
+
+                    HoverHandler {
+                        id: actionBackHover
+                        cursorShape: Qt.PointingHandCursor
+                    }
+                    TapHandler {
+                        gesturePolicy: TapHandler.WithinBounds
+                        onTapped: {
+                            backend.closeActions()
+                            Qt.callLater(root.focusSearch)
+                        }
+                    }
+                }
+
+                // Selected item context chip ([icon] Chromium).
+                Rectangle {
+                    id: actionContextChip
+                    objectName: "actionContextChip"
+                    visible: backend.selectedEntryTitle.length > 0
+                    Layout.preferredWidth: Math.min(210, actionChipRow.implicitWidth + 16)
+                    Layout.preferredHeight: 28
+                    Layout.alignment: Qt.AlignVCenter
+                    radius: 9
+                    color: theme.uiControlSurface
+                    border.width: 1
+                    border.color: theme.uiControlBorder
+
+                    Row {
+                        id: actionChipRow
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.left: parent.left
+                        anchors.leftMargin: 6
+                        spacing: 6
+
+                        Item {
+                            visible: backend.showIcons
+                            width: 18
+                            height: 18
+                            anchors.verticalCenter: parent.verticalCenter
+
+                            IconTile {
+                                anchors.fill: parent
+                                visible: !actionChipImg.visible
+                                dimensional: true
+                                glyph: backend.selectedEntryIcon
+                                iconName: backend.selectedEntryIconName || ""
+                                diameter: 18
+                            }
+
+                            Image {
+                                id: actionChipImg
+                                anchors.fill: parent
+                                visible: backend.selectedEntryIconUrl.length > 0
+                                         && status === Image.Ready
+                                source: backend.selectedEntryIconUrl
+                                sourceSize: Qt.size(36, 36)
+                                fillMode: Image.PreserveAspectFit
+                                smooth: true
+                                cache: true
+                            }
+                        }
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Math.min(implicitWidth, 168)
+                            text: backend.selectedEntryTitle
+                            textFormat: Text.PlainText
+                            color: theme.uiTextPrimary
+                            font.family: theme.uiFontFamily
+                            font.pixelSize: 12
+                            font.weight: Font.Medium
+                            elide: Text.ElideRight
+                            maximumLineCount: 1
+                        }
+                    }
+                }
+
+                // Action filter input matching the launcher's top search bar.
+                Item {
+                    id: actionSearchField
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width
+                        visible: actionInput.text.length === 0
+                        text: "Search actions\u2026"
+                        textFormat: Text.PlainText
+                        color: theme.uiTextTertiary
+                        font: actionInput.font
+                        elide: Text.ElideRight
+                    }
+
+                    TextInput {
+                        id: actionInput
+                        objectName: "actionSearchInput"
+                        Accessible.name: "Search actions"
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width
+                        color: theme.uiTextPrimary
+                        selectionColor: theme.uiControlHover
+                        selectedTextColor: theme.uiTextPrimary
+                        font.family: theme.uiFontFamily
+                        font.pixelSize: 18
+                        font.weight: Font.Normal
+                        font.letterSpacing: -0.25
+                        clip: true
+                        text: backend.actionQuery
+
+                        onTextEdited: {
+                            backend.markKeyEventStart()
+                            backend.actionQuery = text
+                        }
+
+                        Keys.onUpPressed: {
+                            backend.markKeyEventStart()
+                            backend.moveSelection(-1)
+                        }
+                        Keys.onDownPressed: {
+                            backend.markKeyEventStart()
+                            backend.moveSelection(1)
+                        }
+                        Keys.onTabPressed: {
+                            backend.markKeyEventStart()
+                            backend.moveSelection(1)
+                        }
+                        Keys.onBacktabPressed: {
+                            backend.markKeyEventStart()
+                            backend.moveSelection(-1)
+                        }
+                        Keys.onReturnPressed: function(event) {
+                            if (!event.isAutoRepeat)
+                                backend.activate()
+                        }
+                        Keys.onEnterPressed: function(event) {
+                            if (!event.isAutoRepeat)
+                                backend.activate()
+                        }
+                        Keys.onPressed: function(event) {
+                            if (event.key === Qt.Key_Backspace
+                                    && (event.modifiers & Qt.ControlModifier)) {
+                                backend.markKeyEventStart()
+                                root.deleteWordInActionQuery()
+                                event.accepted = true
+                            } else if (event.key === Qt.Key_N
+                                       && (event.modifiers & Qt.ControlModifier)) {
+                                backend.markKeyEventStart()
+                                backend.moveSelection(1)
+                                event.accepted = true
+                            } else if (event.key === Qt.Key_P
+                                       && (event.modifiers & Qt.ControlModifier)) {
+                                backend.markKeyEventStart()
+                                backend.moveSelection(-1)
+                                event.accepted = true
+                            } else if ((event.modifiers & Qt.AltModifier)
+                                       && !(event.modifiers & (Qt.ControlModifier | Qt.MetaModifier))
+                                       && event.key >= Qt.Key_A && event.key <= Qt.Key_Z) {
+                                const letter = String.fromCharCode(event.key)
+                                if (backend.triggerActionShortcut(letter))
+                                    event.accepted = true
+                            }
+                        }
+                    }
+                }
+
+                // Right-aligned Esc keycap (clickable unwind).
+                Item {
+                    Layout.preferredWidth: actionEscCap.implicitWidth
+                    Layout.preferredHeight: 22
+                    Layout.alignment: Qt.AlignVCenter
+
+                    KeyCap {
+                        id: actionEscCap
+                        anchors.centerIn: parent
+                        label: "Esc"
+                    }
+
+                    HoverHandler {
+                        cursorShape: Qt.PointingHandCursor
+                    }
+                    TapHandler {
+                        gesturePolicy: TapHandler.WithinBounds
+                        onTapped: root.handleEscape()
+                    }
+                }
+            }
+        }
+
+        // Attached opaque drop sheet directly beneath the mode-swap header.
+        Item {
             id: actionPopover
             objectName: "actionMenuPopover"
+            anchors.left: parent.left
             anchors.right: parent.right
-            anchors.bottom: parent.bottom
-            anchors.rightMargin: 8
-            anchors.bottomMargin: root.footerReservedHeight + 8
-            width: 320
+            anchors.leftMargin: 1
+            anchors.rightMargin: 1
+            anchors.top: parent.top
+            anchors.topMargin: root.headerExtent
             height: root.actionMenuHeight
 
-            Text {
-                visible: root.actionMenuHeaderHeight > 0
-                anchors.left: parent.left
-                anchors.leftMargin: 18
-                anchors.top: parent.top
-                anchors.topMargin: 12
-                width: parent.width - 36
-                height: 16
-                text: backend.selectedEntryTitle
-                textFormat: Text.PlainText
-                color: theme.uiTextSecondary
-                font.family: theme.uiFontFamily
-                font.pixelSize: 11
-                font.weight: Font.Medium
-                elide: Text.ElideRight
+            // Solid popover backing so background File/kind labels never bleed through.
+            Shape {
+                anchors.fill: parent
+
+                ShapePath {
+                    fillColor: Qt.alpha(theme.uiPopoverBackground, 1)
+                    strokeColor: "transparent"
+                    strokeWidth: 0
+                    PathSvg {
+                        path: Icons.smoothBottomPath(actionPopover.width, actionPopover.height,
+                                                     18, 0)
+                    }
+                }
+
+                ShapePath {
+                    fillColor: "transparent"
+                    strokeColor: theme.uiPopoverBorder
+                    strokeWidth: 1
+                    PathSvg {
+                        path: Icons.smoothBottomStrokePath(actionPopover.width,
+                                                           actionPopover.height, 18, 0.5)
+                    }
+                }
+            }
+
+            // Keep clicks inside the sheet body from dismissing via the scrim.
+            TapHandler {
+                gesturePolicy: TapHandler.WithinBounds
+                onTapped: root.focusActionSearch()
             }
 
             ListView {
@@ -2465,13 +2791,13 @@ Window {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
-                anchors.topMargin: root.actionMenuHeaderHeight + 8
-                anchors.bottom: actionSearchSeparator.top
+                anchors.topMargin: root.actionPaddingY
+                anchors.bottom: actionHintSeparator.top
                 anchors.leftMargin: 8
-                anchors.rightMargin: 8
-                anchors.bottomMargin: 8
+                anchors.rightMargin: actionScrollThumb.visible ? 12 : 8
+                anchors.bottomMargin: root.actionPaddingY
                 clip: true
-                spacing: 1
+                spacing: root.actionRowGap
                 model: backend.currentActions
                 currentIndex: backend.actionSelectedIndex
                 boundsBehavior: Flickable.StopAtBounds
@@ -2492,10 +2818,12 @@ Window {
                     readonly property bool isSelected: index === backend.actionSelectedIndex
 
                     width: actionList.width
-                    height: root.menuRowHeight
-                    radius: 10
+                    height: root.actionRowHeight
+                    radius: 9
                     color: isSelected ? theme.uiMenuHover
                                       : (actHover.hovered ? theme.uiRowHover : "transparent")
+                    border.width: isSelected ? 1 : 0
+                    border.color: isSelected ? theme.uiSeparator : "transparent"
 
                     Accessible.role: Accessible.ListItem
                     Accessible.name: actRow.modelData.title
@@ -2515,64 +2843,112 @@ Window {
 
                     RowLayout {
                         anchors.fill: parent
-                        anchors.leftMargin: 8
-                        anchors.rightMargin: 8
-                        spacing: 8
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
+                        spacing: 10
 
                         Item {
-                            Layout.preferredWidth: root.menuIconSize
-                            Layout.preferredHeight: root.menuIconSize
+                            Layout.preferredWidth: 18
+                            Layout.preferredHeight: 18
+                            Layout.alignment: Qt.AlignVCenter
 
                             IconView {
                                 anchors.centerIn: parent
                                 name: actRow.modelData.iconName || "gear"
-                                color: theme.uiMenuSymbol
-                                size: 16
-                                strokeWidth: 1.7
+                                color: actRow.isSelected ? theme.uiTextPrimary : theme.uiMenuSymbol
+                                size: 15
+                                strokeWidth: 1.75
                             }
                         }
 
-                        ColumnLayout {
+                        // Slim single-line row: title followed inline by detail.
+                        RowLayout {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
-                            spacing: 0
+                            Layout.alignment: Qt.AlignVCenter
+                            spacing: 10
 
                             Text {
-                                Layout.fillWidth: true
+                                Layout.maximumWidth: actionList.width * 0.56
+                                Layout.alignment: Qt.AlignBaseline
                                 text: actRow.modelData.title
                                 textFormat: Text.PlainText
                                 color: theme.uiTextPrimary
                                 font.family: theme.uiFontFamily
                                 font.pixelSize: 13
-                                font.weight: Font.Normal
+                                font.weight: actRow.isSelected ? Font.Medium : Font.Normal
                                 elide: Text.ElideRight
+                                maximumLineCount: 1
                             }
 
                             Text {
                                 visible: String(actRow.modelData.detail || "").length > 0
                                 Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                Layout.alignment: Qt.AlignBaseline
                                 text: actRow.modelData.detail || ""
                                 textFormat: Text.PlainText
                                 color: theme.uiTextSecondary
                                 font.family: theme.uiFontFamily
                                 font.pixelSize: 11
                                 elide: Text.ElideRight
+                                maximumLineCount: 1
                             }
                         }
 
                         ShortcutCaps {
                             Layout.alignment: Qt.AlignVCenter
+                            filled: true
                             shortcut: actRow.modelData.shortcut
                         }
                     }
                 }
             }
 
+            // Soft scroll fades when more than 8 actions exist.
+            Rectangle {
+                anchors.left: actionList.left
+                anchors.right: actionList.right
+                anchors.top: actionList.top
+                height: 16
+                visible: actionList.visible && !actionList.atYBeginning
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: Qt.alpha(theme.uiPopoverBackground, 1) }
+                    GradientStop { position: 1.0; color: Qt.alpha(theme.uiPopoverBackground, 0) }
+                }
+            }
+
+            Rectangle {
+                anchors.left: actionList.left
+                anchors.right: actionList.right
+                anchors.bottom: actionList.bottom
+                height: 18
+                visible: actionList.visible && !actionList.atYEnd
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: Qt.alpha(theme.uiPopoverBackground, 0) }
+                    GradientStop { position: 1.0; color: Qt.alpha(theme.uiPopoverBackground, 1) }
+                }
+            }
+
+            ScrollThumb {
+                id: actionScrollThumb
+                objectName: "actionScrollThumb"
+                flickable: actionList
+                topOffset: root.actionPaddingY
+                trackInset: 2
+                minimumLength: 24
+                anchors.right: parent.right
+                anchors.rightMargin: 4
+                width: root.scrollbarWidth
+                color: Qt.alpha(theme.uiTextPrimary, 0.42)
+                opacity: actionList.contentHeight > actionList.height + 2 ? 1.0 : 0.0
+            }
+
             Text {
                 visible: backend.actionCount === 0
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.verticalCenter: actionList.verticalCenter
-                text: "No Results"
+                text: "No matching actions"
                 textFormat: Text.PlainText
                 color: theme.uiTextTertiary
                 font.family: theme.uiFontFamily
@@ -2580,98 +2956,89 @@ Window {
             }
 
             Rectangle {
-                id: actionSearchSeparator
+                id: actionHintSeparator
                 anchors.left: parent.left
                 anchors.right: parent.right
-                anchors.bottom: actionSearchField.top
+                anchors.bottom: actionHintBar.top
                 height: 1
                 color: theme.uiSeparator
             }
 
+            // Compact keyboard hint strip at the bottom of the drop sheet.
             Item {
-                id: actionSearchField
+                id: actionHintBar
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
-                height: 38
+                height: root.actionHintBarHeight
 
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.left: parent.left
-                    anchors.leftMargin: 18
-                    visible: actionInput.text.length === 0
-                    text: "Search for actions\u2026"
-                    textFormat: Text.PlainText
-                    color: theme.uiTextTertiary
-                    font.family: theme.uiFontFamily
-                    font.pixelSize: 13
-                }
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 14
+                    anchors.rightMargin: 14
+                    spacing: 8
 
-                TextInput {
-                    id: actionInput
-                    objectName: "actionSearchInput"
-                    Accessible.name: "Search actions"
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.leftMargin: 18
-                    anchors.rightMargin: 18
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: theme.uiTextPrimary
-                    selectionColor: theme.uiControlHover
-                    selectedTextColor: theme.uiTextPrimary
-                    font.family: theme.uiFontFamily
-                    font.pixelSize: 13
-                    clip: true
-                    text: backend.actionQuery
+                    Row {
+                        spacing: 4
+                        Layout.alignment: Qt.AlignVCenter
 
-                    onTextEdited: {
-                        backend.markKeyEventStart()
-                        backend.actionQuery = text
+                        KeyCap { label: "\u2191"; anchors.verticalCenter: parent.verticalCenter }
+                        KeyCap { label: "\u2193"; anchors.verticalCenter: parent.verticalCenter }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            leftPadding: 2
+                            rightPadding: 6
+                            text: "Move"
+                            textFormat: Text.PlainText
+                            color: theme.uiTextSecondary
+                            font.family: theme.uiFontFamily
+                            font.pixelSize: 10
+                        }
+
+                        Rectangle {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 1
+                            height: 11
+                            color: theme.uiSeparator
+                        }
+
+                        Item { width: 4; height: 1 }
+
+                        KeyCap { label: "Alt"; anchors.verticalCenter: parent.verticalCenter }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "+"
+                            textFormat: Text.PlainText
+                            color: theme.uiTextTertiary
+                            font.family: theme.uiFontFamily
+                            font.pixelSize: 10
+                        }
+                        KeyCap { label: "Key"; anchors.verticalCenter: parent.verticalCenter }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            leftPadding: 2
+                            text: "Quick run"
+                            textFormat: Text.PlainText
+                            color: theme.uiTextSecondary
+                            font.family: theme.uiFontFamily
+                            font.pixelSize: 10
+                        }
                     }
 
-                    Keys.onUpPressed: {
-                        backend.markKeyEventStart()
-                        backend.moveSelection(-1)
-                    }
-                    Keys.onDownPressed: {
-                        backend.markKeyEventStart()
-                        backend.moveSelection(1)
-                    }
-                    Keys.onTabPressed: {
-                        backend.markKeyEventStart()
-                        backend.moveSelection(1)
-                    }
-                    Keys.onBacktabPressed: {
-                        backend.markKeyEventStart()
-                        backend.moveSelection(-1)
-                    }
-                    Keys.onReturnPressed: function(event) {
-                        if (!event.isAutoRepeat)
-                            backend.activate()
-                    }
-                    Keys.onEnterPressed: function(event) {
-                        if (!event.isAutoRepeat)
-                            backend.activate()
-                    }
-                    Keys.onPressed: function(event) {
-                        if (event.key === Qt.Key_Backspace && (event.modifiers & Qt.ControlModifier)) {
-                            backend.markKeyEventStart()
-                            root.deleteWordInActionQuery()
-                            event.accepted = true
-                        } else if (event.key === Qt.Key_N && (event.modifiers & Qt.ControlModifier)) {
-                            backend.markKeyEventStart()
-                            backend.moveSelection(1)
-                            event.accepted = true
-                        } else if (event.key === Qt.Key_P && (event.modifiers & Qt.ControlModifier)) {
-                            backend.markKeyEventStart()
-                            backend.moveSelection(-1)
-                            event.accepted = true
-                        } else if ((event.modifiers & Qt.AltModifier)
-                                   && !(event.modifiers & (Qt.ControlModifier | Qt.MetaModifier))
-                                   && event.key >= Qt.Key_A && event.key <= Qt.Key_Z) {
-                            const letter = String.fromCharCode(event.key)
-                            if (backend.triggerActionShortcut(letter))
-                                event.accepted = true
+                    Item { Layout.fillWidth: true }
+
+                    Row {
+                        spacing: 5
+                        Layout.alignment: Qt.AlignVCenter
+
+                        KeyCap { label: "\u21B5"; anchors.verticalCenter: parent.verticalCenter }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "Run"
+                            textFormat: Text.PlainText
+                            color: theme.uiTextSecondary
+                            font.family: theme.uiFontFamily
+                            font.pixelSize: 10
                         }
                     }
                 }

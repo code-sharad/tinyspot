@@ -3124,6 +3124,13 @@ QString Backend::selectedEntryIcon() const {
     return e ? entryIcon(*e) : QString();
 }
 
+QString Backend::selectedEntryIconName() const {
+    if (m_filtered.isEmpty() || m_selected < 0 || m_selected >= m_filtered.size())
+        return {};
+    const Entry *e = entryAt(m_filtered.at(m_selected));
+    return e ? entryIconName(*e) : QString();
+}
+
 QString Backend::selectedEntryIconUrl() const {
     if (m_filtered.isEmpty() || m_selected < 0 || m_selected >= m_filtered.size())
         return {};
