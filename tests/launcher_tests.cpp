@@ -247,6 +247,43 @@ private slots:
         qInstallMessageHandler(g_prevHandler);
         QCOMPARE(g_qmlWarnings, 0);
     }
+
+    void footerModeHintsNeverOverflowWithAllModesEnabled() {
+        g_qmlWarnings = 0;
+        g_prevHandler = qInstallMessageHandler(warningCounter);
+
+        Theme theme;
+        theme.setThemeSelection(QStringLiteral("t3-dark"));
+        Backend backend(QStringLiteral("software"));
+        backend.setFileSearchEnabled(true);
+        backend.setEmojiEnabled(true);
+        backend.setClipboardEnabled(true);
+        backend.setBookmarksEnabled(true);
+        backend.setGoogleSearchEnabled(true);
+
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
+
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *win = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+        QVERIFY(win != nullptr);
+        win->show();
+        QVERIFY(QTest::qWaitForWindowExposed(win));
+
+        auto *modeHints = win->findChild<QQuickItem *>(QStringLiteral("footerModeHints"));
+        QVERIFY(modeHints != nullptr);
+        QTRY_VERIFY(modeHints->isVisible());
+        QTRY_VERIFY(modeHints->width() > 0.0);
+
+        const qreal rightEdge = modeHints->mapToScene(QPointF(modeHints->width(), 0.0)).x();
+        QVERIFY2(rightEdge <= win->width() - 20.0,
+                 qPrintable(QStringLiteral("footerModeHints rightEdge=%1 winWidth=%2").arg(rightEdge).arg(win->width())));
+
+        qInstallMessageHandler(g_prevHandler);
+        QCOMPARE(g_qmlWarnings, 0);
+    }
 };
 
 QTEST_MAIN(LauncherTests)

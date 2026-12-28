@@ -390,6 +390,7 @@ private:
     bool launchDesktopAppById(const QString &appId, QString *errorOut);
     void openFolder(const QString &path);
     void setStatusBanner(const QString &msg);
+    void pollLockState();
 
     Mode m_mode = Mode::Sample;
     HyprlandAdapter *m_hyprland = nullptr;
@@ -407,6 +408,7 @@ private:
     QHash<QString, QStringList> m_bookmarkRootsOverride;
     QFileSystemWatcher *m_bookmarkWatcher = nullptr;
     QTimer *m_bookmarkWatchTimer = nullptr;
+    QTimer *m_lockPollTimer = nullptr;
     std::atomic<quint64> m_bookmarkScanGen{0};
     bool m_bookmarksScanning = false;
     bool m_syncBookmarksForTest = false;

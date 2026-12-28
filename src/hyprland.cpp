@@ -179,6 +179,19 @@ QString HyprlandAdapter::parseActiveWindowAddressJson(const QByteArray &json) {
     return normalizeAddress(doc.object().value(QStringLiteral("address")).toString());
 }
 
+bool HyprlandAdapter::parseLockedJson(const QByteArray &json, bool *lockedOut) {
+    QJsonParseError parseError;
+    const QJsonDocument doc = QJsonDocument::fromJson(json, &parseError);
+    if (parseError.error != QJsonParseError::NoError || !doc.isObject())
+        return false;
+    const QJsonValue val = doc.object().value(QStringLiteral("locked"));
+    if (!val.isBool())
+        return false;
+    if (lockedOut)
+        *lockedOut = val.toBool();
+    return true;
+}
+
 QString HyprlandAdapter::socketPathFromEnv(bool eventSocket) {
     const QString runtimeDir = qEnvironmentVariable("XDG_RUNTIME_DIR");
     const QString sig = qEnvironmentVariable("HYPRLAND_INSTANCE_SIGNATURE");
@@ -341,6 +354,32 @@ bool HyprlandAdapter::refresh(QString *errorOut) {
         errorOut->clear();
     if (changed)
         emit windowsChanged();
+    return true;
+}
+
+bool HyprlandAdapter::refreshLockState(QString *errorOut) {
+    if (errorOut)
+        errorOut->clear();
+    if (m_testMode)
+        return true;
+
+    QByteArray reply;
+    QString err;
+    if (!sendRequest(QByteArrayLiteral("j/locked"), &reply, &err)) {
+        if (errorOut)
+            *errorOut = err.isEmpty() ? QStringLiteral("Hyprland lock state unavailable") : err;
+        return false;
+    }
+    bool nextLocked = false;
+    if (!parseLockedJson(reply, &nextLocked)) {
+        if (errorOut)
+            *errorOut = QStringLiteral("Invalid Hyprland lock state JSON");
+        return false;
+    }
+    if (m_locked != nextLocked) {
+        m_locked = nextLocked;
+        emit lockStateChanged(m_locked);
+    }
     return true;
 }
 
@@ -624,4 +663,11 @@ void HyprlandAdapter::setSnapshot(const QVector<HyprlandWindow> &windows, const 
 
 void HyprlandAdapter::setAvailable(bool available, const QString &error) {
     setAvailabilityState(available, error);
+}
+
+void HyprlandAdapter::setLockedForTest(bool locked) {
+    if (m_locked == locked)
+        return;
+    m_locked = locked;
+    emit lockStateChanged(m_locked);
 }

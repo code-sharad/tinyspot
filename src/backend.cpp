@@ -152,6 +152,24 @@ Backend::Backend(const QString &backendName, Mode mode, QObject *parent)
                 setStatusBanner({});
             rebuildEntries(true);
         });
+        m_lockPollTimer = new QTimer(this);
+        m_lockPollTimer->setInterval(250);
+        connect(m_lockPollTimer, &QTimer::timeout, this, &Backend::pollLockState);
+        connect(m_hyprland, &HyprlandAdapter::lockStateChanged, this, [this](bool locked) {
+            if (!locked)
+                return;
+            clearSensitiveCaches();
+            if (!m_query.isEmpty()) {
+                m_userMovedSelection = false;
+                setQuery({});
+            }
+            if (m_panelVisible) {
+                QTimer::singleShot(0, this, [this]() {
+                    if (m_hyprland && m_hyprland->locked())
+                        emit dismissRequested();
+                });
+            }
+        });
         connect(m_controls, &OmarchyControls::nightLightChanged, this, [this]() {
             m_nightLightOn = m_controls->nightLight().enabled;
             rebuildEntries(true);
@@ -170,6 +188,8 @@ Backend::Backend(const QString &backendName, Mode mode, QObject *parent)
 }
 
 Backend::~Backend() {
+    if (m_lockPollTimer)
+        m_lockPollTimer->stop();
     m_bookmarkScanGen.fetch_add(1, std::memory_order_relaxed);
     m_fileScanGen.fetch_add(1, std::memory_order_relaxed);
     if (m_googleClient)
@@ -622,7 +642,7 @@ int Backend::usageItemCount() const {
 }
 
 QStringList Backend::effectiveFileRoots() const {
-    if (m_settings && !m_settings->settings().fileSearchRoots.isEmpty())
+    if (m_settings && m_settings->settings().fileSearchRootsConfigured)
         return m_settings->settings().fileSearchRoots;
     return FileIndex::defaultRoots();
 }
@@ -1325,9 +1345,9 @@ QString Backend::fileSearchRootError(const QString &path) const {
     const QString canon = fi.canonicalFilePath();
     if (canon.isEmpty())
         return QStringLiteral("Folder cannot be resolved");
-    const QStringList list = m_settings->settings().fileSearchRoots.isEmpty()
-        ? FileIndex::defaultRoots()
-        : m_settings->settings().fileSearchRoots;
+    const QStringList list = m_settings->settings().fileSearchRootsConfigured
+        ? m_settings->settings().fileSearchRoots
+        : FileIndex::defaultRoots();
     if (list.contains(canon))
         return QStringLiteral("Folder is already listed");
     if (list.size() >= 10)
@@ -1343,13 +1363,14 @@ bool Backend::addFileSearchRoot(const QString &path) {
     if (canon.isEmpty())
         return false;
 
-    QStringList list = m_settings->settings().fileSearchRoots;
-    if (list.isEmpty())
-        list = FileIndex::defaultRoots();
+    QStringList list = m_settings->settings().fileSearchRootsConfigured
+        ? m_settings->settings().fileSearchRoots
+        : FileIndex::defaultRoots();
     if (list.contains(canon) || list.size() >= 10)
         return false;
     list.push_back(canon);
     m_settings->settings().fileSearchRoots = list;
+    m_settings->settings().fileSearchRootsConfigured = true;
     saveAndNotifySettings(false, false);
     if (m_mode == Mode::Live)
         rescanFiles();
@@ -1360,12 +1381,13 @@ bool Backend::addFileSearchRoot(const QString &path) {
 void Backend::removeFileSearchRoot(const QString &path) {
     if (!m_settings)
         return;
-    QStringList list = m_settings->settings().fileSearchRoots;
-    if (list.isEmpty())
-        list = FileIndex::defaultRoots();
+    QStringList list = m_settings->settings().fileSearchRootsConfigured
+        ? m_settings->settings().fileSearchRoots
+        : FileIndex::defaultRoots();
     if (list.removeAll(path) == 0)
         return;
     m_settings->settings().fileSearchRoots = list;
+    m_settings->settings().fileSearchRootsConfigured = true;
     saveAndNotifySettings(false, false);
     if (m_mode == Mode::Live)
         rescanFiles();
@@ -1738,6 +1760,11 @@ void Backend::resetSettings() {
         m_rawBookmarksByBrowser.clear();
         m_bookmarkCache.clear();
         rescanBookmarks();
+        m_fileScanGen.fetch_add(1, std::memory_order_relaxed);
+        m_fileIndex = FileIndexSnapshot{};
+        m_filesScanning = false;
+        emit filesChanged();
+        rescanFiles();
         rebuildEntries(true);
     } else {
         for (BrowserBookmarkSource &src : m_bookmarkSources)
@@ -1745,6 +1772,7 @@ void Backend::resetSettings() {
         rebuildBookmarkSourcesVariant();
         m_entries = sampleEntries();
         emit bookmarksChanged();
+        emit filesChanged();
         recomputeFilter(true);
     }
     setPrefixError({});
@@ -1815,6 +1843,7 @@ void Backend::refreshLiveState() {
     else if (!m_hyprland->available())
         setStatusBanner(QStringLiteral("Window search unavailable"));
     m_controls->refreshNightLight();
+    m_controls->refreshStayAwake();
 }
 
 void Backend::rebuildEntries(bool preserveSelection) {
@@ -2514,7 +2543,21 @@ void Backend::setPanelVisible(bool on) {
     if (m_panelVisible == on)
         return;
     m_panelVisible = on;
+    if (m_lockPollTimer) {
+        if (on) {
+            m_lockPollTimer->start();
+            pollLockState();
+        } else {
+            m_lockPollTimer->stop();
+        }
+    }
     emit panelVisibleChanged();
+}
+
+void Backend::pollLockState() {
+    if (m_mode != Mode::Live || !m_hyprland || !m_hyprland->available())
+        return;
+    m_hyprland->refreshLockState();
 }
 
 void Backend::setStatusBanner(const QString &msg) {
@@ -3775,6 +3818,7 @@ void Backend::resetForOpen() {
     m_settingsOpen = false;
     m_actionSelected = 0;
     m_statusBanner.clear();
+    m_lastStatus.clear();
     clearClipboardMemory();
     if (shouldClear) {
         if (m_googleClient)

@@ -5,6 +5,7 @@
 #include "emoji_catalog.h"
 #include "file_index.h"
 #include "google_search.h"
+#include "hyprland.h"
 #include "ipc.h"
 #include "omarchy_controls.h"
 #include "settings_store.h"
@@ -985,6 +986,76 @@ private slots:
         const QString p121 = ClipboardHistory::makePreview(s121, 120);
         QCOMPARE(p121.size(), 121);
         QVERIFY(p121.endsWith(QChar(0x2026)));
+    }
+
+    void step2StateResetRootsLockAndStayAwake() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString cfgPath = dir.filePath(QStringLiteral("settings.json"));
+        const QString rootA = dir.filePath(QStringLiteral("docs"));
+        QVERIFY(QDir().mkpath(rootA));
+
+        // #7: Removing the last configured file root stays empty across save/reload.
+        SettingsStore store(cfgPath);
+        store.settings().fileSearchRoots = {rootA};
+        store.settings().fileSearchRootsConfigured = true;
+        QString err;
+        QVERIFY(store.save(&err));
+        SettingsStore reloaded(cfgPath);
+        QVERIFY(reloaded.load(&err));
+        QVERIFY(reloaded.settings().fileSearchRootsConfigured);
+        QCOMPARE(reloaded.settings().fileSearchRoots, QStringList{rootA});
+
+        Backend backend(QStringLiteral("software"), Backend::Mode::Sample);
+        backend.setSettingsConfigPathForTest(cfgPath);
+        QVERIFY(backend.addFileSearchRoot(rootA));
+        const QStringList beforeRemoval = backend.effectiveFileRoots();
+        for (const QString &r : beforeRemoval)
+            backend.removeFileSearchRoot(r);
+        QVERIFY(backend.effectiveFileRoots().isEmpty());
+
+        // #6: resetSettings() emits filesChanged() and clears custom roots back to defaults.
+        QSignalSpy filesSpy(&backend, &Backend::filesChanged);
+        backend.resetSettings();
+        QVERIFY(filesSpy.count() >= 1);
+        QCOMPARE(backend.effectiveFileRoots(), FileIndex::defaultRoots());
+
+        // #4: resetForOpen() clears stale lastStatus so footer mode hints return.
+        backend.setQuery(QStringLiteral("= 2 + 2"));
+        backend.activate();
+        QVERIFY(!backend.lastStatus().isEmpty());
+        backend.resetForOpen();
+        QVERIFY(backend.lastStatus().isEmpty());
+
+        // #8: refreshStayAwake() reads JSON status from executable.
+        const QString fakeIdle = dir.filePath(QStringLiteral("omarchy-toggle-idle"));
+        {
+            QFile f(fakeIdle);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write("#!/usr/bin/env sh\nprintf '{\"enabled\":true}\\n'\n");
+        }
+        QVERIFY(QFile::setPermissions(fakeIdle,
+                                      QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+        OmarchyControls controls;
+        controls.setStayAwakeExecutableForTest(fakeIdle);
+        QSignalSpy cmdSpy(&controls, &OmarchyControls::commandsChanged);
+        controls.refreshStayAwake();
+        QTRY_COMPARE_WITH_TIMEOUT(controls.stayAwakeKnown(), true, 2000);
+        QVERIFY(controls.stayAwakeEnabled());
+        QVERIFY(cmdSpy.count() >= 1);
+
+        // #9: Hyprland lock-state JSON parser + lockStateChanged signal.
+        bool locked = false;
+        QVERIFY(HyprlandAdapter::parseLockedJson(QByteArrayLiteral(R"({"locked":true})"), &locked));
+        QVERIFY(locked);
+        QVERIFY(HyprlandAdapter::parseLockedJson(QByteArrayLiteral(R"({"locked":false})"), &locked));
+        QVERIFY(!locked);
+        QVERIFY(!HyprlandAdapter::parseLockedJson(QByteArrayLiteral(R"({"other":true})"), &locked));
+        HyprlandAdapter hypr;
+        QSignalSpy lockSpy(&hypr, &HyprlandAdapter::lockStateChanged);
+        hypr.setLockedForTest(true);
+        QCOMPARE(lockSpy.count(), 1);
+        QCOMPARE(lockSpy.at(0).at(0).toBool(), true);
     }
 };
 

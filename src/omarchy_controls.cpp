@@ -171,6 +171,9 @@ QVector<OmarchyCommandSpec> OmarchyControls::curatedCommands() {
 void OmarchyControls::refreshCommandAvailability() {
     if (m_testMode)
         return;
+    const QString resolvedStayAwake = resolveOmarchyExecutable(QStringLiteral("omarchy-toggle-idle"));
+    if (!resolvedStayAwake.isEmpty())
+        m_stayAwakeExe = resolvedStayAwake;
     for (OmarchyCommandSpec &cmd : m_commands) {
         cmd.resolvedPath = resolveOmarchyExecutable(cmd.executableName);
         cmd.available = !cmd.resolvedPath.isEmpty();
@@ -276,24 +279,37 @@ void OmarchyControls::toggleNightLight() {
 }
 
 void OmarchyControls::refreshStayAwake() {
-    if (m_testMode || m_stayAwakeExe.isEmpty())
+    if (m_testMode || m_stayAwakeExe.isEmpty() || m_stayAwakeProc)
         return;
     auto *proc = new QProcess(this);
+    m_stayAwakeProc = proc;
     connect(proc, &QProcess::finished, this, [this, proc](int code, QProcess::ExitStatus status) {
+        if (proc->property("handled").toBool())
+            return;
+        proc->setProperty("handled", true);
+        if (m_stayAwakeProc == proc)
+            m_stayAwakeProc = nullptr;
         if (status == QProcess::NormalExit && code == 0) {
             bool enabled = false;
             if (parseStayAwakeStatusJson(proc->readAllStandardOutput(), &enabled)) {
+                const bool changed = !m_stayAwakeKnown || m_stayAwakeEnabled != enabled;
                 m_stayAwakeKnown = true;
                 m_stayAwakeEnabled = enabled;
-                emit commandsChanged();
+                if (changed)
+                    emit commandsChanged();
             }
         }
         proc->deleteLater();
     });
-    connect(proc, &QProcess::errorOccurred, this, [proc](QProcess::ProcessError err) {
-        if (err == QProcess::FailedToStart)
-            proc->deleteLater();
+    connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError err) {
+        if (err != QProcess::FailedToStart || proc->property("handled").toBool())
+            return;
+        proc->setProperty("handled", true);
+        if (m_stayAwakeProc == proc)
+            m_stayAwakeProc = nullptr;
+        proc->deleteLater();
     });
+    proc->setWorkingDirectory(QDir::homePath());
     proc->start(m_stayAwakeExe, {QStringLiteral("--status")});
 }
 
@@ -345,6 +361,28 @@ bool OmarchyControls::runAllowlistedCommand(const QString &id, QString *errorOut
         return true;
     }
 
+    if (spec->id == QLatin1String("omarchy:toggle-idle")) {
+        auto *proc = new QProcess(this);
+        connect(proc, &QProcess::finished, this, [this, proc](int code, QProcess::ExitStatus status) {
+            if (proc->property("handled").toBool())
+                return;
+            proc->setProperty("handled", true);
+            if (status == QProcess::NormalExit && code == 0)
+                refreshStayAwake();
+            proc->deleteLater();
+        });
+        connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError err) {
+            if (err != QProcess::FailedToStart || proc->property("handled").toBool())
+                return;
+            proc->setProperty("handled", true);
+            refreshStayAwake();
+            proc->deleteLater();
+        });
+        proc->setWorkingDirectory(QDir::homePath());
+        proc->start(exe, args);
+        return true;
+    }
+
     if (!QProcess::startDetached(exe, args, QDir::homePath())) {
         if (errorOut)
             *errorOut = QStringLiteral("Failed to run %1").arg(spec->executableName);
@@ -359,8 +397,8 @@ void OmarchyControls::setStateForTest(const NightLightState &state) {
     emit nightLightChanged();
 }
 
-void OmarchyControls::setCommandsForTest(const QVector<OmarchyCommandSpec> &commands) {
-    m_testMode = true;
+void OmarchyControls::setCommandsForTest(const QVector<OmarchyCommandSpec> &commands, bool testMode) {
+    m_testMode = testMode;
     m_commands = commands;
     emit commandsChanged();
 }

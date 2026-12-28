@@ -19,7 +19,8 @@ struct LauncherSettings {
     bool fileSearchEnabled = true;
     QString filePrefix = QStringLiteral("f");
     bool includeFilesInGlobalSearch = true;
-    QStringList fileSearchRoots; // empty => auto defaults (Documents, Downloads, Desktop, Work, Projects)
+    QStringList fileSearchRoots; // effective when fileSearchRootsConfigured is true; empty means no roots
+    bool fileSearchRootsConfigured = false; // false => auto defaults (Documents, Downloads, Desktop, Work, Projects)
 
     // Clipboard history (opt-in, reads Omarchy's existing clipboard-history.json on demand)
     bool clipboardEnabled = false;

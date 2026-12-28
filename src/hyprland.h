@@ -23,9 +23,11 @@ public:
                                  QVector<HyprlandWindow> *out,
                                  QString *errorOut = nullptr);
     static QString parseActiveWindowAddressJson(const QByteArray &json);
+    static bool parseLockedJson(const QByteArray &json, bool *lockedOut);
     static QString socketPathFromEnv(bool eventSocket = false);
 
     bool available() const { return m_available; }
+    bool locked() const { return m_locked; }
     QString lastError() const { return m_lastError; }
     const QVector<HyprlandWindow> &windows() const { return m_windows; }
     QString activeWindowAddress() const { return m_activeAddress; }
@@ -33,6 +35,7 @@ public:
     std::optional<HyprlandWindow> findWindow(const QString &address) const;
 
     bool refresh(QString *errorOut = nullptr);
+    bool refreshLockState(QString *errorOut = nullptr);
     void startEventStream();
     void stopEventStream();
 
@@ -46,12 +49,14 @@ public:
     void setTestMode(bool on);
     void setSnapshot(const QVector<HyprlandWindow> &windows, const QString &activeAddr = {});
     void setAvailable(bool available, const QString &error = {});
+    void setLockedForTest(bool locked);
     QString lastFocusedAddress() const { return m_lastFocusedAddress; }
     int focusCallCount() const { return m_focusCallCount; }
 
 signals:
     void windowsChanged();
     void availabilityChanged();
+    void lockStateChanged(bool locked);
 
 private:
     bool sendRequest(const QByteArray &request, QByteArray *replyOut, QString *errorOut) const;
@@ -61,6 +66,7 @@ private:
 
     bool m_testMode = false;
     bool m_available = false;
+    bool m_locked = false;
     QString m_lastError;
     QVector<HyprlandWindow> m_windows;
     QString m_activeAddress;

@@ -156,6 +156,40 @@ Window {
         }
     }
 
+    component FooterModeHint: Row {
+        id: modeHintRoot
+        property string prefix: ""
+        property string label: ""
+        property string accessibleName: ""
+        signal activated()
+
+        spacing: 5
+        Accessible.role: Accessible.Button
+        Accessible.name: modeHintRoot.accessibleName.length > 0 ? modeHintRoot.accessibleName : modeHintRoot.label
+        Accessible.onPressAction: modeHintRoot.activated()
+
+        HoverHandler {
+            id: modeHintHover
+            cursorShape: Qt.PointingHandCursor
+        }
+        TapHandler {
+            onTapped: modeHintRoot.activated()
+        }
+
+        KeyCap {
+            label: modeHintRoot.prefix
+            anchors.verticalCenter: parent.verticalCenter
+        }
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            text: modeHintRoot.label
+            textFormat: Text.PlainText
+            color: modeHintHover.hovered ? theme.foregroundBright : (root.reui ? theme.muted : theme.dim)
+            font.family: theme.uiFontFamily
+            font.pixelSize: 12
+        }
+    }
+
     // ReUI double-hairline frame: muted outer gutter + white inner panel.
     // Other themes retain the smoked-graphite monolithic shell.
     Rectangle {
@@ -1449,284 +1483,221 @@ Window {
                 Layout.preferredHeight: root.reui ? 40 : 42
 
                 RowLayout {
+                    id: footerRow
                     anchors.fill: parent
                     anchors.leftMargin: root.t3 ? 24 : (root.reui ? 12 : 16)
                     anchors.rightMargin: root.t3 ? 24 : (root.reui ? 12 : 16)
                     spacing: root.t3 ? 12 : (root.reui ? 12 : 14)
 
-                    // ↑ ↓ navigate
                     RowLayout {
-                        visible: backend.actionsOpen ? backend.actionCount > 1 : backend.resultCount > 1
-                        spacing: 5
+                        id: footerNavHints
+                        spacing: footerRow.spacing
 
-                        KeyCap { label: "↑" }
-                        KeyCap { label: "↓" }
-                        Text {
-                            text: "navigate"
-                            textFormat: Text.PlainText
-                            color: root.reui ? theme.muted : theme.dim
-                            font.family: theme.uiFontFamily
-                            font.pixelSize: 12
-                            leftPadding: 2
-                        }
-                    }
+                        // ↑ ↓ navigate
+                        RowLayout {
+                            visible: backend.actionsOpen ? backend.actionCount > 1 : backend.resultCount > 1
+                            spacing: 5
 
-                    // ↵ open / focus / run
-                    RowLayout {
-                        visible: backend.actionsOpen ? backend.actionCount > 0 : backend.resultCount > 0
-                        spacing: 6
-
-                        KeyCap { label: "\u{F0311}" }
-                        Text {
-                            text: root.primaryVerbLabel()
-                            textFormat: Text.PlainText
-                            color: root.reui ? theme.muted : theme.dim
-                            font.family: theme.uiFontFamily
-                            font.pixelSize: 12
-                        }
-                    }
-
-                    // esc close / back
-                    RowLayout {
-                        spacing: 6
-
-                        KeyCap { label: "esc" }
-                        Text {
-                            text: backend.actionsOpen ? "back" : "close"
-                            textFormat: Text.PlainText
-                            color: root.reui ? theme.muted : theme.dim
-                            font.family: theme.uiFontFamily
-                            font.pixelSize: 12
-                        }
-                    }
-
-                    // ^K actions (main mode) or ← parent (action mode)
-                    RowLayout {
-                        visible: !backend.actionsOpen && backend.resultCount > 0
-                        spacing: 6
-
-                        Accessible.role: Accessible.Button
-                        Accessible.name: "Show actions"
-                        Accessible.onPressAction: {
-                            backend.markKeyEventStart()
-                            backend.openActions()
-                            root.focusSearch()
+                            KeyCap { label: "↑" }
+                            KeyCap { label: "↓" }
+                            Text {
+                                text: "navigate"
+                                textFormat: Text.PlainText
+                                color: root.reui ? theme.muted : theme.dim
+                                font.family: theme.uiFontFamily
+                                font.pixelSize: 12
+                                leftPadding: 2
+                            }
                         }
 
-                        HoverHandler {
-                            id: actionsHintHover
-                            cursorShape: Qt.PointingHandCursor
+                        // ↵ open / focus / run
+                        RowLayout {
+                            visible: backend.actionsOpen ? backend.actionCount > 0 : backend.resultCount > 0
+                            spacing: 6
+
+                            KeyCap { label: "\u{F0311}" }
+                            Text {
+                                text: root.primaryVerbLabel()
+                                textFormat: Text.PlainText
+                                color: root.reui ? theme.muted : theme.dim
+                                font.family: theme.uiFontFamily
+                                font.pixelSize: 12
+                            }
                         }
-                        TapHandler {
-                            onTapped: {
+
+                        // esc close / back
+                        RowLayout {
+                            spacing: 6
+
+                            KeyCap { label: "esc" }
+                            Text {
+                                text: backend.actionsOpen ? "back" : "close"
+                                textFormat: Text.PlainText
+                                color: root.reui ? theme.muted : theme.dim
+                                font.family: theme.uiFontFamily
+                                font.pixelSize: 12
+                            }
+                        }
+
+                        // ^K actions (main mode) or ← parent (action mode)
+                        RowLayout {
+                            visible: !backend.actionsOpen && backend.resultCount > 0
+                            spacing: 6
+
+                            Accessible.role: Accessible.Button
+                            Accessible.name: "Show actions"
+                            Accessible.onPressAction: {
                                 backend.markKeyEventStart()
                                 backend.openActions()
                                 root.focusSearch()
                             }
-                        }
 
-                        KeyCap { label: "^K" }
-                        Text {
-                            text: "actions"
-                            textFormat: Text.PlainText
-                            color: actionsHintHover.hovered ? theme.foregroundBright : (root.reui ? theme.muted : theme.dim)
-                            font.family: theme.uiFontFamily
-                            font.pixelSize: 12
-                        }
-                    }
+                            HoverHandler {
+                                id: actionsHintHover
+                                cursorShape: Qt.PointingHandCursor
+                            }
+                            TapHandler {
+                                onTapped: {
+                                    backend.markKeyEventStart()
+                                    backend.openActions()
+                                    root.focusSearch()
+                                }
+                            }
 
-                    RowLayout {
-                        visible: backend.actionsOpen
-                        spacing: 6
-
-                        Accessible.role: Accessible.Button
-                        Accessible.name: "Back to results"
-                        Accessible.onPressAction: {
-                            backend.closeActions()
-                            root.focusSearch()
-                        }
-
-                        HoverHandler {
-                            id: parentHintHover
-                            cursorShape: Qt.PointingHandCursor
-                        }
-                        TapHandler {
-                            onTapped: {
-                                backend.closeActions()
-                                root.focusSearch()
+                            KeyCap { label: "^K" }
+                            Text {
+                                text: "actions"
+                                textFormat: Text.PlainText
+                                color: actionsHintHover.hovered ? theme.foregroundBright : (root.reui ? theme.muted : theme.dim)
+                                font.family: theme.uiFontFamily
+                                font.pixelSize: 12
                             }
                         }
 
-                        KeyCap { label: "←" }
-                        Text {
-                            text: "parent"
-                            textFormat: Text.PlainText
-                            color: parentHintHover.hovered ? theme.foregroundBright : (root.reui ? theme.muted : theme.dim)
-                            font.family: theme.uiFontFamily
-                            font.pixelSize: 12
+                        RowLayout {
+                            visible: backend.actionsOpen
+                            spacing: 6
+
+                            Accessible.role: Accessible.Button
+                            Accessible.name: "Back to results"
+                            Accessible.onPressAction: {
+                                backend.closeActions()
+                                root.focusSearch()
+                            }
+
+                            HoverHandler {
+                                id: parentHintHover
+                                cursorShape: Qt.PointingHandCursor
+                            }
+                            TapHandler {
+                                onTapped: {
+                                    backend.closeActions()
+                                    root.focusSearch()
+                                }
+                            }
+
+                            KeyCap { label: "←" }
+                            Text {
+                                text: "parent"
+                                textFormat: Text.PlainText
+                                color: parentHintHover.hovered ? theme.foregroundBright : (root.reui ? theme.muted : theme.dim)
+                                font.family: theme.uiFontFamily
+                                font.pixelSize: 12
+                            }
                         }
                     }
 
                     Item { Layout.fillWidth: true }
 
-                    // Subtle quick-mode hints when idle (files, emoji, clipboard, bookmarks)
-                    RowLayout {
-                        visible: !backend.actionsOpen && backend.fileSearchEnabled && !backend.fileMode && !backend.emojiMode && !backend.bookmarkMode && !backend.clipboardMode && !backend.googleMode && backend.lastStatus.length === 0
-                        spacing: 5
+                    // Subtle quick-mode hints when idle (priority-fitted to available width, no clipping)
+                    Row {
+                        id: modeHintsRow
+                        objectName: "footerModeHints"
+                        readonly property bool idle: !backend.actionsOpen && !backend.fileMode && !backend.emojiMode && !backend.bookmarkMode && !backend.clipboardMode && !backend.googleMode && backend.lastStatus.length === 0
+                        readonly property real budget: Math.max(0, footerRow.width - footerNavHints.implicitWidth - footerRow.spacing)
+                        readonly property real gap: 10
+                        readonly property real wFiles: backend.fileSearchEnabled ? fileHint.implicitWidth : 0
+                        readonly property real wEmoji: backend.emojiEnabled ? emojiHint.implicitWidth : 0
+                        readonly property real wClip: backend.clipboardEnabled ? clipHint.implicitWidth : 0
+                        readonly property real wBookmarks: backend.bookmarksEnabled ? bmHint.implicitWidth : 0
+                        readonly property real wGoogle: backend.googleSearchEnabled ? googleHint.implicitWidth : 0
+                        readonly property bool showFiles: idle && wFiles > 0 && wFiles <= budget
+                        readonly property real usedAfterFiles: showFiles ? wFiles : 0
+                        readonly property bool showEmoji: idle && wEmoji > 0 && (usedAfterFiles + (usedAfterFiles > 0 ? gap : 0) + wEmoji) <= budget
+                        readonly property real usedAfterEmoji: showEmoji ? (usedAfterFiles + (usedAfterFiles > 0 ? gap : 0) + wEmoji) : usedAfterFiles
+                        readonly property bool showClip: idle && wClip > 0 && (usedAfterEmoji + (usedAfterEmoji > 0 ? gap : 0) + wClip) <= budget
+                        readonly property real usedAfterClip: showClip ? (usedAfterEmoji + (usedAfterEmoji > 0 ? gap : 0) + wClip) : usedAfterEmoji
+                        readonly property bool showBookmarks: idle && wBookmarks > 0 && (usedAfterClip + (usedAfterClip > 0 ? gap : 0) + wBookmarks) <= budget
+                        readonly property real usedAfterBookmarks: showBookmarks ? (usedAfterClip + (usedAfterClip > 0 ? gap : 0) + wBookmarks) : usedAfterClip
+                        readonly property bool showGoogle: idle && wGoogle > 0 && (usedAfterBookmarks + (usedAfterBookmarks > 0 ? gap : 0) + wGoogle) <= budget
 
-                        Accessible.role: Accessible.Button
-                        Accessible.name: "Search files"
-                        Accessible.onPressAction: {
-                            backend.enterFileMode()
-                            root.focusSearch()
-                        }
+                        visible: idle
+                        spacing: gap
+                        Layout.alignment: Qt.AlignVCenter
 
-                        HoverHandler {
-                            id: fileHintHover
-                            cursorShape: Qt.PointingHandCursor
-                        }
-                        TapHandler {
-                            onTapped: {
+                        FooterModeHint {
+                            id: fileHint
+                            objectName: "footerHintFiles"
+                            visible: modeHintsRow.showFiles
+                            prefix: backend.filePrefix
+                            label: "files"
+                            accessibleName: "Search files"
+                            onActivated: {
                                 backend.enterFileMode()
                                 root.focusSearch()
                             }
                         }
 
-                        KeyCap { label: backend.filePrefix }
-                        Text {
-                            text: "files"
-                            textFormat: Text.PlainText
-                            color: fileHintHover.hovered ? theme.foregroundBright : (root.reui ? theme.muted : theme.dim)
-                            font.family: theme.uiFontFamily
-                            font.pixelSize: 12
-                        }
-                    }
-
-                    RowLayout {
-                        visible: !backend.actionsOpen && backend.emojiEnabled && !backend.emojiMode && !backend.fileMode && !backend.bookmarkMode && !backend.clipboardMode && !backend.googleMode && backend.lastStatus.length === 0
-                        spacing: 5
-
-                        Accessible.role: Accessible.Button
-                        Accessible.name: "Open emoji picker"
-                        Accessible.onPressAction: {
-                            backend.enterEmojiMode()
-                            root.focusSearch()
-                        }
-
-                        HoverHandler {
-                            id: emojiHintHover
-                            cursorShape: Qt.PointingHandCursor
-                        }
-                        TapHandler {
-                            onTapped: {
+                        FooterModeHint {
+                            id: emojiHint
+                            objectName: "footerHintEmoji"
+                            visible: modeHintsRow.showEmoji
+                            prefix: backend.emojiPrefix
+                            label: "emoji"
+                            accessibleName: "Open emoji picker"
+                            onActivated: {
                                 backend.enterEmojiMode()
                                 root.focusSearch()
                             }
                         }
 
-                        KeyCap { label: backend.emojiPrefix }
-                        Text {
-                            text: "emoji"
-                            textFormat: Text.PlainText
-                            color: emojiHintHover.hovered ? theme.foregroundBright : (root.reui ? theme.muted : theme.dim)
-                            font.family: theme.uiFontFamily
-                            font.pixelSize: 12
-                        }
-                    }
-
-                    RowLayout {
-                        visible: !backend.actionsOpen && backend.clipboardEnabled && !backend.clipboardMode && !backend.emojiMode && !backend.bookmarkMode && !backend.fileMode && !backend.googleMode && backend.lastStatus.length === 0
-                        spacing: 5
-
-                        Accessible.role: Accessible.Button
-                        Accessible.name: "Open clipboard history"
-                        Accessible.onPressAction: {
-                            backend.enterClipboardMode()
-                            root.focusSearch()
-                        }
-
-                        HoverHandler {
-                            id: clipHintHover
-                            cursorShape: Qt.PointingHandCursor
-                        }
-                        TapHandler {
-                            onTapped: {
+                        FooterModeHint {
+                            id: clipHint
+                            objectName: "footerHintClip"
+                            visible: modeHintsRow.showClip
+                            prefix: backend.clipboardPrefix
+                            label: "clip"
+                            accessibleName: "Open clipboard history"
+                            onActivated: {
                                 backend.enterClipboardMode()
                                 root.focusSearch()
                             }
                         }
 
-                        KeyCap { label: backend.clipboardPrefix }
-                        Text {
-                            text: "clip"
-                            textFormat: Text.PlainText
-                            color: clipHintHover.hovered ? theme.foregroundBright : (root.reui ? theme.muted : theme.dim)
-                            font.family: theme.uiFontFamily
-                            font.pixelSize: 12
-                        }
-                    }
-
-                    RowLayout {
-                        visible: !backend.actionsOpen && backend.bookmarksEnabled && !backend.bookmarkMode && !backend.emojiMode && !backend.fileMode && !backend.clipboardMode && !backend.googleMode && backend.lastStatus.length === 0
-                        spacing: 5
-
-                        Accessible.role: Accessible.Button
-                        Accessible.name: "Search bookmarks"
-                        Accessible.onPressAction: {
-                            backend.enterBookmarkMode()
-                            root.focusSearch()
-                        }
-
-                        HoverHandler {
-                            id: bmHintHover
-                            cursorShape: Qt.PointingHandCursor
-                        }
-                        TapHandler {
-                            onTapped: {
+                        FooterModeHint {
+                            id: bmHint
+                            objectName: "footerHintBookmarks"
+                            visible: modeHintsRow.showBookmarks
+                            prefix: backend.bookmarkPrefix
+                            label: "bm"
+                            accessibleName: "Search bookmarks"
+                            onActivated: {
                                 backend.enterBookmarkMode()
                                 root.focusSearch()
                             }
                         }
 
-                        KeyCap { label: backend.bookmarkPrefix }
-                        Text {
-                            text: "bookmarks"
-                            textFormat: Text.PlainText
-                            color: bmHintHover.hovered ? theme.foregroundBright : (root.reui ? theme.muted : theme.dim)
-                            font.family: theme.uiFontFamily
-                            font.pixelSize: 12
-                        }
-                    }
-
-                    RowLayout {
-                        visible: !backend.actionsOpen && backend.googleSearchEnabled && !backend.googleMode && !backend.emojiMode && !backend.fileMode && !backend.bookmarkMode && !backend.clipboardMode && backend.lastStatus.length === 0
-                        spacing: 5
-
-                        Accessible.role: Accessible.Button
-                        Accessible.name: "Search Google"
-                        Accessible.onPressAction: {
-                            backend.enterGoogleMode()
-                            root.focusSearch()
-                        }
-
-                        HoverHandler {
-                            id: googleHintHover
-                            cursorShape: Qt.PointingHandCursor
-                        }
-                        TapHandler {
-                            onTapped: {
+                        FooterModeHint {
+                            id: googleHint
+                            objectName: "footerHintGoogle"
+                            visible: modeHintsRow.showGoogle
+                            prefix: backend.googleSearchPrefix
+                            label: "web"
+                            accessibleName: "Search Google"
+                            onActivated: {
                                 backend.enterGoogleMode()
                                 root.focusSearch()
                             }
-                        }
-
-                        KeyCap { label: backend.googleSearchPrefix }
-                        Text {
-                            text: "google"
-                            textFormat: Text.PlainText
-                            color: googleHintHover.hovered ? theme.foregroundBright : (root.reui ? theme.muted : theme.dim)
-                            font.family: theme.uiFontFamily
-                            font.pixelSize: 12
                         }
                     }
 

@@ -328,6 +328,8 @@ bool SettingsStore::load(QString *errorOut) {
         s.filePrefix = LauncherSettings::normalizePrefix(root.value(QStringLiteral("filePrefix")).toString(), QStringLiteral("f"));
     if (root.contains(QStringLiteral("includeFilesInGlobalSearch")))
         s.includeFilesInGlobalSearch = root.value(QStringLiteral("includeFilesInGlobalSearch")).toBool(s.includeFilesInGlobalSearch);
+    if (root.contains(QStringLiteral("fileSearchRootsConfigured")))
+        s.fileSearchRootsConfigured = root.value(QStringLiteral("fileSearchRootsConfigured")).toBool(false);
     if (root.value(QStringLiteral("fileSearchRoots")).isArray()) {
         QStringList roots;
         QSet<QString> seen;
@@ -339,6 +341,9 @@ bool SettingsStore::load(QString *errorOut) {
             }
         }
         s.fileSearchRoots = roots;
+        // Migrate existing files that stored custom roots without the explicit flag.
+        if (!roots.isEmpty())
+            s.fileSearchRootsConfigured = true;
     }
     if (root.contains(QStringLiteral("clipboardEnabled")))
         s.clipboardEnabled = root.value(QStringLiteral("clipboardEnabled")).toBool(s.clipboardEnabled);
@@ -437,6 +442,7 @@ bool SettingsStore::save(QString *errorOut) const {
     root.insert(QStringLiteral("fileSearchEnabled"), m_settings.fileSearchEnabled);
     root.insert(QStringLiteral("filePrefix"), LauncherSettings::normalizePrefix(m_settings.filePrefix, QStringLiteral("f")));
     root.insert(QStringLiteral("includeFilesInGlobalSearch"), m_settings.includeFilesInGlobalSearch);
+    root.insert(QStringLiteral("fileSearchRootsConfigured"), m_settings.fileSearchRootsConfigured);
     root.insert(QStringLiteral("fileSearchRoots"), fileRootsArr);
     root.insert(QStringLiteral("clipboardEnabled"), m_settings.clipboardEnabled);
     root.insert(QStringLiteral("clipboardPrefix"), LauncherSettings::normalizePrefix(m_settings.clipboardPrefix, QStringLiteral("cb")));
@@ -539,4 +545,6 @@ void SettingsStore::setSettings(const LauncherSettings &settings) {
         }
     }
     m_settings.fileSearchRoots = fileRoots;
+    if (!m_settings.fileSearchRoots.isEmpty())
+        m_settings.fileSearchRootsConfigured = true;
 }

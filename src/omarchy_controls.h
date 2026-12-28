@@ -53,7 +53,8 @@ public:
 
     // Offline test mode: prevents spawning subprocesses and toggles deterministically in memory.
     void setStateForTest(const NightLightState &state);
-    void setCommandsForTest(const QVector<OmarchyCommandSpec> &commands);
+    void setCommandsForTest(const QVector<OmarchyCommandSpec> &commands, bool testMode = true);
+    void setStayAwakeExecutableForTest(const QString &path) { m_stayAwakeExe = path; }
     QString lastRunCommandId() const { return m_lastRunCommandId; }
 
 signals:
@@ -72,6 +73,7 @@ private:
     bool m_testMode = false;
     bool m_busy = false;
     QProcess *m_proc = nullptr;
+    QProcess *m_stayAwakeProc = nullptr;
     bool m_pendingRefreshAfterToggle = false;
     QString m_lastRunCommandId;
 };
