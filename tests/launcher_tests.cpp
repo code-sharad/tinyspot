@@ -221,26 +221,34 @@ private slots:
         QCOMPARE(backend.lastOutcome(), QStringLiteral("window:chrome:new-incognito"));
         QTRY_VERIFY(!backend.actionsOpen());
 
-        // Emoji mode renders category tabs, an unlabeled grid, and a bottom preview label.
+        // Emoji mode renders category tabs, an unlabeled grid, and a footer label on the left.
         backend.resetForOpen();
         backend.setQuery(QStringLiteral("em "));
         QVERIFY(backend.emojiMode());
         auto *grid = win->findChild<QQuickItem *>(QStringLiteral("emojiGrid"));
         auto *preview = win->findChild<QQuickItem *>(QStringLiteral("emojiPreviewLabel"));
         auto *categoryBar = win->findChild<QQuickItem *>(QStringLiteral("emojiCategoryBar"));
+        auto *strip = win->findChild<QQuickItem *>(QStringLiteral("footerStrip"));
         QVERIFY(grid != nullptr);
         QVERIFY(preview != nullptr);
         QVERIFY(categoryBar != nullptr);
+        QVERIFY(strip != nullptr);
         QTRY_COMPARE(preview->property("text").toString(), backend.selectedEntryTitle());
         QTRY_VERIFY(grid->width() > 0 && grid->height() > 0);
+        QTRY_VERIFY(preview->isVisible());
+        QVERIFY(strip->isVisible());
+        const QPointF previewCenter = preview->mapToScene(QPointF(preview->width() / 2.0, preview->height() / 2.0));
+        const QPointF stripCenter = strip->mapToScene(QPointF(strip->width() / 2.0, strip->height() / 2.0));
+        QVERIFY(previewCenter.x() < win->width() / 2.0);
+        QVERIFY(qAbs(previewCenter.y() - stripCenter.y()) < 2.0);
 
-        // Hovering a different emoji updates the bottom label without changing keyboard selection.
+        // Hovering a different emoji updates the footer label without changing keyboard selection.
         const QPointF secondCellCenter(grid->width() / backend.emojiGridColumns() * 1.5, 28);
         QTest::mouseMove(win, grid->mapToScene(secondCellCenter).toPoint());
         const QString secondTitle = backend.results().at(1).toMap().value(QStringLiteral("title")).toString();
         QTRY_COMPARE(preview->property("text").toString(), secondTitle);
 
-        // Switching category updates the grid and the bottom preview falls back to the selection.
+        // Switching category updates the grid and the footer preview falls back to the selection.
         backend.selectEmojiCategory(QStringLiteral("Travel"));
         QTRY_COMPARE(preview->property("text").toString(), QStringLiteral("Rocket"));
         QCOMPARE(backend.selectedEntryTitle(), QStringLiteral("Rocket"));

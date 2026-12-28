@@ -1488,15 +1488,6 @@ Window {
             opacity: root.emojiScrollActive ? 0.42 : 0.0
         }
 
-        // Hidden preview label kept for accessibility/tests; the visible selection is the grid ring.
-        Text {
-            objectName: "emojiPreviewLabel"
-            visible: false
-            text: emojiGrid.hoveredIndex >= 0 && emojiGrid.hoveredLabel.length > 0
-                  ? emojiGrid.hoveredLabel
-                  : (backend.resultCount > 0 ? backend.selectedEntryTitle : "")
-        }
-
         // Calm empty state.
         Column {
             anchors.centerIn: parent
@@ -1786,6 +1777,29 @@ Window {
             anchors.top: parent.top
             height: 1
             color: theme.tinySeparator
+        }
+
+        // Emoji hover/selection label, left-aligned in the footer strip.
+        Text {
+            objectName: "emojiPreviewLabel"
+            anchors.left: parent.left
+            anchors.leftMargin: root.emojiGridInset
+            anchors.right: optionsButton.left
+            anchors.rightMargin: 12
+            anchors.verticalCenter: parent.verticalCenter
+            visible: backend.emojiMode && text.length > 0
+            text: backend.emojiMode
+                  ? (emojiGrid.hoveredIndex >= 0 && emojiGrid.hoveredLabel.length > 0
+                     ? emojiGrid.hoveredLabel
+                     : (backend.resultCount > 0 ? backend.selectedEntryTitle : ""))
+                  : ""
+            textFormat: Text.PlainText
+            color: theme.tinyTextSecondary
+            font.family: theme.uiFontFamily
+            font.pixelSize: 12
+            font.weight: Font.Medium
+            elide: Text.ElideRight
+            maximumLineCount: 1
         }
 
         Rectangle {
