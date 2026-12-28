@@ -11,6 +11,7 @@ struct LauncherSettings {
     bool openBookmarksInSourceBrowser = false;
     QStringList enabledBrowsers = {
         QStringLiteral("brave"),
+        QStringLiteral("brave-origin"),
         QStringLiteral("chrome"),
         QStringLiteral("chromium"),
         QStringLiteral("firefox"),

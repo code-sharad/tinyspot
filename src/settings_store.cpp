@@ -52,6 +52,7 @@ QString LauncherSettings::normalizeBookmarkPrefix(const QString &raw) {
 QStringList LauncherSettings::allowedBrowserIds() {
     return {
         QStringLiteral("brave"),
+        QStringLiteral("brave-origin"),
         QStringLiteral("chrome"),
         QStringLiteral("chromium"),
         QStringLiteral("firefox"),

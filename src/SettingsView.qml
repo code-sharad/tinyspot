@@ -573,6 +573,40 @@ Item {
                                 }
                             }
 
+                            Rectangle {
+                                visible: backend.bookmarkSources.length === 0
+                                Layout.fillWidth: true
+                                implicitHeight: 54
+                                radius: settingsRoot.rowRadius
+                                color: theme.surface
+                                border.color: theme.borderSubtle
+                                border.width: 1
+
+                                ColumnLayout {
+                                    anchors.centerIn: parent
+                                    spacing: 2
+
+                                    Text {
+                                        Layout.alignment: Qt.AlignHCenter
+                                        text: "No supported browsers found on this OS"
+                                        textFormat: Text.PlainText
+                                        color: theme.foreground
+                                        font.family: theme.uiFontFamily
+                                        font.pixelSize: 12
+                                        font.weight: Font.Medium
+                                    }
+
+                                    Text {
+                                        Layout.alignment: Qt.AlignHCenter
+                                        text: "Install Brave, Chrome, Chromium, Firefox, or Zen and click Rescan"
+                                        textFormat: Text.PlainText
+                                        color: theme.dim
+                                        font.family: theme.uiFontFamily
+                                        font.pixelSize: 11
+                                    }
+                                }
+                            }
+
                             Repeater {
                                 model: backend.bookmarkSources
 
@@ -627,9 +661,9 @@ Item {
                                                     if (modelData.lastError && modelData.lastError.length > 0)
                                                         return modelData.lastError
                                                     if (!modelData.detected)
-                                                        return "No local bookmarks profile detected"
+                                                        return "Installed · no bookmarks file found yet"
                                                     if (!modelData.enabled)
-                                                        return "Detected (" + modelData.profileCount + " profile" + (modelData.profileCount === 1 ? "" : "s") + ") · disabled"
+                                                        return "Detected (" + modelData.profileCount + " profile" + (modelData.profileCount === 1 ? "" : "s") + ") · import disabled"
                                                     return modelData.bookmarkCount + " bookmarks · " + modelData.profileCount + " profile" + (modelData.profileCount === 1 ? "" : "s")
                                                 }
                                                 textFormat: Text.PlainText

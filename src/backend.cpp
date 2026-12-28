@@ -461,12 +461,29 @@ int Backend::totalEntryCount() const {
 
 void Backend::rebuildBookmarkSourcesVariant() {
     m_bookmarkSourcesVariant.clear();
-    m_bookmarkSourcesVariant.reserve(m_bookmarkSources.size());
+    QVector<BrowserBookmarkSource> visible;
+    visible.reserve(m_bookmarkSources.size());
     for (const BrowserBookmarkSource &src : m_bookmarkSources) {
+        if (m_mode == Mode::Live && !src.installed && !src.detected)
+            continue;
+        visible.push_back(src);
+    }
+    if (m_mode == Mode::Live) {
+        std::stable_sort(visible.begin(), visible.end(), [](const BrowserBookmarkSource &a, const BrowserBookmarkSource &b) {
+            if (a.detected != b.detected)
+                return a.detected > b.detected;
+            if (a.bookmarkCount != b.bookmarkCount)
+                return a.bookmarkCount > b.bookmarkCount;
+            return a.displayName.compare(b.displayName, Qt::CaseInsensitive) < 0;
+        });
+    }
+    m_bookmarkSourcesVariant.reserve(visible.size());
+    for (const BrowserBookmarkSource &src : visible) {
         m_bookmarkSourcesVariant.push_back(QVariantMap{
             {QStringLiteral("id"), src.id},
             {QStringLiteral("displayName"), src.displayName},
             {QStringLiteral("shortName"), src.shortName},
+            {QStringLiteral("installed"), src.installed},
             {QStringLiteral("detected"), src.detected},
             {QStringLiteral("enabled"), src.enabled},
             {QStringLiteral("profileCount"), src.profileCount},

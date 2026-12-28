@@ -27,6 +27,7 @@ struct BrowserMeta {
 
 constexpr BrowserMeta kSupportedBrowsers[] = {
     {"brave", "Brave Browser", "Brave", "chromium"},
+    {"brave-origin", "Brave Origin", "Brave Origin", "chromium"},
     {"chrome", "Google Chrome", "Chrome", "chromium"},
     {"chromium", "Chromium", "Chromium", "chromium"},
     {"firefox", "Firefox", "Firefox", "gecko"},
@@ -238,6 +239,8 @@ QStringList findGeckoProfileFiles(const QStringList &roots) {
 QStringList allowlistedBrowserExecutables(const QString &browserId) {
     if (browserId == QLatin1String("brave"))
         return {QStringLiteral("brave"), QStringLiteral("brave-browser")};
+    if (browserId == QLatin1String("brave-origin"))
+        return {QStringLiteral("brave-origin")};
     if (browserId == QLatin1String("chrome"))
         return {QStringLiteral("google-chrome-stable"), QStringLiteral("google-chrome")};
     if (browserId == QLatin1String("chromium"))
@@ -247,6 +250,18 @@ QStringList allowlistedBrowserExecutables(const QString &browserId) {
     if (browserId == QLatin1String("zen"))
         return {QStringLiteral("zen-browser"), QStringLiteral("zen")};
     return {};
+}
+
+bool isBrowserInstalledOnHost(const QString &browserId, const QStringList &roots) {
+    for (const QString &candidate : allowlistedBrowserExecutables(browserId)) {
+        if (!QStandardPaths::findExecutable(candidate).isEmpty())
+            return true;
+    }
+    for (const QString &root : roots) {
+        if (QFileInfo(root).isDir())
+            return true;
+    }
+    return false;
 }
 
 } // namespace
@@ -259,10 +274,19 @@ QHash<QString, QStringList> BookmarksImporter::defaultSearchRoots() {
     return {
         {QStringLiteral("brave"), {
             config + QStringLiteral("/BraveSoftware/Brave-Browser"),
+            config + QStringLiteral("/BraveSoftware/Brave-Browser-Beta"),
+            config + QStringLiteral("/BraveSoftware/Brave-Browser-Nightly"),
             home + QStringLiteral("/.var/app/com.brave.Browser/config/BraveSoftware/Brave-Browser"),
+        }},
+        {QStringLiteral("brave-origin"), {
+            config + QStringLiteral("/BraveSoftware/Brave-Origin"),
+            config + QStringLiteral("/BraveSoftware/Brave-Origin-Beta"),
+            config + QStringLiteral("/BraveSoftware/Brave-Origin-Nightly"),
         }},
         {QStringLiteral("chrome"), {
             config + QStringLiteral("/google-chrome"),
+            config + QStringLiteral("/google-chrome-beta"),
+            config + QStringLiteral("/google-chrome-unstable"),
             home + QStringLiteral("/.var/app/com.google.Chrome/config/google-chrome"),
         }},
         {QStringLiteral("chromium"), {
@@ -543,6 +567,9 @@ BrowserBookmarkResult BookmarksImporter::scan(const QStringList &enabledBrowserI
         src.filePaths = isChromium ? findChromiumBookmarkFiles(bRoots) : findGeckoProfileFiles(bRoots);
         src.profileCount = static_cast<int>(src.filePaths.size());
         src.detected = !src.filePaths.isEmpty();
+        src.installed = rootsOverride.isEmpty()
+            ? isBrowserInstalledOnHost(id, bRoots)
+            : src.detected;
 
         if (src.enabled && src.detected) {
             QVector<BookmarkEntry> browserBookmarks;

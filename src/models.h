@@ -96,10 +96,11 @@ struct BookmarkEntry {
 };
 
 struct BrowserBookmarkSource {
-    QString id;           // "brave", "chrome", "chromium", "firefox", "zen"
-    QString displayName;  // "Brave Browser", "Google Chrome", ...
-    QString shortName;    // "Brave", "Chrome", ...
-    bool detected = false;
+    QString id;           // "brave", "brave-origin", "chrome", "chromium", "firefox", "zen"
+    QString displayName;  // "Brave Browser", "Brave Origin", "Google Chrome", ...
+    QString shortName;    // "Brave", "Brave Origin", "Chrome", ...
+    bool installed = false; // executable or profile dir present on the OS
+    bool detected = false;  // at least one bookmarks file found
     bool enabled = false;
     int profileCount = 0;
     int bookmarkCount = 0;

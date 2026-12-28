@@ -125,7 +125,7 @@ private slots:
         QVERIFY(store.load(&err));
         QVERIFY(store.settings().bookmarksEnabled);
         QCOMPARE(store.settings().bookmarkPrefix, QStringLiteral("br"));
-        QCOMPARE(store.settings().enabledBrowsers.size(), 5);
+        QCOMPARE(store.settings().enabledBrowsers.size(), 6);
 
         LauncherSettings s = store.settings();
         s.bookmarkPrefix = QStringLiteral("k");
@@ -244,8 +244,9 @@ private slots:
         b.setDesktopApps({});
         b.setBookmarkSearchRootsForTest(roots);
 
-        // All 4 browsers detected, total 2 + 2 + 2 + 2 = 8 bookmarks.
+        // All 4 detected browsers appear (uninstalled chromium/brave-origin are hidden), total 8 bookmarks.
         QCOMPARE(b.bookmarkCount(), 8);
+        QCOMPARE(b.bookmarkSources().size(), 4);
         QVERIFY(!b.bookmarkMode());
 
         // Default empty query shows Settings (not flooded with bookmarks).
