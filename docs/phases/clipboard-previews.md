@@ -14,6 +14,11 @@
 - `Main.qml` expands `750×475 → 1000×475` for dedicated enabled clipboard mode under the same rules as file search (previews enabled, screen ≥ `1024` logical px); normal search, global search, narrow displays, Settings, disabled sources, and preview-off stay compact with the off row. `Ctrl+Shift+P` and the header **Preview** pill toggle previews in both enabled dedicated modes.
 - `Backend` syncs clipboard selection into the shared service, keeps disabled clipboard mode compact with its existing off row, and clears clipboard-derived preview state/cache whenever clipboard memory clears (leaving clipboard mode, hide/dismiss/lock/disable/reset/clear-view/actions). Settings copy is now **Show previews**; the persisted key remains `filePreviewEnabled` for compatibility.
 
+## UI polish
+
+- Clipboard mode drops the redundant `Clipboard` mode chip from the search header and the trailing `Clipboard` kind label from result rows (rows with an empty kind label are hidden so the layout reclaims that space).
+- The preview card floats beside the results without the vertical divider rule; `PreviewPane.qml` keeps its card fill/rim/radius and spacing.
+
 ## Verification (2026-12-28)
 
 - `./bin/test`: **7/7 suites pass**, zero compiler warnings. `tinyspot_preview_tests` cases cover clipboard image/text previews, missing clipboard image fallback, disabled-source compact off-row behavior, preview toggle, hidden/clear state, shared cache bounds, QML clipboard expansion/image/text/toggle, plus existing file-preview regressions.

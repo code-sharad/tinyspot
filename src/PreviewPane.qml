@@ -81,17 +81,6 @@ Item {
         return parts.join(" \u00B7 ")
     }
 
-    // Faint vertical rule separating results from the preview column.
-    Rectangle {
-        anchors.left: parent.left
-        anchors.top: parent.top
-        anchors.bottom: parent.bottom
-        anchors.topMargin: 12
-        anchors.bottomMargin: 12
-        width: 1
-        color: theme.tinySeparator
-    }
-
     Rectangle {
         anchors.fill: parent
         anchors.leftMargin: 8

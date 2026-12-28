@@ -330,8 +330,8 @@ Window {
     function modeLabel() {
         if (backend.emojiMode)
             return "Emoji"
-        if (backend.clipboardMode)
-            return "Clipboard"
+        // Clipboard mode keeps the header clean: the back chevron, placeholder and
+        // preview toggle already identify the screen, so no mode chip is shown.
         if (backend.fileMode)
             return "Files"
         if (backend.bookmarkMode)
@@ -447,6 +447,8 @@ Window {
 
     function kindLabelFor(modelData) {
         if (!modelData)
+            return ""
+        if (modelData.kind === "CLIP")
             return ""
         if (modelData.kind === "APP")
             return "Application"
@@ -1338,6 +1340,8 @@ Window {
                         }
 
                         Text {
+                            objectName: "resultKindLabel"
+                            visible: text.length > 0
                             Layout.alignment: Qt.AlignVCenter
                             text: root.kindLabelFor(rowWrap.modelData)
                             textFormat: Text.PlainText

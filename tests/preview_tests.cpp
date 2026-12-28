@@ -791,6 +791,9 @@ private slots:
         // Disabled clipboard mode stays compact and shows its off row, like other disabled sources.
         backend.setQuery(QStringLiteral("cb "));
         QVERIFY(backend.clipboardMode());
+        auto *modeChip = win->findChild<QQuickItem *>(QStringLiteral("modeChip"));
+        QVERIFY(modeChip != nullptr);
+        QTRY_VERIFY(!modeChip->isVisible());
         QCOMPARE(backend.selectedEntryTitle(), QStringLiteral("Clipboard history is off"));
         QCOMPARE(win->width(), 750);
         QVERIFY(win->findChild<QQuickItem *>(QStringLiteral("previewPane")) == nullptr);
@@ -801,6 +804,10 @@ private slots:
         QTRY_COMPARE(backend.resultCount(), 2);
         QTRY_COMPARE(win->width(), 1000);
         QTRY_VERIFY(toggleBar->isVisible());
+        for (QQuickItem *kindLabel : win->findChildren<QQuickItem *>(QStringLiteral("resultKindLabel"))) {
+            if (kindLabel->isVisible())
+                QVERIFY(kindLabel->property("text").toString() != QStringLiteral("Clipboard"));
+        }
         QQuickItem *previewPane = nullptr;
         QTRY_VERIFY((previewPane = win->findChild<QQuickItem *>(QStringLiteral("previewPane"))) != nullptr);
         QTRY_VERIFY(previewPane->isVisible());
