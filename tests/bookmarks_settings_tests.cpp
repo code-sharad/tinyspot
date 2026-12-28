@@ -177,8 +177,8 @@ private slots:
         QCOMPARE(migrated.settings().themeId, QStringLiteral("system"));
         QVERIFY(migrated.settings().disabledBrowsers.isEmpty());
 
-        // Built-in ReUI Light/Dark ids survive settings validation and atomic save/load.
-        for (const QString &tid : {QStringLiteral("reui"), QStringLiteral("reui-dark")}) {
+        // Built-in ReUI Light/Dark and T3 Code Dark ids survive settings validation and atomic save/load.
+        for (const QString &tid : {QStringLiteral("reui"), QStringLiteral("reui-dark"), QStringLiteral("t3-dark")}) {
             LauncherSettings reuiSettings = LauncherSettings::defaults();
             reuiSettings.themeId = tid;
             SettingsStore reuiStore(dir.filePath(QStringLiteral("reui-settings.json")));
@@ -345,7 +345,7 @@ private slots:
         Theme theme(dir.filePath(QStringLiteral("missing.toml")));
         theme.setThemeSearchDirsForTest({themeDir});
 
-        QCOMPARE(theme.availableThemes().size(), 6);
+        QCOMPARE(theme.availableThemes().size(), 7);
 
         theme.setThemeSelection(QStringLiteral("light"));
         QVERIFY(theme.light());
@@ -379,11 +379,27 @@ private slots:
         QCOMPARE(theme.accentForeground(), QColor(QStringLiteral("#171717")));
         QCOMPARE(theme.border(), QColor(255, 255, 255, 26));
 
+        // T3 Code Dark: exact dark palette from T3 Code's theme tokens.
+        theme.setThemeSelection(QStringLiteral("t3-dark"));
+        QVERIFY(!theme.light());
+        QVERIFY(theme.reui());
+        QVERIFY(theme.t3());
+        QCOMPARE(theme.activeThemeName(), QStringLiteral("T3 Code Dark"));
+        QCOMPARE(theme.background(), QColor(QStringLiteral("#0a0a0a")));
+        QCOMPARE(theme.surface(), QColor(QStringLiteral("#111111")));
+        QCOMPARE(theme.frame(), QColor(QStringLiteral("#000000")));
+        QCOMPARE(theme.foreground(), QColor(QStringLiteral("#f5f5f5")));
+        QCOMPARE(theme.accent(), QColor(QStringLiteral("#346bf1")));
+        QCOMPARE(theme.ring(), QColor(QStringLiteral("#346bf1")));
+        QCOMPARE(theme.border(), QColor(QStringLiteral("#191919")));
+        QCOMPARE(theme.selection(), QColor(QStringLiteral("#1a1b1b")));
+
         theme.setThemeSelection(QStringLiteral("omarchy:nord-demo"));
         QCOMPARE(theme.activeThemeId(), QStringLiteral("omarchy:nord-demo"));
         QCOMPARE(theme.background(), QColor(QStringLiteral("#2e3440")));
         QCOMPARE(theme.accent(), QColor(QStringLiteral("#88c0d0")));
         QVERIFY(!theme.reui());
+        QVERIFY(!theme.t3());
 
         theme.setThemeSelection(QStringLiteral("omarchy:../bad"));
         QCOMPARE(theme.activeThemeId(), QStringLiteral("system"));
@@ -397,6 +413,7 @@ private slots:
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         Theme theme(dir.filePath(QStringLiteral("missing.toml")));
+        theme.setThemeSelection(QStringLiteral("t3-dark"));
         Backend backend(QStringLiteral("software"));
 
         g_qmlWarnings = 0;

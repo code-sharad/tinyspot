@@ -422,14 +422,15 @@ centered column, gap 8–12px
 
 ### 8.1 Built-in themes
 
-`src/theme.{h,cpp}` now ships two first-class themes alongside Follow Omarchy / Graphite Dark / Paper Light:
+`src/theme.{h,cpp}` ships ReUI Light/Dark as first-class themes alongside Follow Omarchy / Graphite Dark / Paper Light; **T3 Code Dark** (`t3-dark`) is a separate first-class dark theme documented in [T3-UI-CHECKLIST.md](T3-UI-CHECKLIST.md).
 
 | UI label | Theme id | Mode | Canvas | Primary | Border | Frame |
 | --- | --- | --- | --- | --- | --- | --- |
 | ReUI Light | `reui` | Light | `#ffffff` | `#171717` | `#e5e5e5` | `#f5f5f5` |
 | ReUI Dark | `reui-dark` | Dark | `#0a0a0a` | `#e5e5e5` | `#ffffff1a` | `#161616` |
+| T3 Code Dark | `t3-dark` | Dark | `#0a0a0a` | `#346bf1` | `#191919` | `#000000` |
 
-Both are accepted by `SettingsStore` validation and appear in **Settings → Appearance → Theme**. `Theme::reui()` is exposed to QML (read-only) so the UI can switch to the ReUI layout/typography profile without affecting existing Omarchy/Hyprland themes. `Theme::frame()` and `Theme::ring()` provide the muted outer gutter and focus-ring color.
+All are accepted by `SettingsStore` validation and appear in **Settings → Appearance → Theme**. `Theme::reui()` is exposed to QML (read-only) so the UI can switch to the ReUI layout/typography profile without affecting existing Omarchy/Hyprland themes; `Theme::t3()` marks the T3 Code Dark profile. `Theme::frame()` and `Theme::ring()` provide the muted outer gutter and focus-ring color.
 
 ### 8.2 Launcher theme token mapping
 

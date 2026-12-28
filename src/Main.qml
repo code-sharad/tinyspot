@@ -10,24 +10,41 @@ Window {
     title: "Omarchy Launcher"
     flags: Qt.FramelessWindowHint | Qt.Window
 
-    // ReUI design-system profile (see docs/REUI-DESIGN.md): 14px cards,
-    // 10px inputs/controls, 8px buttons, 6px command rows/keycaps, 1px hairlines.
+    // Compact design-system profile (ReUI and T3 Code Dark): 14/12px cards,
+    // 8/10px inputs/controls, 8px buttons, 6px command rows/keycaps, 1px hairlines.
     // Other themes keep the live Omarchy / Hyprland rounding derivation.
     readonly property bool reui: theme.reui
-    readonly property int cardRadius: reui
-        ? (theme.radiusOverride >= 0 ? Math.min(16, theme.radiusOverride) : 14)
-        : (theme.radius > 0 ? Math.min(16, theme.radius) : 12)
-    readonly property int rowRadius: reui
-        ? Math.max(0, Math.min(8, cardRadius - 8))
-        : Math.max(0, Math.min(8, cardRadius > 0 ? cardRadius - 4 : 0))
-    readonly property int pillRadius: reui
-        ? Math.max(0, Math.min(8, cardRadius - 6))
-        : Math.max(0, Math.min(6, cardRadius > 0 ? cardRadius - 6 : 0))
-    readonly property int keyRadius: reui
-        ? Math.max(0, Math.min(6, cardRadius - 8))
-        : Math.max(0, Math.min(6, cardRadius > 0 ? cardRadius - 6 : 0))
-    readonly property int controlRadius: reui ? Math.min(10, cardRadius) : rowRadius
+    readonly property bool t3: theme.t3
+    readonly property int cardRadius: t3
+        ? (theme.radiusOverride >= 0 ? Math.min(16, theme.radiusOverride) : 12)
+        : (reui
+            ? (theme.radiusOverride >= 0 ? Math.min(16, theme.radiusOverride) : 14)
+            : (theme.radius > 0 ? Math.min(16, theme.radius) : 12))
+    readonly property int rowRadius: t3
+        ? 6
+        : (reui
+            ? Math.max(0, Math.min(8, cardRadius - 8))
+            : Math.max(0, Math.min(8, cardRadius > 0 ? cardRadius - 4 : 0)))
+    readonly property int pillRadius: t3
+        ? 8
+        : (reui
+            ? Math.max(0, Math.min(8, cardRadius - 6))
+            : Math.max(0, Math.min(6, cardRadius > 0 ? cardRadius - 6 : 0)))
+    readonly property int keyRadius: t3
+        ? 6
+        : (reui
+            ? Math.max(0, Math.min(6, cardRadius - 8))
+            : Math.max(0, Math.min(6, cardRadius > 0 ? cardRadius - 6 : 0)))
+    readonly property int controlRadius: t3 ? 8 : (reui ? Math.min(10, cardRadius) : rowRadius)
     readonly property int rowHeight: backend.compactRows ? 32 : (reui ? 36 : 38)
+
+    // T3 Code keeps navigation labels in sentence case instead of tracked caps.
+    function sectionTitle(label) {
+        if (!root.t3 || !label)
+            return label
+        const lower = String(label).toLowerCase()
+        return lower.charAt(0).toUpperCase() + lower.slice(1)
+    }
     readonly property Gradient legacyCardGradient: Gradient {
         GradientStop { position: 0.0; color: theme.background }
         GradientStop { position: 1.0; color: theme.backgroundBottom }
@@ -132,13 +149,14 @@ Window {
         radius: root.cardRadius
         border.color: theme.border
         border.width: 1
-        color: root.reui ? theme.frame : "transparent"
+        color: root.t3 ? theme.background : (root.reui ? theme.frame : "transparent")
         gradient: root.reui ? null : root.legacyCardGradient
     }
 
+    // ReUI double-hairline frame; T3 Code Dark uses one clean surface.
     Rectangle {
         id: innerPanel
-        visible: root.reui
+        visible: root.reui && !root.t3
         anchors.fill: parent
         anchors.margins: 2
         radius: root.cardRadius
@@ -150,7 +168,7 @@ Window {
         ColumnLayout {
             visible: !backend.settingsOpen
             anchors.fill: parent
-            anchors.margins: root.reui ? 3 : 1
+            anchors.margins: root.reui && !root.t3 ? 3 : 1
             spacing: 0
 
             // ── Search Header (minimalist monochrome, generous breathing room) ──
@@ -173,6 +191,7 @@ Window {
                 }
 
                 // ReUI input/command shell: 1px hairline, 10px radius, focused border -> ring color.
+                // T3 Code Dark: #111 composer surface, 8px radius, #346bf1 focus border.
                 Rectangle {
                     id: searchBox
                     visible: root.reui
@@ -185,9 +204,11 @@ Window {
                     anchors.topMargin: 10
                     anchors.bottomMargin: 10
                     radius: root.controlRadius
-                    color: theme.background
+                    color: root.t3 ? theme.surface : theme.background
                     border.width: 1
-                    border.color: searchInput.activeFocus ? theme.ring : theme.border
+                    border.color: searchInput.activeFocus
+                                  ? theme.ring
+                                  : (root.t3 ? theme.pillBorder : theme.border)
                 }
 
                 RowLayout {
@@ -206,7 +227,7 @@ Window {
                         textFormat: Text.PlainText
                         color: (backend.bookmarkMode || backend.fileMode || backend.clipboardMode || backend.emojiMode || backend.googleMode)
                                ? theme.accent
-                               : (root.reui ? theme.muted : theme.dim)
+                               : (root.t3 ? theme.dim : (root.reui ? theme.muted : theme.dim))
                         font.family: root.reui ? theme.uiFontFamily : theme.monoFontFamily
                         font.pixelSize: root.reui ? 16 : 17
                         Layout.alignment: Qt.AlignVCenter
@@ -282,7 +303,7 @@ Window {
                                      ? "Search apps, windows, files, math, or " + backend.googleSearchPrefix + " to Google"
                                      : "Search apps, windows, files, math, or commands")
                             textFormat: Text.PlainText
-                            color: root.reui ? theme.muted : theme.dim
+                            color: root.t3 ? theme.dim : (root.reui ? theme.muted : theme.dim)
                             font.family: theme.uiFontFamily
                             font.pixelSize: root.reui ? 14 : 15
                             elide: Text.ElideRight
@@ -406,7 +427,7 @@ Window {
                             anchors.centerIn: parent
                             text: "\u{F0156}"
                             textFormat: Text.PlainText
-                            color: clearHover.hovered ? theme.foregroundBright : theme.muted
+                            color: clearHover.hovered ? theme.foregroundBright : (root.t3 ? theme.dim : theme.muted)
                             font.family: theme.monoFontFamily
                             font.pixelSize: 13
                         }
@@ -418,10 +439,14 @@ Window {
                         Layout.preferredWidth: Math.max(root.reui ? 32 : 30, headerBadgeText.implicitWidth + 12)
                         Layout.preferredHeight: root.reui ? 28 : 26
                         radius: root.reui ? Math.min(8, root.controlRadius) : root.keyRadius
-                        color: root.reui
-                               ? (headerBadgeHover.hovered ? theme.pill : theme.background)
-                               : (headerBadgeHover.hovered ? theme.pill : theme.surfaceElevated)
-                        border.color: root.reui ? theme.border : theme.pillBorder
+                        color: root.t3
+                               ? (headerBadgeHover.hovered ? theme.pill : "transparent")
+                               : (root.reui
+                                   ? (headerBadgeHover.hovered ? theme.pill : theme.background)
+                                   : (headerBadgeHover.hovered ? theme.pill : theme.surfaceElevated))
+                        border.color: root.t3
+                                      ? (headerBadgeHover.hovered ? theme.pillBorder : "transparent")
+                                      : (root.reui ? theme.border : theme.pillBorder)
                         border.width: 1
 
                         Accessible.role: Accessible.Button
@@ -461,9 +486,9 @@ Window {
                             anchors.centerIn: parent
                             text: backend.actionsOpen ? "esc" : "^K"
                             textFormat: Text.PlainText
-                            color: headerBadgeHover.hovered ? theme.foregroundBright : theme.muted
+                            color: headerBadgeHover.hovered ? theme.foregroundBright : (root.t3 ? theme.dim : theme.muted)
                             font.family: root.reui ? theme.uiFontFamily : theme.monoFontFamily
-                            font.pixelSize: 11
+                            font.pixelSize: root.t3 ? 12 : 11
                             font.weight: Font.Medium
                         }
                     }
@@ -476,7 +501,7 @@ Window {
                         Layout.preferredHeight: root.reui ? 28 : 26
                         radius: root.reui ? Math.min(8, root.controlRadius) : root.keyRadius
                         color: settingsBtnHover.hovered ? theme.pill : "transparent"
-                        border.color: settingsBtnHover.hovered ? (root.reui ? theme.border : theme.pillBorder) : "transparent"
+                        border.color: settingsBtnHover.hovered ? (root.t3 ? "transparent" : (root.reui ? theme.border : theme.pillBorder)) : "transparent"
                         border.width: 1
 
                         Accessible.role: Accessible.Button
@@ -495,7 +520,7 @@ Window {
                             anchors.centerIn: parent
                             text: "\u{F0493}"
                             textFormat: Text.PlainText
-                            color: settingsBtnHover.hovered ? theme.foregroundBright : (root.reui ? theme.muted : theme.dim)
+                            color: settingsBtnHover.hovered ? theme.foregroundBright : (root.t3 ? theme.dim : (root.reui ? theme.muted : theme.dim))
                             font.family: root.reui ? theme.uiFontFamily : theme.monoFontFamily
                             font.pixelSize: 14
                         }
@@ -849,13 +874,13 @@ Window {
                                 Text {
                                     anchors.left: parent.left
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: rowWrap.modelData.groupLabel
+                                    text: root.t3 ? root.sectionTitle(rowWrap.modelData.groupLabel) : rowWrap.modelData.groupLabel
                                     textFormat: Text.PlainText
-                                    color: root.reui ? theme.muted : theme.dim
+                                    color: root.t3 ? theme.dim : (root.reui ? theme.muted : theme.dim)
                                     font.family: theme.uiFontFamily
-                                    font.pixelSize: root.reui ? 11 : 10
+                                    font.pixelSize: root.t3 ? 12 : (root.reui ? 11 : 10)
                                     font.weight: Font.Medium
-                                    font.letterSpacing: root.reui ? 1.2 : 0.7
+                                    font.letterSpacing: root.t3 ? 0 : (root.reui ? 1.2 : 0.7)
                                 }
 
                                 Text {
@@ -864,9 +889,9 @@ Window {
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: "Clear"
                                     textFormat: Text.PlainText
-                                    color: clearSectionHover.hovered ? theme.foregroundBright : (root.reui ? theme.muted : theme.dim)
+                                    color: clearSectionHover.hovered ? theme.foregroundBright : (root.t3 ? theme.dim : (root.reui ? theme.muted : theme.dim))
                                     font.family: theme.uiFontFamily
-                                    font.pixelSize: root.reui ? 11 : 10
+                                    font.pixelSize: root.t3 ? 12 : (root.reui ? 11 : 10)
                                     font.weight: Font.Medium
 
                                     Accessible.role: Accessible.Button
@@ -952,7 +977,7 @@ Window {
                                             textFormat: Text.PlainText
                                             color: rowWrap.modelData.kind === "CALC"
                                                    ? theme.accent
-                                                   : (rowWrap.isSelected ? theme.foregroundBright : theme.muted)
+                                                   : (rowWrap.isSelected ? theme.foregroundBright : (root.t3 ? theme.dim : theme.muted))
                                             font.family: root.reui ? theme.uiFontFamily : theme.monoFontFamily
                                             font.pixelSize: root.reui ? 14 : 15
                                         }
@@ -972,7 +997,7 @@ Window {
                                             color: rowWrap.isSelected ? theme.foregroundBright : theme.foreground
                                             font.family: rowWrap.modelData.kind === "CALC" ? theme.monoFontFamily : theme.uiFontFamily
                                             font.pixelSize: rowWrap.modelData.kind === "CALC" ? 15 : 13
-                                            font.weight: (rowWrap.isSelected || rowWrap.modelData.kind === "CALC") ? Font.Medium : Font.Normal
+                                            font.weight: (rowWrap.isSelected || rowWrap.modelData.kind === "CALC" || root.t3) ? Font.Medium : Font.Normal
                                             elide: Text.ElideRight
                                         }
 
@@ -981,7 +1006,7 @@ Window {
                                             Layout.maximumWidth: 170
                                             text: rowWrap.modelData.titleTag
                                             textFormat: Text.PlainText
-                                            color: rowWrap.isSelected ? theme.foreground : theme.muted
+                                            color: rowWrap.isSelected ? (root.t3 ? theme.muted : theme.foreground) : (root.t3 ? theme.dim : theme.muted)
                                             font.family: theme.monoFontFamily
                                             font.pixelSize: 11
                                             elide: Text.ElideMiddle
@@ -1001,7 +1026,7 @@ Window {
                                             Layout.minimumWidth: 0
                                             text: rowWrap.modelData.detail
                                             textFormat: Text.PlainText
-                                            color: root.reui ? theme.muted : theme.dim
+                                            color: root.t3 ? theme.dim : (root.reui ? theme.muted : theme.dim)
                                             font.family: theme.uiFontFamily
                                             font.pixelSize: 12
                                             elide: Text.ElideMiddle
@@ -1160,13 +1185,13 @@ Window {
                         Layout.bottomMargin: root.reui ? 4 : 2
 
                         Text {
-                            text: "ACTIONS"
+                            text: root.t3 ? "Actions" : "ACTIONS"
                             textFormat: Text.PlainText
-                            color: root.reui ? theme.muted : theme.dim
+                            color: root.t3 ? theme.dim : (root.reui ? theme.muted : theme.dim)
                             font.family: theme.uiFontFamily
-                            font.pixelSize: root.reui ? 11 : 10
+                            font.pixelSize: root.t3 ? 12 : (root.reui ? 11 : 10)
                             font.weight: Font.Medium
-                            font.letterSpacing: root.reui ? 1.2 : 0.7
+                            font.letterSpacing: root.t3 ? 0 : (root.reui ? 1.2 : 0.7)
                         }
 
                         Item { Layout.fillWidth: true }
@@ -1245,7 +1270,7 @@ Window {
                                         Layout.alignment: Qt.AlignVCenter
                                         text: actWrap.modelData.icon
                                         textFormat: Text.PlainText
-                                        color: actWrap.isSelected ? theme.foregroundBright : theme.muted
+                                        color: actWrap.isSelected ? theme.foregroundBright : (root.t3 ? theme.dim : theme.muted)
                                         font.family: root.reui ? theme.uiFontFamily : theme.monoFontFamily
                                         font.pixelSize: root.reui ? 14 : 15
                                     }
@@ -1271,7 +1296,7 @@ Window {
                                             Layout.minimumWidth: 0
                                             text: actWrap.modelData.detail
                                             textFormat: Text.PlainText
-                                            color: root.reui ? theme.muted : theme.dim
+                                            color: root.t3 ? theme.dim : (root.reui ? theme.muted : theme.dim)
                                             font.family: theme.uiFontFamily
                                             font.pixelSize: 12
                                             elide: Text.ElideMiddle
@@ -1704,7 +1729,7 @@ Window {
         Loader {
             id: settingsLoader
             anchors.fill: parent
-            anchors.margins: root.reui ? 3 : 1
+            anchors.margins: root.reui && !root.t3 ? 3 : 1
             active: backend.settingsOpen
             visible: backend.settingsOpen
             source: "qrc:/SettingsView.qml"

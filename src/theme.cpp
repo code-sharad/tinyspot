@@ -158,6 +158,7 @@ void Theme::refreshAvailableThemes() {
     bool sysLight = false;
     readPreview(m_themeFile, &sysBg, &sysFg, &sysAccent, &sysLight);
     opts.push_back({QStringLiteral("system"), {}, QStringLiteral("Follow Omarchy"), m_themeFile, sysBg, sysFg, sysAccent, sysLight, false});
+    opts.push_back({QStringLiteral("t3-dark"), {}, QStringLiteral("T3 Code Dark"), {}, QColor(QStringLiteral("#0a0a0a")), QColor(QStringLiteral("#f5f5f5")), QColor(QStringLiteral("#346bf1")), false, false});
     opts.push_back({QStringLiteral("dark"), {}, QStringLiteral("Graphite Dark"), {}, QColor(QStringLiteral("#1c1c1e")), QColor(QStringLiteral("#e4e4e7")), QColor(QStringLiteral("#a1a1aa")), false, false});
     opts.push_back({QStringLiteral("light"), {}, QStringLiteral("Paper Light"), {}, QColor(QStringLiteral("#f5f5f7")), QColor(QStringLiteral("#1d1d1f")), QColor(QStringLiteral("#3f3f46")), true, false});
     opts.push_back({QStringLiteral("reui"), {}, QStringLiteral("ReUI Light"), {}, QColor(QStringLiteral("#ffffff")), QColor(QStringLiteral("#0a0a0a")), QColor(QStringLiteral("#171717")), true, false});
@@ -236,6 +237,9 @@ void Theme::setThemeSelection(const QString &themeId) {
     } else if (cleaned == QLatin1String("reui-dark")) {
         nextId = QStringLiteral("reui-dark");
         nextName = QStringLiteral("ReUI Dark");
+    } else if (cleaned == QLatin1String("t3-dark")) {
+        nextId = QStringLiteral("t3-dark");
+        nextName = QStringLiteral("T3 Code Dark");
     } else if (cleaned.startsWith(QLatin1String("omarchy:"))) {
         bool found = false;
         for (const ThemeOption &o : m_themeOptions) {
@@ -363,6 +367,7 @@ QColor Theme::ensureContrast(const QColor &fg, const QColor &bg, double minRatio
 
 void Theme::applyDerivedDefaults() {
     m_reui = false;
+    m_t3 = false;
     m_frame = m_background;
     m_ring = blend(m_background, m_foreground, 0.45);
     m_accentSoft = blend(m_background, m_accent, m_light ? 0.10 : 0.14);
@@ -374,6 +379,7 @@ void Theme::applyDerivedDefaults() {
 void Theme::applyReuiPalette(bool dark) {
     m_light = !dark;
     m_reui = true;
+    m_t3 = false;
 
     if (!dark) {
         m_background = QColor(QStringLiteral("#ffffff"));
@@ -464,7 +470,66 @@ void Theme::applyReuiPalette(bool dark) {
     emit changed();
 }
 
+// T3 Code dark palette (packages/shared/src/themePalettes.ts T3_CODE_DARK_THEME_COLORS).
+// Canvas #0a0a0a, sidebar/shell gutter #000000, card/input surfaces #111111/#1e1e1e,
+// hairlines #191919/#141414, text #f5f5f5, muted #a3a3a3, placeholder #818181,
+// and the T3 focus/action blue #346bf1.
+void Theme::applyT3DarkPalette() {
+    m_light = false;
+    m_reui = true; // share the compact 4/6/8/10 radius profile with ReUI
+    m_t3 = true;
+
+    m_background = QColor(QStringLiteral("#0a0a0a"));
+    m_backgroundBottom = QColor(QStringLiteral("#0a0a0a"));
+    m_frame = QColor(QStringLiteral("#000000"));
+    m_ring = QColor(QStringLiteral("#346bf1"));
+    m_surface = QColor(QStringLiteral("#111111"));
+    m_surfaceElevated = QColor(QStringLiteral("#1e1e1e"));
+    m_keycap = QColor(QStringLiteral("#111111"));
+    m_keycapBorder = QColor(QStringLiteral("#1e1e1e"));
+    m_pill = QColor(QStringLiteral("#141414"));
+    m_pillBorder = QColor(QStringLiteral("#262626"));
+    m_foreground = QColor(QStringLiteral("#f5f5f5"));
+    m_foregroundBright = QColor(QStringLiteral("#ffffff"));
+    m_muted = QColor(QStringLiteral("#a3a3a3"));
+    m_dim = QColor(QStringLiteral("#818181"));
+    m_selection = QColor(QStringLiteral("#1a1b1b"));
+    m_selectionHover = QColor(QStringLiteral("#131313"));
+    m_border = QColor(QStringLiteral("#191919"));
+    m_borderSubtle = QColor(QStringLiteral("#141414"));
+    m_accent = QColor(QStringLiteral("#346bf1"));
+    m_accentForeground = QColor(QStringLiteral("#ffffff"));
+    m_accentSoft = QColor(QStringLiteral("#121b34"));
+    m_accentBorder = QColor(QStringLiteral("#24345f"));
+    m_warning = QColor(QStringLiteral("#ffb900"));
+    m_warningSoft = QColor(QStringLiteral("#312108"));
+    m_warningBorder = QColor(QStringLiteral("#5c4208"));
+    m_danger = QColor(QStringLiteral("#ff6467"));
+    m_blue = QColor(QStringLiteral("#818181"));
+    m_cyan = QColor(QStringLiteral("#818181"));
+    m_green = QColor(QStringLiteral("#818181"));
+    m_magenta = QColor(QStringLiteral("#818181"));
+    m_orange = m_warning;
+    m_yellow = QColor(QStringLiteral("#818181"));
+    m_colors = QVariantMap{
+        {QStringLiteral("mode"), QStringLiteral("dark")},
+        {QStringLiteral("background"), QStringLiteral("#0a0a0a")},
+        {QStringLiteral("foreground"), QStringLiteral("#f5f5f5")},
+        {QStringLiteral("accent"), QStringLiteral("#346bf1")},
+        {QStringLiteral("border"), QStringLiteral("#191919")},
+        {QStringLiteral("muted"), QStringLiteral("#111111")},
+        {QStringLiteral("ring"), QStringLiteral("#346bf1")},
+    };
+
+    emit changed();
+}
+
 void Theme::reloadColors() {
+    if (m_activeThemeId == QLatin1String("t3-dark")) {
+        applyT3DarkPalette();
+        return;
+    }
+
     if (m_activeThemeId == QLatin1String("reui") || m_activeThemeId == QLatin1String("reui-dark")) {
         applyReuiPalette(m_activeThemeId == QLatin1String("reui-dark"));
         return;
@@ -599,6 +664,7 @@ void Theme::applyPalette(const QVariantMap &parsed,
 
     m_colors = parsed;
     m_reui = false;
+    m_t3 = false;
     m_background = bg;
     m_backgroundBottom = bgBottom;
     m_frame = bg;

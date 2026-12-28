@@ -10,27 +10,47 @@ Item {
 
     property int activeTab: 0
     readonly property bool reui: theme.reui
-    readonly property int cardRadius: reui
-        ? (theme.radiusOverride >= 0 ? Math.min(16, theme.radiusOverride) : 14)
-        : (theme.radius > 0 ? Math.min(16, theme.radius) : 12)
-    readonly property int rowRadius: reui
-        ? Math.max(0, Math.min(8, cardRadius - 8))
-        : Math.max(0, Math.min(8, cardRadius > 0 ? cardRadius - 4 : 0))
-    readonly property int pillRadius: reui
-        ? Math.max(0, Math.min(8, cardRadius - 6))
-        : Math.max(0, Math.min(6, cardRadius > 0 ? cardRadius - 6 : 0))
-    readonly property int keyRadius: reui
-        ? Math.max(0, Math.min(6, cardRadius - 8))
-        : Math.max(0, Math.min(6, cardRadius > 0 ? cardRadius - 6 : 0))
-    readonly property int controlRadius: reui ? Math.min(10, cardRadius) : rowRadius
-    readonly property int buttonRadius: reui ? Math.min(8, cardRadius) : pillRadius
-    readonly property int panelRadius: reui ? Math.min(10, cardRadius) : rowRadius
+    readonly property bool t3: theme.t3
+    readonly property int cardRadius: t3
+        ? (theme.radiusOverride >= 0 ? Math.min(16, theme.radiusOverride) : 12)
+        : (reui
+            ? (theme.radiusOverride >= 0 ? Math.min(16, theme.radiusOverride) : 14)
+            : (theme.radius > 0 ? Math.min(16, theme.radius) : 12))
+    readonly property int rowRadius: t3
+        ? 6
+        : (reui
+            ? Math.max(0, Math.min(8, cardRadius - 8))
+            : Math.max(0, Math.min(8, cardRadius > 0 ? cardRadius - 4 : 0)))
+    readonly property int pillRadius: t3
+        ? 8
+        : (reui
+            ? Math.max(0, Math.min(8, cardRadius - 6))
+            : Math.max(0, Math.min(6, cardRadius > 0 ? cardRadius - 6 : 0)))
+    readonly property int keyRadius: t3
+        ? 6
+        : (reui
+            ? Math.max(0, Math.min(6, cardRadius - 8))
+            : Math.max(0, Math.min(6, cardRadius > 0 ? cardRadius - 6 : 0)))
+    readonly property int controlRadius: t3 ? 8 : (reui ? Math.min(10, cardRadius) : rowRadius)
+    readonly property int buttonRadius: t3 ? 8 : (reui ? Math.min(8, cardRadius) : pillRadius)
+    readonly property int panelRadius: t3 ? 10 : (reui ? Math.min(10, cardRadius) : rowRadius)
     property string systemApplyNote: ""
     property string customPathError: ""
     property string fileRootError: ""
 
     function hoveredSurface(base) {
-        return reui ? (theme.light ? Qt.darker(base, 1.05) : Qt.lighter(base, 1.18)) : theme.pill
+        if (!reui)
+            return theme.pill
+        if (t3)
+            return theme.selection
+        return theme.light ? Qt.darker(base, 1.05) : Qt.lighter(base, 1.18)
+    }
+
+    function sectionTitle(label) {
+        if (!t3 || !label)
+            return label
+        const lower = String(label).toLowerCase()
+        return lower.charAt(0).toUpperCase() + lower.slice(1)
     }
 
     // T3 Code focus indicator: ring border + 3px outer ring at 50% opacity.
@@ -77,8 +97,8 @@ Item {
             id: swTrack
             anchors.fill: parent
             radius: height / 2
-            color: swRoot.checked ? theme.accent : theme.keycap
-            border.color: swRoot.checked ? theme.accent : theme.border
+            color: swRoot.checked ? theme.accent : (settingsRoot.t3 ? theme.pill : theme.keycap)
+            border.color: swRoot.checked ? theme.accent : (settingsRoot.t3 ? theme.pillBorder : theme.border)
             border.width: 1
 
             Rectangle {
@@ -89,7 +109,9 @@ Item {
                 x: swRoot.checked ? swTrack.width - width - y : y
                 color: swRoot.checked
                        ? theme.accentForeground
-                       : (settingsRoot.reui ? (theme.light ? theme.background : theme.foreground) : theme.muted)
+                       : (settingsRoot.t3
+                           ? theme.muted
+                           : (settingsRoot.reui ? (theme.light ? theme.background : theme.foreground) : theme.muted))
             }
         }
 
@@ -114,7 +136,7 @@ Item {
                         ? (settingsRoot.reui ? 56 : 52)
                         : (settingsRoot.reui ? 44 : 40)
         radius: settingsRoot.panelRadius
-        color: rowHover.hovered ? theme.selectionHover : theme.surface
+        color: rowHover.hovered ? (settingsRoot.t3 ? theme.selection : theme.selectionHover) : theme.surface
         border.color: settingsRoot.reui ? theme.border : theme.borderSubtle
         border.width: 1
         activeFocusOnTab: sRow.interactiveToggle
@@ -187,15 +209,15 @@ Item {
 
     component SectionLabel: Text {
         property string label: ""
-        text: label
+        text: settingsRoot.t3 ? settingsRoot.sectionTitle(label) : label
         textFormat: Text.PlainText
-        color: settingsRoot.reui ? theme.muted : theme.dim
+        color: settingsRoot.t3 ? theme.dim : (settingsRoot.reui ? theme.muted : theme.dim)
         font.family: theme.uiFontFamily
-        font.pixelSize: settingsRoot.reui ? 11 : 10
+        font.pixelSize: settingsRoot.t3 ? 12 : (settingsRoot.reui ? 11 : 10)
         font.weight: Font.Medium
-        font.letterSpacing: settingsRoot.reui ? 1.2 : 0.7
-        Layout.topMargin: 6
-        Layout.bottomMargin: 2
+        font.letterSpacing: settingsRoot.t3 ? 0 : (settingsRoot.reui ? 1.2 : 0.7)
+        Layout.topMargin: settingsRoot.t3 ? 8 : 6
+        Layout.bottomMargin: settingsRoot.t3 ? 2 : 2
     }
 
     component ActionChip: Rectangle {
@@ -210,11 +232,14 @@ Item {
         radius: settingsRoot.reui ? settingsRoot.buttonRadius : settingsRoot.pillRadius
         color: chipRoot.active
                ? theme.accent
-               : (chipHover.hovered ? settingsRoot.hoveredSurface(theme.keycap) : theme.keycap)
+               : (chipHover.hovered ? settingsRoot.hoveredSurface(settingsRoot.t3 ? theme.pill : theme.keycap)
+                                    : (settingsRoot.t3 ? theme.pill : theme.keycap))
         border.color: chipRoot.active
                       ? theme.accent
-                      : (chipHover.hovered ? (settingsRoot.reui ? theme.border : theme.pillBorder)
-                                           : (settingsRoot.reui ? "transparent" : theme.keycapBorder))
+                      : (settingsRoot.t3
+                          ? (chipHover.hovered ? theme.border : theme.pillBorder)
+                          : (chipHover.hovered ? (settingsRoot.reui ? theme.border : theme.pillBorder)
+                                               : (settingsRoot.reui ? "transparent" : theme.keycapBorder)))
         border.width: 1
         activeFocusOnTab: true
 
@@ -301,7 +326,7 @@ Item {
             Text {
                 text: navRoot.iconGlyph
                 textFormat: Text.PlainText
-                color: navRoot.isCurrent ? theme.foregroundBright : theme.muted
+                color: navRoot.isCurrent ? theme.foregroundBright : (settingsRoot.t3 ? theme.dim : theme.muted)
                 font.family: settingsRoot.reui ? theme.uiFontFamily : theme.monoFontFamily
                 font.pixelSize: settingsRoot.reui ? 15 : 14
             }
@@ -310,7 +335,7 @@ Item {
                 Layout.fillWidth: true
                 text: navRoot.label
                 textFormat: Text.PlainText
-                color: navRoot.isCurrent ? theme.foregroundBright : theme.foreground
+                color: navRoot.isCurrent ? theme.foregroundBright : (settingsRoot.t3 ? theme.muted : theme.foreground)
                 font.family: theme.uiFontFamily
                 font.pixelSize: settingsRoot.reui ? 13 : 12
                 font.weight: navRoot.isCurrent ? Font.Medium : Font.Normal
@@ -325,7 +350,7 @@ Item {
         implicitHeight: settingsRoot.reui ? 22 : 21
         radius: settingsRoot.keyRadius
         color: theme.keycap
-        border.color: settingsRoot.reui ? "transparent" : theme.keycapBorder
+        border.color: settingsRoot.reui && !settingsRoot.t3 ? "transparent" : theme.keycapBorder
         border.width: 1
 
         Text {
@@ -351,8 +376,8 @@ Item {
 
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 14
-                anchors.rightMargin: 14
+                anchors.leftMargin: settingsRoot.t3 ? 16 : 14
+                anchors.rightMargin: settingsRoot.t3 ? 16 : 14
                 spacing: 10
 
                 Rectangle {
@@ -387,7 +412,7 @@ Item {
                         anchors.centerIn: parent
                         text: "\u{F004D}"
                         textFormat: Text.PlainText
-                        color: backHover.hovered ? theme.foregroundBright : theme.muted
+                        color: backHover.hovered ? theme.foregroundBright : (settingsRoot.t3 ? theme.dim : theme.muted)
                         font.family: settingsRoot.reui ? theme.uiFontFamily : theme.monoFontFamily
                         font.pixelSize: settingsRoot.reui ? 16 : 15
                     }
@@ -407,17 +432,21 @@ Item {
                 Text {
                     text: backend.fileCount + " files · " + backend.bookmarkCount + " bookmarks"
                     textFormat: Text.PlainText
-                    color: settingsRoot.reui ? theme.muted : theme.dim
-                    font.family: theme.monoFontFamily
-                    font.pixelSize: 11
+                    color: settingsRoot.t3 ? theme.dim : (settingsRoot.reui ? theme.muted : theme.dim)
+                    font.family: settingsRoot.t3 ? theme.uiFontFamily : theme.monoFontFamily
+                    font.pixelSize: settingsRoot.t3 ? 12 : 11
                 }
 
                 Rectangle {
                     Layout.preferredWidth: Math.max(36, escTxt.implicitWidth + 12)
                     Layout.preferredHeight: settingsRoot.reui ? 28 : 24
-                    radius: settingsRoot.reui ? settingsRoot.buttonRadius : settingsRoot.keyRadius
-                    color: escHover.hovered ? theme.pill : (settingsRoot.reui ? theme.background : theme.surfaceElevated)
-                    border.color: settingsRoot.reui ? theme.border : theme.pillBorder
+                    radius: settingsRoot.t3 ? settingsRoot.keyRadius : (settingsRoot.reui ? settingsRoot.buttonRadius : settingsRoot.keyRadius)
+                    color: settingsRoot.t3
+                           ? (escHover.hovered ? theme.pill : "transparent")
+                           : (escHover.hovered ? theme.pill : (settingsRoot.reui ? theme.background : theme.surfaceElevated))
+                    border.color: settingsRoot.t3
+                                  ? (escHover.hovered ? theme.pillBorder : "transparent")
+                                  : (settingsRoot.reui ? theme.border : theme.pillBorder)
                     border.width: 1
                     activeFocusOnTab: true
 
@@ -445,7 +474,7 @@ Item {
                         anchors.centerIn: parent
                         text: "esc"
                         textFormat: Text.PlainText
-                        color: escHover.hovered ? theme.foregroundBright : theme.muted
+                        color: escHover.hovered ? theme.foregroundBright : (settingsRoot.t3 ? theme.dim : theme.muted)
                         font.family: settingsRoot.reui ? theme.uiFontFamily : theme.monoFontFamily
                         font.pixelSize: settingsRoot.reui ? 11 : 10
                         font.weight: Font.Medium
@@ -457,7 +486,7 @@ Item {
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 1
-            color: theme.borderSubtle
+            color: settingsRoot.t3 ? theme.border : theme.borderSubtle
         }
 
         // ── Split Body: Sidebar + Scrollable Content ──
@@ -468,8 +497,15 @@ Item {
 
             // Left Sidebar
             Item {
-                Layout.preferredWidth: settingsRoot.reui ? 160 : 154
+                Layout.preferredWidth: settingsRoot.t3 ? 168 : (settingsRoot.reui ? 160 : 154)
                 Layout.fillHeight: true
+
+                // T3 Code sidebar sits on true black; ReUI/legacy keep the panel canvas.
+                Rectangle {
+                    anchors.fill: parent
+                    visible: settingsRoot.t3
+                    color: theme.frame
+                }
 
                 ColumnLayout {
                     anchors.fill: parent
@@ -545,7 +581,7 @@ Item {
             Rectangle {
                 Layout.preferredWidth: 1
                 Layout.fillHeight: true
-                color: theme.borderSubtle
+                color: settingsRoot.t3 ? theme.border : theme.borderSubtle
             }
 
             // Right Scrollable Pane
@@ -630,10 +666,10 @@ Item {
                                             Layout.preferredWidth: settingsRoot.reui ? 72 : 70
                                             Layout.preferredHeight: settingsRoot.reui ? 32 : 28
                                             radius: settingsRoot.reui ? settingsRoot.controlRadius : settingsRoot.pillRadius
-                                            color: settingsRoot.reui ? theme.background : theme.keycap
+                                            color: settingsRoot.t3 ? theme.surfaceElevated : (settingsRoot.reui ? theme.background : theme.keycap)
                                             border.color: prefixInput.activeFocus
                                                           ? (settingsRoot.reui ? theme.ring : theme.accent)
-                                                          : (settingsRoot.reui ? theme.border : theme.keycapBorder)
+                                                          : (settingsRoot.t3 ? theme.pillBorder : (settingsRoot.reui ? theme.border : theme.keycapBorder))
                                             border.width: 1
 
                                             FocusRing {
@@ -772,7 +808,7 @@ Item {
                                     Layout.fillWidth: true
                                     implicitHeight: settingsRoot.reui ? 54 : 50
                                     radius: settingsRoot.panelRadius
-                                    color: bHover.hovered ? theme.selectionHover : theme.surface
+                                    color: bHover.hovered ? (settingsRoot.t3 ? theme.selection : theme.selectionHover) : theme.surface
                                     border.color: settingsRoot.reui ? theme.border : theme.borderSubtle
                                     border.width: 1
                                     activeFocusOnTab: true
@@ -901,10 +937,10 @@ Item {
                                             Layout.fillWidth: true
                                             Layout.preferredHeight: settingsRoot.reui ? 32 : 28
                                             radius: settingsRoot.reui ? settingsRoot.controlRadius : settingsRoot.pillRadius
-                                            color: settingsRoot.reui ? theme.background : theme.keycap
+                                            color: settingsRoot.t3 ? theme.surfaceElevated : (settingsRoot.reui ? theme.background : theme.keycap)
                                             border.color: customPathInput.activeFocus
                                                           ? (settingsRoot.reui ? theme.ring : theme.accent)
-                                                          : (settingsRoot.reui ? theme.border : theme.keycapBorder)
+                                                          : (settingsRoot.t3 ? theme.pillBorder : (settingsRoot.reui ? theme.border : theme.keycapBorder))
                                             border.width: 1
 
                                             FocusRing {
@@ -1080,7 +1116,9 @@ Item {
                                         implicitHeight: settingsRoot.reui ? 40 : 38
                                         radius: settingsRoot.reui ? settingsRoot.buttonRadius : settingsRoot.rowRadius
                                         // T3 one-state model: selected is a neutral primary tint, never a louder border.
-                                        color: selected ? theme.selection : (tHover.hovered ? theme.selectionHover : theme.surface)
+                                        color: selected
+                                               ? (settingsRoot.t3 ? theme.accentSoft : theme.selection)
+                                               : (tHover.hovered ? (settingsRoot.t3 ? theme.selection : theme.selectionHover) : theme.surface)
                                         border.color: settingsRoot.reui
                                                       ? theme.border
                                                       : (selected ? theme.accent : theme.borderSubtle)
@@ -1531,10 +1569,10 @@ Item {
                                             Layout.fillWidth: true
                                             Layout.preferredHeight: settingsRoot.reui ? 32 : 28
                                             radius: settingsRoot.reui ? settingsRoot.controlRadius : settingsRoot.pillRadius
-                                            color: settingsRoot.reui ? theme.background : theme.keycap
+                                            color: settingsRoot.t3 ? theme.surfaceElevated : (settingsRoot.reui ? theme.background : theme.keycap)
                                             border.color: fileRootInput.activeFocus
                                                           ? (settingsRoot.reui ? theme.ring : theme.accent)
-                                                          : (settingsRoot.reui ? theme.border : theme.keycapBorder)
+                                                          : (settingsRoot.t3 ? theme.pillBorder : (settingsRoot.reui ? theme.border : theme.keycapBorder))
                                             border.width: 1
 
                                             FocusRing {

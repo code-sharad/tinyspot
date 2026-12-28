@@ -11,7 +11,7 @@
 #include <QVariantMap>
 
 struct ThemeOption {
-    QString id;          // "system", "dark", "light", "reui", "reui-dark", or "omarchy:<slug>"
+    QString id;          // "system", "dark", "light", "reui", "reui-dark", "t3-dark", or "omarchy:<slug>"
     QString slug;        // directory name for omarchy themes
     QString name;        // display label
     QString colorsPath;  // path to colors.toml when file-backed
@@ -64,6 +64,7 @@ class Theme : public QObject {
     Q_PROPERTY(QString activeThemeId READ activeThemeId NOTIFY changed)
     Q_PROPERTY(QString activeThemeName READ activeThemeName NOTIFY changed)
     Q_PROPERTY(bool reui READ reui NOTIFY changed)
+    Q_PROPERTY(bool t3 READ t3 NOTIFY changed)
     Q_PROPERTY(QVariantList availableThemes READ availableThemes NOTIFY availableThemesChanged)
     Q_PROPERTY(QVariantMap colors READ colors NOTIFY changed)
 
@@ -110,6 +111,7 @@ public:
     QString activeThemeId() const { return m_activeThemeId; }
     QString activeThemeName() const { return m_activeThemeName; }
     bool reui() const { return m_reui; }
+    bool t3() const { return m_t3; }
     QVariantList availableThemes() const { return m_availableThemesVariant; }
     QVariantMap colors() const { return m_colors; }
 
@@ -130,6 +132,7 @@ signals:
 private:
     void reloadColors();
     void applyReuiPalette(bool dark);
+    void applyT3DarkPalette();
     void applyPalette(const QVariantMap &parsed, const QColor &fallbackBg, const QColor &fallbackFg, const QColor &fallbackAccent, bool forceLightValid = false, bool forceLight = false);
     void applyDerivedDefaults();
     void rearmWatcher();
@@ -191,6 +194,7 @@ private:
     QColor m_yellow{QStringLiteral("#a8a2a6")};
     bool m_light = false;
     bool m_reui = false;
+    bool m_t3 = false;
     int m_radius = 12;
     QVariantMap m_colors;
 };
