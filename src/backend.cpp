@@ -191,7 +191,8 @@ Backend::~Backend() {
     if (m_lockPollTimer)
         m_lockPollTimer->stop();
     m_bookmarkScanGen.fetch_add(1, std::memory_order_relaxed);
-    m_fileScanGen.fetch_add(1, std::memory_order_relaxed);
+    if (m_fileScanGen)
+        m_fileScanGen->fetch_add(1, std::memory_order_relaxed);
     if (m_googleClient)
         m_googleClient->cancel();
     clearClipboardMemory();
@@ -630,7 +631,7 @@ void Backend::setClipboardHistoryPathForTest(const QString &path) {
 }
 
 void Backend::setFileIndexSnapshotForTest(const FileIndexSnapshot &snap) {
-    m_fileScanGen.fetch_add(1, std::memory_order_relaxed);
+    m_fileScanGen->fetch_add(1, std::memory_order_relaxed);
     m_fileIndex = snap;
     m_filesScanning = false;
     emit filesChanged();
@@ -937,7 +938,7 @@ Entry Backend::makeClipboardEntry(const ClipboardItem &item) const {
 }
 
 void Backend::applyFileIndexResult(FileIndexSnapshot snap, quint64 gen) {
-    if (gen != m_fileScanGen.load(std::memory_order_relaxed))
+    if (gen != m_fileScanGen->load(std::memory_order_relaxed))
         return;
     m_fileIndex = std::move(snap);
     m_filesScanning = false;
@@ -1211,7 +1212,7 @@ void Backend::setFileSearchEnabled(bool on) {
     }
     emit settingsChanged();
     if (!on) {
-        m_fileScanGen.fetch_add(1, std::memory_order_relaxed);
+        m_fileScanGen->fetch_add(1, std::memory_order_relaxed);
         m_fileIndex = FileIndexSnapshot{};
         m_filesScanning = false;
         emit filesChanged();
@@ -1397,9 +1398,9 @@ void Backend::removeFileSearchRoot(const QString &path) {
 void Backend::rescanFilesSync() {
     if (!m_settings || !m_settings->settings().fileSearchEnabled)
         return;
-    const quint64 gen = m_fileScanGen.fetch_add(1, std::memory_order_relaxed) + 1;
+    const quint64 gen = m_fileScanGen->fetch_add(1, std::memory_order_relaxed) + 1;
     const QStringList roots = effectiveFileRoots();
-    FileIndexSnapshot snap = FileIndex::build(roots, FileIndex::kDefaultMaxEntries, &m_fileScanGen, gen);
+    FileIndexSnapshot snap = FileIndex::build(roots, FileIndex::kDefaultMaxEntries, m_fileScanGen.get(), gen);
     applyFileIndexResult(std::move(snap), gen);
 }
 
@@ -1415,16 +1416,17 @@ void Backend::rescanFiles() {
         return;
     }
 
-    const quint64 gen = m_fileScanGen.fetch_add(1, std::memory_order_relaxed) + 1;
+    const auto scanToken = m_fileScanGen;
+    const quint64 gen = scanToken->fetch_add(1, std::memory_order_relaxed) + 1;
     const QStringList roots = effectiveFileRoots();
     m_filesScanning = true;
     emit filesChanged();
 
     QPointer<Backend> self(this);
-    QThreadPool::globalInstance()->start([self, gen, roots]() {
+    QThreadPool::globalInstance()->start([self, gen, roots, scanToken]() {
         if (!self)
             return;
-        FileIndexSnapshot snap = FileIndex::build(roots, FileIndex::kDefaultMaxEntries, &self->m_fileScanGen, gen);
+        FileIndexSnapshot snap = FileIndex::build(roots, FileIndex::kDefaultMaxEntries, scanToken.get(), gen);
         QMetaObject::invokeMethod(QCoreApplication::instance(), [self, snap = std::move(snap), gen]() mutable {
             if (!self)
                 return;
@@ -1760,7 +1762,7 @@ void Backend::resetSettings() {
         m_rawBookmarksByBrowser.clear();
         m_bookmarkCache.clear();
         rescanBookmarks();
-        m_fileScanGen.fetch_add(1, std::memory_order_relaxed);
+        m_fileScanGen->fetch_add(1, std::memory_order_relaxed);
         m_fileIndex = FileIndexSnapshot{};
         m_filesScanning = false;
         emit filesChanged();

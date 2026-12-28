@@ -122,6 +122,22 @@ Theme::Theme(const QString &themeFileOverride, QObject *parent)
     }
 }
 
+Theme::~Theme() {
+    if (m_hyprProc) {
+        QProcess *proc = m_hyprProc;
+        m_hyprProc = nullptr;
+        proc->disconnect(this);
+        if (proc->state() != QProcess::NotRunning) {
+            proc->terminate();
+            if (!proc->waitForFinished(200)) {
+                proc->kill();
+                proc->waitForFinished(200);
+            }
+        }
+        delete proc;
+    }
+}
+
 void Theme::setRadiusForPreview(int r) {
     const int clamped = std::clamp(r, 0, 24);
     if (m_radius == clamped)

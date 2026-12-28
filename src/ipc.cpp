@@ -7,6 +7,18 @@
 #include <QTextStream>
 #include <sys/stat.h>
 
+namespace {
+
+void writeReplyAndDisconnect(QLocalSocket *sock, const QByteArray &line) {
+    sock->write(line);
+    if (!line.endsWith('\n'))
+        sock->write("\n");
+    sock->flush();
+    sock->disconnectFromServer();
+}
+
+} // namespace
+
 IpcServer::IpcServer(const QString &socketPath, Handler handler, QObject *parent)
     : QObject(parent)
     , m_socketPath(socketPath)
@@ -67,10 +79,7 @@ void IpcServer::onNewConnection() {
             sock->setProperty("handled", true);
             const QString cmd = QString::fromUtf8(rawLine.trimmed());
             const QString reply = m_handler ? m_handler(cmd) : QStringLiteral("error no_handler");
-            sock->write(reply.toUtf8());
-            sock->write("\n");
-            sock->flush();
-            sock->disconnectFromServer();
+            writeReplyAndDisconnect(sock, reply.toUtf8() + '\n');
         };
 
         connect(sock, &QLocalSocket::readyRead, sock, [sock, dispatchLine]() {
@@ -80,9 +89,7 @@ void IpcServer::onNewConnection() {
             buf.append(sock->read(kMaxMessageBytes + 1 - buf.size()));
             if (buf.size() > kMaxMessageBytes) {
                 sock->setProperty("handled", true);
-                sock->write("error message_too_large\n");
-                sock->flush();
-                sock->disconnectFromServer();
+                writeReplyAndDisconnect(sock, QByteArrayLiteral("error message_too_large\n"));
                 return;
             }
             const qsizetype nl = buf.indexOf('\n');

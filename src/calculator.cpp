@@ -19,6 +19,9 @@ struct EvalState {
     qsizetype pos = 0;
     int depth = 0;
     bool hasOperatorOrFunc = false;
+    // Comma is a function-argument separator inside calls, so thousands grouping
+    // with ',' is disabled there while top-level/unit input keeps allowing it.
+    bool allowCommaGrouping = true;
     bool hasError = false;
     QString errorMsg;
 
@@ -151,12 +154,15 @@ double parseNumber(EvalState &st) {
     // Parse integer part first, accepting ',' or '_' ONLY as strict 3-digit
     // thousands separators using a single consistent separator character.
     // This keeps expressions like "1,23 + 1" rejected and "max(2,8,5)" working.
+    // Inside function calls ',' is always an argument separator (e.g. max(1,234)).
     qsizetype p = st.pos;
     while (p < st.input.size() && st.input.at(p).isDigit())
         ++p;
     const qsizetype plainIntEnd = p;
+    const bool sepIsComma = p < st.input.size() && st.input.at(p) == QLatin1Char(',');
+    const bool sepIsUnderscore = p < st.input.size() && st.input.at(p) == QLatin1Char('_');
     if (p > st.pos && p < st.input.size() &&
-        (st.input.at(p) == QLatin1Char(',') || st.input.at(p) == QLatin1Char('_'))) {
+        ((sepIsComma && st.allowCommaGrouping) || sepIsUnderscore)) {
         const QChar sep = st.input.at(p);
         qsizetype g = p;
         bool validGroups = (plainIntEnd - st.pos) >= 1 && (plainIntEnd - st.pos) <= 3;
@@ -332,6 +338,8 @@ double parsePrimary(EvalState &st) {
             ++st.pos;
             QVector<double> args;
             st.skipWs();
+            const bool previousCommaGrouping = st.allowCommaGrouping;
+            st.allowCommaGrouping = false;
             if (st.peek() != QLatin1Char(')')) {
                 while (true) {
                     args.push_back(parseExpr(st));
@@ -341,6 +349,7 @@ double parsePrimary(EvalState &st) {
                         break;
                 }
             }
+            st.allowCommaGrouping = previousCommaGrouping;
             if (!st.consume(QLatin1Char(')')))
                 st.fail(QStringLiteral("Missing closing parenthesis"));
             if (!st.hasError)

@@ -29,6 +29,7 @@
 #include <chrono>
 #include <cmath>
 #include <future>
+#include <sys/socket.h>
 
 class FeaturesTests : public QObject {
     Q_OBJECT
@@ -140,6 +141,20 @@ private slots:
         QVERIFY(!Calculator::evaluate(QStringLiteral("1,000_000 + 1")).valid);
         QVERIFY(!Calculator::evaluate(QStringLiteral("1,5 km to m")).valid);
         QVERIFY(!Calculator::evaluate(QStringLiteral("1,23 kg to g")).valid);
+
+        // Inside function calls, commas are argument separators, not thousands grouping.
+        r = Calculator::evaluate(QStringLiteral("max(1,234)"));
+        QVERIFY(r.valid && !r.isError);
+        QCOMPARE(r.formatted, QStringLiteral("234"));
+        r = Calculator::evaluate(QStringLiteral("min(1,000,2)"));
+        QVERIFY(r.valid && !r.isError);
+        QCOMPARE(r.formatted, QStringLiteral("0"));
+        r = Calculator::evaluate(QStringLiteral("max(1_000, 2)"));
+        QVERIFY(r.valid && !r.isError);
+        QCOMPARE(r.formatted, QStringLiteral("1000"));
+        r = Calculator::evaluate(QStringLiteral("(1,000 + 2)"));
+        QVERIFY(r.valid && !r.isError);
+        QCOMPARE(r.formatted, QStringLiteral("1002"));
 
         r = Calculator::evaluate(QStringLiteral("= 1,5"));
         QVERIFY(r.valid && r.isError);
@@ -897,14 +912,17 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(cli.waitForReadyRead(100) || cli.bytesAvailable() > 0, 1000);
         QCOMPARE(QString::fromUtf8(cli.readAll()).trimmed(), QStringLiteral("ok:toggle"));
 
-        // Write without trailing newline dispatches on EOF.
+        // Write without trailing newline dispatches on EOF (QLocalSocket tears down
+        // the socket on peer EOF, so EOF clients are dispatch-only; normal CLI
+        // clients always terminate commands with '\n' and receive replies).
         QLocalSocket eofCli;
         eofCli.connectToServer(sockPath);
         QVERIFY(eofCli.waitForConnected(500));
         eofCli.write("ping");
         eofCli.flush();
-        eofCli.disconnectFromServer();
+        QVERIFY(::shutdown(eofCli.socketDescriptor(), SHUT_WR) == 0);
         QTRY_COMPARE_WITH_TIMEOUT(received.last(), QStringLiteral("ping"), 1000);
+        eofCli.disconnectFromServer();
     }
 
     void bookmarkDisplayUrlPreservesPortAndQuery() {

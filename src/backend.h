@@ -17,6 +17,7 @@
 #include <QVector>
 #include <atomic>
 #include <cstdint>
+#include <memory>
 
 class GoogleSearchClient;
 class HyprlandAdapter;
@@ -415,7 +416,10 @@ private:
     bool m_bookmarkMode = false;
 
     FileIndexSnapshot m_fileIndex;
-    std::atomic<quint64> m_fileScanGen{0};
+    // Shared so background file-index workers can safely observe cancellation even
+    // if Backend is destroyed while a large scan is still in flight.
+    std::shared_ptr<std::atomic<quint64>> m_fileScanGen =
+        std::make_shared<std::atomic<quint64>>(0);
     bool m_filesScanning = false;
     bool m_fileMode = false;
 

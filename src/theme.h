@@ -70,6 +70,7 @@ class Theme : public QObject {
 
 public:
     explicit Theme(const QString &themeFileOverride = {}, QObject *parent = nullptr);
+    ~Theme() override;
 
     QColor accent() const { return m_accent; }
     QColor accentForeground() const { return m_accentForeground; }

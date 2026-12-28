@@ -42,6 +42,20 @@ QString extractProcessError(QProcess *proc, const QString &fallbackPrefix) {
     return errMsg;
 }
 
+void stopAndDeleteProcess(QProcess *proc, QObject *owner) {
+    if (!proc)
+        return;
+    proc->disconnect(owner);
+    if (proc->state() != QProcess::NotRunning) {
+        proc->terminate();
+        if (!proc->waitForFinished(200)) {
+            proc->kill();
+            proc->waitForFinished(200);
+        }
+    }
+    delete proc;
+}
+
 } // namespace
 
 OmarchyControls::OmarchyControls(const QString &nightLightExecutable, QObject *parent)
@@ -60,16 +74,17 @@ OmarchyControls::~OmarchyControls() {
     if (m_proc) {
         QProcess *proc = m_proc;
         m_proc = nullptr;
-        proc->disconnect(this);
-        if (proc->state() != QProcess::NotRunning) {
-            proc->terminate();
-            if (!proc->waitForFinished(200)) {
-                proc->kill();
-                proc->waitForFinished(200);
-            }
-        }
-        delete proc;
+        stopAndDeleteProcess(proc, this);
     }
+    if (m_stayAwakeProc) {
+        QProcess *proc = m_stayAwakeProc;
+        m_stayAwakeProc = nullptr;
+        stopAndDeleteProcess(proc, this);
+    }
+    // Also clean up short-lived child processes such as toggle-idle runs.
+    const QList<QProcess *> remaining = findChildren<QProcess *>(Qt::FindDirectChildrenOnly);
+    for (QProcess *proc : remaining)
+        stopAndDeleteProcess(proc, this);
 }
 
 QString OmarchyControls::resolveOmarchyExecutable(const QString &name) {
