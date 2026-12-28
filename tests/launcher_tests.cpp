@@ -561,6 +561,117 @@ private slots:
         QCOMPARE(g_qmlWarnings, 0);
     }
 
+    void emojiGridUsesScrollEdgeFadeAndKeepsSelectionCrisp() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        Theme theme(dir.filePath(QStringLiteral("missing.toml")));
+        theme.setThemeSelection(QStringLiteral("t3-dark"));
+        Backend backend(QStringLiteral("software"));
+
+        g_qmlWarnings = 0;
+        g_prevHandler = qInstallMessageHandler(warningCounter);
+        auto restoreHandler = qScopeGuard([&]() { qInstallMessageHandler(g_prevHandler); });
+
+        QQmlApplicationEngine engine;
+        installIconImageProvider(engine);
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *win = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+        QVERIFY(win != nullptr);
+        win->show();
+        QVERIFY(QTest::qWaitForWindowExposed(win));
+        backend.setPanelVisible(true);
+        backend.setQuery(QStringLiteral("em "));
+        QVERIFY(backend.emojiMode());
+
+        auto *grid = win->findChild<QQuickItem *>(QStringLiteral("emojiGrid"));
+        QVERIFY(grid != nullptr);
+        QTRY_VERIFY(grid->isVisible());
+        QTRY_VERIFY(grid->property("contentHeight").toReal() > grid->height() + 2.0);
+
+        auto emojiCells = [grid]() {
+            QList<QQuickItem *> cells;
+            QQuickItem *content = qvariant_cast<QQuickItem *>(grid->property("contentItem"));
+            if (!content)
+                return cells;
+            for (QQuickItem *child : content->childItems()) {
+                if (child->property("index").isValid() && child->property("isSelected").isValid())
+                    cells.push_back(child);
+            }
+            std::sort(cells.begin(), cells.end(), [](QQuickItem *a, QQuickItem *b) {
+                return a->y() < b->y();
+            });
+            return cells;
+        };
+
+        // At the start the top row is crisp, including unselected cells, while
+        // the bottom edge fades because more rows continue below.
+        QTRY_VERIFY(emojiCells().size() >= 8);
+        QTRY_VERIFY(grid->property("atYBeginning").toBool());
+        QList<QQuickItem *> cells = emojiCells();
+        QQuickItem *selectedCell = nullptr;
+        for (QQuickItem *cell : cells) {
+            if (cell->property("isSelected").toBool())
+                selectedCell = cell;
+        }
+        QVERIFY(selectedCell != nullptr);
+        QCOMPARE(selectedCell->opacity(), 1.0);
+        QQuickItem *topUnselected = nullptr;
+        for (QQuickItem *cell : cells) {
+            if (!cell->property("isSelected").toBool()
+                && cell->y() < grid->property("cellHeight").toReal()) {
+                topUnselected = cell;
+                break;
+            }
+        }
+        QVERIFY(topUnselected != nullptr);
+        QCOMPARE(topUnselected->opacity(), 1.0);
+        QQuickItem *bottomCell = cells.constLast();
+        QVERIFY(bottomCell->opacity() < 1.0);
+
+        // Mid-list both edges fade, whole middle cells stay clear, and the
+        // selected cell remains at full opacity even when it sits in a fade band.
+        const qreal middleY = grid->height() * 0.6;
+        grid->setProperty("contentY", middleY);
+        QTRY_VERIFY(!grid->property("atYBeginning").toBool());
+        QTRY_VERIFY(!grid->property("atYEnd").toBool());
+        QTRY_VERIFY(emojiCells().size() >= 8);
+        cells = emojiCells();
+        const qreal cellH = grid->property("cellHeight").toReal();
+        QQuickItem *topVisible = nullptr;
+        QQuickItem *middleVisible = nullptr;
+        QQuickItem *bottomVisible = nullptr;
+        for (QQuickItem *cell : cells) {
+            const qreal center = cell->y() - grid->property("contentY").toReal() + cellH / 2.0;
+            if (center > 0.0 && center < 96.0 && !topVisible)
+                topVisible = cell;
+            if (center > 110.0 && center < grid->height() - 110.0 && !middleVisible)
+                middleVisible = cell;
+            if (center > grid->height() - 96.0 && center < grid->height())
+                bottomVisible = cell;
+        }
+        QVERIFY(topVisible != nullptr);
+        QVERIFY(middleVisible != nullptr);
+        QVERIFY(bottomVisible != nullptr);
+        QTRY_VERIFY(topVisible->opacity() < 0.5);
+        QTRY_VERIFY(bottomVisible->opacity() < 0.5);
+        QCOMPARE(middleVisible->opacity(), 1.0);
+
+        backend.setSelectedIndex(topVisible->property("index").toInt());
+        QTRY_COMPARE(topVisible->opacity(), 1.0);
+
+        // At the end the bottom row is crisp again.
+        const qreal maxY = grid->property("contentHeight").toReal() - grid->height();
+        grid->setProperty("contentY", maxY);
+        QTRY_VERIFY(grid->property("atYEnd").toBool());
+        QTRY_VERIFY(emojiCells().size() >= 8);
+        cells = emojiCells();
+        QCOMPARE(cells.constLast()->opacity(), 1.0);
+        QCOMPARE(g_qmlWarnings, 0);
+    }
+
     void qmlWindowUsesDimensionalIconsAndRestoresLabelsWhenIconsAreOff() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());

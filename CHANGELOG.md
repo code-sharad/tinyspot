@@ -4,7 +4,7 @@
 
 - Match the Settings window and sidebar corners to the launcher's superellipse geometry and hide the launcher panel behind Settings, removing the broken corner crescents.
 - Fix result, emoji and Settings scrollbar thumbs: keep minimum-length thumbs clamped inside the viewport track instead of painting into the footer strip, and rasterize the pill with QPainter antialiasing so rounded ends stay smooth at fractional display scales.
-- Keep the first and last result rows crisp at rest, increase the list top inset, and never fade the selected row; edge dissolve now applies only while scrolling past an edge.
+- Keep the first and last result rows crisp at rest, increase the list top inset, and never fade the selected row; edge dissolve now applies only while scrolling past an edge and also fades emoji grid cells at mid-list while keeping the selected cell crisp.
 - Add dimensional illustrated result icons for files, clipboard entries, system controls and launcher kinds, omitting redundant row type descriptors while icons are shown and restoring them when icons are disabled.
 - Align the footer strip tint to the panel's superellipse bottom corners, removing the dark crescent/break at the bottom rim.
 - Add a first-launch Welcome Guide (Welcome feature tiles, opt-in source switches, interactive shortcut test/record, launch-at-login switch) with reduced-motion support, Settings replay, `680×480` modal surface, conflict-safe Hyprland updates, and an app launcher `.desktop` entry fallback; `tinyspot open`/`tinyspot onboarding` work with or without a bound shortcut.

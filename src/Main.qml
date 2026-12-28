@@ -1473,6 +1473,11 @@ Window {
 
                 width: emojiGrid.cellWidth
                 height: emojiGrid.cellHeight
+                opacity: emojiCell.isSelected
+                         ? 1
+                         : root.resultEdgeOpacity(
+                               emojiCell.y - emojiGrid.contentY + emojiCell.height / 2,
+                               emojiGrid.height, emojiGrid.atYBeginning, emojiGrid.atYEnd)
 
                 Accessible.role: Accessible.ListItem
                 Accessible.name: emojiCell.modelData.primaryTitle
@@ -1743,7 +1748,7 @@ Window {
                     selectionColor: theme.uiControlHover
                     selectedTextColor: theme.uiTextPrimary
                     font.family: theme.uiFontFamily
-                    font.pixelSize: 22
+                    font.pixelSize: 21
                     font.weight: Font.Normal
                     font.letterSpacing: -0.35
                     clip: true
