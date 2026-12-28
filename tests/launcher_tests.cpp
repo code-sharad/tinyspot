@@ -202,23 +202,23 @@ private slots:
         QCOMPARE(backend.selectedEntryId(), QStringLiteral("worktree:atlas-main"));
 
         QTest::keyClick(win, Qt::Key_K, Qt::ControlModifier);
-        QTRY_VERIFY(win->property("optionsOpen").toBool());
-        auto *optionsInput = win->findChild<QQuickItem *>(QStringLiteral("optionsSearchInput"));
-        QVERIFY(optionsInput != nullptr);
-        QTRY_VERIFY(optionsInput->hasActiveFocus());
+        QTRY_VERIFY(backend.actionsOpen());
+        auto *actionInput = win->findChild<QQuickItem *>(QStringLiteral("actionSearchInput"));
+        QVERIFY(actionInput != nullptr);
+        QTRY_VERIFY(actionInput->hasActiveFocus());
 
         QTest::keyClick(win, Qt::Key_Escape);
-        QTRY_VERIFY(!win->property("optionsOpen").toBool());
+        QTRY_VERIFY(!backend.actionsOpen());
 
         // Verify Alt+I runs Chrome's incognito action directly in QML.
         backend.resetForOpen();
         backend.setQuery(QStringLiteral("chrome"));
         QTest::keyClick(win, Qt::Key_K, Qt::ControlModifier);
-        QTRY_VERIFY(win->property("optionsOpen").toBool());
-        QTRY_VERIFY(optionsInput->hasActiveFocus());
+        QTRY_VERIFY(backend.actionsOpen());
+        QTRY_VERIFY(actionInput->hasActiveFocus());
         QTest::keyClick(win, Qt::Key_I, Qt::AltModifier);
         QCOMPARE(backend.lastOutcome(), QStringLiteral("window:chrome:new-incognito"));
-        QTRY_VERIFY(!win->property("optionsOpen").toBool());
+        QTRY_VERIFY(!backend.actionsOpen());
 
         // Emoji mode renders category tabs, an unlabeled grid, and a bottom preview label.
         backend.resetForOpen();
@@ -322,9 +322,11 @@ private slots:
             QVERIFY2(rowTitles.contains(needle), qPrintable(needle));
         }
         for (const QString &unneeded : {QStringLiteral("Refresh index"), QStringLiteral("Reset ranking"),
-                                        QStringLiteral("Keyboard")}) {
+                                        QStringLiteral("Keyboard"), QStringLiteral("Actions")}) {
             QVERIFY2(!rowTitles.contains(unneeded), qPrintable(unneeded));
         }
+        for (const QVariant &v : rows)
+            QVERIFY(v.toMap().value(QStringLiteral("type")).toString() != QStringLiteral("action"));
 
         qInstallMessageHandler(g_prevHandler);
         QCOMPARE(g_qmlWarnings, 0);
@@ -394,30 +396,31 @@ private slots:
         QVERIFY(resultList != nullptr);
         QVERIFY(resultList->property("interactive").toBool());
 
-        // Ctrl+K opens the unified Options panel with its own search field and
-        // pauses the background list so wheel events only scroll the panel.
+        // Ctrl+K opens the separate Actions popover (not the Options panel) and
+        // pauses the background list while it is open.
         QTest::keyClick(win, Qt::Key_K, Qt::ControlModifier);
-        QTRY_VERIFY(win->property("optionsOpen").toBool());
+        QTRY_VERIFY(backend.actionsOpen());
+        QTRY_VERIFY(!win->property("optionsOpen").toBool());
         QVERIFY(!resultList->property("interactive").toBool());
-        auto *optionsInput = win->findChild<QQuickItem *>(QStringLiteral("optionsSearchInput"));
-        auto *optionsList = win->findChild<QQuickItem *>(QStringLiteral("optionsList"));
-        auto *optionsPopover = win->findChild<QQuickItem *>(QStringLiteral("optionsPopover"));
-        QVERIFY(optionsInput != nullptr);
-        QVERIFY(optionsList != nullptr);
-        QVERIFY(optionsPopover != nullptr);
-        QTRY_VERIFY(optionsPopover->isVisible());
-        QTRY_VERIFY(optionsInput->hasActiveFocus());
+        auto *actionInput = win->findChild<QQuickItem *>(QStringLiteral("actionSearchInput"));
+        auto *actionList = win->findChild<QQuickItem *>(QStringLiteral("actionList"));
+        auto *actionPopover = win->findChild<QQuickItem *>(QStringLiteral("actionMenuPopover"));
+        QVERIFY(actionInput != nullptr);
+        QVERIFY(actionList != nullptr);
+        QVERIFY(actionPopover != nullptr);
+        QTRY_VERIFY(actionPopover->isVisible());
+        QTRY_VERIFY(actionInput->hasActiveFocus());
         QTest::keyClick(win, Qt::Key_T);
         QTest::keyClick(win, Qt::Key_E);
         QTest::keyClick(win, Qt::Key_R);
         QTest::keyClick(win, Qt::Key_M);
-        QTRY_COMPARE(win->property("optionsQuery").toString(), QStringLiteral("term"));
-        QTRY_VERIFY(optionsList->property("count").toInt() > 0);
+        QTRY_COMPARE(backend.actionQuery(), QStringLiteral("term"));
+        QCOMPARE(backend.actionCount(), 1);
         QTest::keyClick(win, Qt::Key_Escape);
-        QTRY_COMPARE(win->property("optionsQuery").toString(), QString());
-        QVERIFY(win->property("optionsOpen").toBool());
+        QTRY_VERIFY(backend.actionQuery().isEmpty());
+        QVERIFY(backend.actionsOpen());
         QTest::keyClick(win, Qt::Key_Escape);
-        QTRY_VERIFY(!win->property("optionsOpen").toBool());
+        QTRY_VERIFY(!backend.actionsOpen());
         QTRY_VERIFY(resultList->property("interactive").toBool());
 
         auto clickItemCenter = [&](QQuickItem *item) {
@@ -436,7 +439,11 @@ private slots:
 
         // Footer strip Options button opens the unified panel and focuses search.
         auto *optionsButton = win->findChild<QQuickItem *>(QStringLiteral("optionsButton"));
+        auto *optionsInput = win->findChild<QQuickItem *>(QStringLiteral("optionsSearchInput"));
+        auto *optionsPopover = win->findChild<QQuickItem *>(QStringLiteral("optionsPopover"));
         QVERIFY(optionsButton != nullptr);
+        QVERIFY(optionsInput != nullptr);
+        QVERIFY(optionsPopover != nullptr);
         const int dismissedBeforeOptions = dismissed;
         clickItemCenter(optionsButton);
         QTRY_VERIFY(win->property("optionsOpen").toBool());

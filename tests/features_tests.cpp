@@ -644,6 +644,8 @@ private slots:
         }
 
         Backend backend(QStringLiteral("software"), Backend::Mode::Live);
+        backend.hyprland()->setTestMode(true);
+        backend.hyprland()->setSnapshot({});
         backend.setLaunchDisabledForTest(true);
         backend.setSyncBookmarksForTest(true);
         backend.setSettingsConfigPathForTest(dir.filePath(QStringLiteral("settings.json")));
@@ -841,6 +843,8 @@ private slots:
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         Backend backend(QStringLiteral("software"), Backend::Mode::Live);
+        backend.hyprland()->setTestMode(true);
+        backend.hyprland()->setSnapshot({});
         backend.setLaunchDisabledForTest(true);
         backend.setSyncBookmarksForTest(true);
         backend.setSettingsConfigPathForTest(dir.filePath(QStringLiteral("settings.json")));

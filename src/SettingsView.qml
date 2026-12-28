@@ -1655,7 +1655,7 @@ Item {
                                 { keys: backend.bookmarkPrefix + " <q>", desc: "Search imported browser bookmarks" },
                                 { keys: backend.googleSearchPrefix + " <q>", desc: "Search Google with live suggestions (opt-in)" },
                                 { keys: "= <expr>", desc: "Evaluate math, percentages, bases, or units" },
-                                { keys: "Ctrl+K", desc: "Open Options panel and selected item actions" },
+                                { keys: "Ctrl+K", desc: "Open actions menu for selected item" },
                                 { keys: "Ctrl+,", desc: "Open or close Settings" },
                                 { keys: "Ctrl+U", desc: "Clear current query" },
                                 { keys: "Ctrl+Bksp", desc: "Delete preceding word" },

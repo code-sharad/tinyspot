@@ -317,7 +317,6 @@ public:
     Q_INVOKABLE void pasteClipboard();
     Q_INVOKABLE void activate();
     Q_INVOKABLE void activateIndex(int idx);
-    Q_INVOKABLE bool activateAction(const QString &actionId);
     Q_INVOKABLE bool triggerActionShortcut(const QString &key);
     Q_INVOKABLE void pressEscape();
     Q_INVOKABLE void resetForOpen();

@@ -3837,25 +3837,6 @@ void Backend::activateIndex(int idx) {
     activate();
 }
 
-bool Backend::activateAction(const QString &actionId) {
-    if (m_settingsOpen || actionId.isEmpty() || m_filtered.isEmpty() || m_selected < 0 || m_selected >= m_filtered.size())
-        return false;
-    const Entry *ep = entryAt(m_filtered.at(m_selected));
-    if (!ep)
-        return false;
-    const Entry entryCopy = *ep;
-    for (const ItemAction &act : entryCopy.actions) {
-        if (act.id == actionId) {
-            if (executeAction(entryCopy, act, false)) {
-                emit dismissRequested();
-                return true;
-            }
-            return false;
-        }
-    }
-    return false;
-}
-
 bool Backend::triggerActionShortcut(const QString &key) {
     if (m_settingsOpen || m_filtered.isEmpty() || m_selected < 0 || m_selected >= m_filtered.size())
         return false;

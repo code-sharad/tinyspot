@@ -60,7 +60,7 @@ Window {
     readonly property bool subScreen: backend.bookmarkMode || backend.fileMode
                                       || backend.clipboardMode || backend.emojiMode
                                       || backend.googleMode
-    readonly property bool anyMenuOpen: optionsOpen || emojiMenuOpen
+    readonly property bool anyMenuOpen: optionsOpen || emojiMenuOpen || backend.actionsOpen
 
     readonly property var appMenuItems: {
         const items = [
@@ -94,22 +94,6 @@ Window {
     readonly property var optionsRows: {
         const q = optionsQuery.trim().toLowerCase()
         const rows = []
-        const actions = backend.currentActions || []
-        const actionMatches = []
-        for (let i = 0; i < actions.length; ++i) {
-            const a = actions[i]
-            if (root.optionMatches(q, a))
-                actionMatches.push(a)
-        }
-        if (actionMatches.length > 0) {
-            rows.push({ type: "header", selectable: false, title: "Actions", count: backend.selectedEntryTitle || "" })
-            for (let i = 0; i < actionMatches.length; ++i) {
-                const a = actionMatches[i]
-                rows.push({ type: "action", selectable: true, actionId: String(a.id || ""),
-                            title: String(a.title || ""), detail: String(a.detail || ""),
-                            shortcut: String(a.shortcut || ""), iconName: String(a.iconName || "gear") })
-            }
-        }
         const menuItems = root.appMenuItems || []
         let currentSection = ""
         for (let i = 0; i < menuItems.length; ++i) {
@@ -171,6 +155,13 @@ Window {
         return Math.min(n * menuRowHeight + Math.max(0, n - 1), 204)
     }
     readonly property int emojiMenuHeight: 1 + 38 + (emojiMenuListBody + 16)
+
+    readonly property int actionMenuListBody: {
+        const n = Math.max(1, backend.actionCount)
+        return Math.min(n * menuRowHeight + Math.max(0, n - 1), 204)
+    }
+    readonly property int actionMenuHeaderHeight: backend.selectedEntryTitle.length > 0 ? 22 : 0
+    readonly property int actionMenuHeight: actionMenuHeaderHeight + (actionMenuListBody + 16) + 1 + 38
 
     // ── Helper functions ───────────────────────────────────────────────────
 
@@ -460,6 +451,13 @@ Window {
         optionsInput.cursorPosition = optionsInput.text.length
     }
 
+    function focusActionSearch() {
+        if (!backend.actionsOpen)
+            return
+        actionInput.forceActiveFocus()
+        actionInput.cursorPosition = actionInput.text.length
+    }
+
     function focusEmojiMenu() {
         if (!emojiMenuOpen)
             return
@@ -540,11 +538,6 @@ Window {
         const row = rows[index]
         if (!row || row.selectable !== true)
             return
-        if (row.type === "action") {
-            root.optionsOpen = false
-            backend.activateAction(row.actionId)
-            return
-        }
         if (row.type === "menu")
             root.runAppMenuItem(row.id)
     }
@@ -644,6 +637,15 @@ Window {
                 emojiMenuQuery = ""
             } else {
                 emojiMenuOpen = false
+                Qt.callLater(root.focusSearch)
+            }
+            return
+        }
+        if (backend.actionsOpen) {
+            if (backend.actionQuery.length > 0) {
+                backend.actionQuery = ""
+            } else {
+                backend.closeActions()
                 Qt.callLater(root.focusSearch)
             }
             return
@@ -809,7 +811,15 @@ Window {
         enabled: !backend.settingsOpen
         onActivated: {
             backend.markKeyEventStart()
-            root.toggleOptions()
+            if (backend.actionsOpen) {
+                backend.closeActions()
+                root.focusSearch()
+            } else {
+                root.optionsOpen = false
+                root.emojiMenuOpen = false
+                backend.openActions()
+                Qt.callLater(root.focusActionSearch)
+            }
         }
     }
 
@@ -837,7 +847,10 @@ Window {
                 })
             } else {
                 backend.clearActiveQuery()
-                root.focusSearch()
+                if (backend.actionsOpen)
+                    Qt.callLater(root.focusActionSearch)
+                else
+                    root.focusSearch()
             }
         }
     }
@@ -878,6 +891,15 @@ Window {
                 root.closeMenus()
                 Qt.callLater(root.focusSettings)
             } else {
+                Qt.callLater(root.focusSearch)
+            }
+        }
+        function onActionsOpenChanged() {
+            if (backend.actionsOpen) {
+                root.optionsOpen = false
+                root.emojiMenuOpen = false
+                Qt.callLater(root.focusActionSearch)
+            } else if (!backend.settingsOpen) {
                 Qt.callLater(root.focusSearch)
             }
         }
@@ -1596,12 +1618,12 @@ Window {
                     font.letterSpacing: -0.35
                     clip: true
                     focus: true
-                    enabled: !root.optionsOpen
-                    opacity: root.optionsOpen ? 0.55 : 1.0
+                    enabled: !root.optionsOpen && !backend.actionsOpen
+                    opacity: root.optionsOpen || backend.actionsOpen ? 0.55 : 1.0
                     text: root.fieldText()
 
                     onTextEdited: {
-                        if (root.optionsOpen)
+                        if (root.optionsOpen || backend.actionsOpen)
                             return
                         backend.markKeyEventStart()
                         root.applyFieldText(text)
@@ -1616,7 +1638,7 @@ Window {
                         backend.moveSelection(backend.emojiMode ? backend.emojiGridColumns : 1)
                     }
                     Keys.onLeftPressed: function(event) {
-                        if (backend.emojiMode && !root.optionsOpen) {
+                        if (backend.emojiMode && !root.optionsOpen && !backend.actionsOpen) {
                             backend.markKeyEventStart()
                             backend.moveSelection(-1)
                             event.accepted = true
@@ -1625,7 +1647,7 @@ Window {
                         }
                     }
                     Keys.onRightPressed: function(event) {
-                        if (backend.emojiMode && !root.optionsOpen) {
+                        if (backend.emojiMode && !root.optionsOpen && !backend.actionsOpen) {
                             backend.markKeyEventStart()
                             backend.moveSelection(1)
                             event.accepted = true
@@ -1833,6 +1855,229 @@ Window {
         TapHandler {
             gesturePolicy: TapHandler.WithinBounds
             onTapped: root.dismissMenus()
+        }
+    }
+
+    // ── Actions popover (Ctrl+K) ──────────────────────────────────────────
+
+    Item {
+        id: actionMenuLayer
+        anchors.fill: parent
+        visible: backend.actionsOpen
+        z: 50
+
+        MenuSurface {
+            id: actionPopover
+            objectName: "actionMenuPopover"
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.rightMargin: 8
+            anchors.bottomMargin: root.footerReservedHeight + 8
+            width: 320
+            height: root.actionMenuHeight
+
+            Text {
+                visible: root.actionMenuHeaderHeight > 0
+                anchors.left: parent.left
+                anchors.leftMargin: 18
+                anchors.top: parent.top
+                anchors.topMargin: 12
+                width: parent.width - 36
+                height: 16
+                text: backend.selectedEntryTitle
+                textFormat: Text.PlainText
+                color: theme.tinyTextSecondary
+                font.family: theme.uiFontFamily
+                font.pixelSize: 11
+                font.weight: Font.Medium
+                elide: Text.ElideRight
+            }
+
+            ListView {
+                id: actionList
+                objectName: "actionList"
+                Accessible.name: "Actions"
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.topMargin: root.actionMenuHeaderHeight + 8
+                anchors.bottom: actionSearchSeparator.top
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
+                anchors.bottomMargin: 8
+                clip: true
+                spacing: 1
+                model: backend.currentActions
+                currentIndex: backend.actionSelectedIndex
+                boundsBehavior: Flickable.StopAtBounds
+                highlightMoveDuration: 0
+                visible: backend.actionCount > 0
+
+                delegate: Rectangle {
+                    id: actRow
+                    required property int index
+                    required property var modelData
+                    readonly property bool isSelected: index === backend.actionSelectedIndex
+
+                    width: actionList.width
+                    height: root.menuRowHeight
+                    radius: 10
+                    color: isSelected ? theme.tinyMenuHover
+                                      : (actHover.hovered ? theme.tinyHover : "transparent")
+
+                    Accessible.role: Accessible.ListItem
+                    Accessible.name: actRow.modelData.title
+                    Accessible.description: actRow.modelData.detail
+                    Accessible.selectable: true
+                    Accessible.selected: actRow.isSelected
+                    Accessible.onPressAction: backend.activateIndex(actRow.index)
+
+                    HoverHandler {
+                        id: actHover
+                        cursorShape: Qt.PointingHandCursor
+                        onHoveredChanged: {
+                            if (hovered)
+                                backend.actionSelectedIndex = actRow.index
+                        }
+                    }
+                    TapHandler {
+                        gesturePolicy: TapHandler.WithinBounds
+                        onTapped: backend.activateIndex(actRow.index)
+                    }
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 8
+                        anchors.rightMargin: 8
+                        spacing: 8
+
+                        Item {
+                            Layout.preferredWidth: root.menuIconSize
+                            Layout.preferredHeight: root.menuIconSize
+
+                            IconView {
+                                anchors.centerIn: parent
+                                name: actRow.modelData.iconName || "gear"
+                                color: theme.tinyMenuSymbol
+                                size: 16
+                                strokeWidth: 1.7
+                            }
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            text: actRow.modelData.title
+                            textFormat: Text.PlainText
+                            color: theme.tinyTextPrimary
+                            font.family: theme.uiFontFamily
+                            font.pixelSize: 13
+                            font.weight: Font.Normal
+                            elide: Text.ElideRight
+                        }
+
+                        ShortcutCaps {
+                            Layout.alignment: Qt.AlignVCenter
+                            shortcut: actRow.modelData.shortcut
+                        }
+                    }
+                }
+            }
+
+            Text {
+                visible: backend.actionCount === 0
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.verticalCenter: actionList.verticalCenter
+                text: "No Results"
+                textFormat: Text.PlainText
+                color: theme.tinyTextTertiary
+                font.family: theme.uiFontFamily
+                font.pixelSize: 13
+            }
+
+            Rectangle {
+                id: actionSearchSeparator
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: actionSearchField.top
+                height: 1
+                color: theme.tinySeparator
+            }
+
+            Item {
+                id: actionSearchField
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: 38
+
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.left: parent.left
+                    anchors.leftMargin: 18
+                    visible: actionInput.text.length === 0
+                    text: "Search for actions\u2026"
+                    textFormat: Text.PlainText
+                    color: theme.tinyTextTertiary
+                    font.family: theme.uiFontFamily
+                    font.pixelSize: 13
+                }
+
+                TextInput {
+                    id: actionInput
+                    objectName: "actionSearchInput"
+                    Accessible.name: "Search actions"
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.leftMargin: 18
+                    anchors.rightMargin: 18
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: theme.tinyTextPrimary
+                    selectionColor: theme.tinyControlHover
+                    selectedTextColor: theme.tinyTextPrimary
+                    font.family: theme.uiFontFamily
+                    font.pixelSize: 13
+                    clip: true
+                    text: backend.actionQuery
+
+                    onTextEdited: {
+                        backend.markKeyEventStart()
+                        backend.actionQuery = text
+                    }
+
+                    Keys.onUpPressed: {
+                        backend.markKeyEventStart()
+                        backend.moveSelection(-1)
+                    }
+                    Keys.onDownPressed: {
+                        backend.markKeyEventStart()
+                        backend.moveSelection(1)
+                    }
+                    Keys.onReturnPressed: backend.activate()
+                    Keys.onEnterPressed: backend.activate()
+                    Keys.onPressed: function(event) {
+                        if (event.key === Qt.Key_Backspace && (event.modifiers & Qt.ControlModifier)) {
+                            backend.markKeyEventStart()
+                            backend.backspaceWord()
+                            event.accepted = true
+                        } else if (event.key === Qt.Key_N && (event.modifiers & Qt.ControlModifier)) {
+                            backend.markKeyEventStart()
+                            backend.moveSelection(1)
+                            event.accepted = true
+                        } else if (event.key === Qt.Key_P && (event.modifiers & Qt.ControlModifier)) {
+                            backend.markKeyEventStart()
+                            backend.moveSelection(-1)
+                            event.accepted = true
+                        } else if ((event.modifiers & Qt.AltModifier)
+                                   && !(event.modifiers & (Qt.ControlModifier | Qt.MetaModifier))
+                                   && event.key >= Qt.Key_A && event.key <= Qt.Key_Z) {
+                            const letter = String.fromCharCode(event.key)
+                            if (backend.triggerActionShortcut(letter))
+                                event.accepted = true
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -2360,7 +2605,7 @@ Window {
                                          ? backend.statusBanner
                                          : root.hudMessage
         readonly property bool isWarning: backend.statusBanner.length > 0
-        visible: message.length > 0 && !backend.settingsOpen && !root.optionsOpen
+        visible: message.length > 0 && !backend.settingsOpen && !root.optionsOpen && !backend.actionsOpen
         z: 30
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
