@@ -147,6 +147,89 @@ class InteractionDesignTests : public QObject {
     Q_OBJECT
 
 private slots:
+    void fileDragUsesPressedResultAndPreservesSearch() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString first = dir.filePath(QStringLiteral("dragtest-a.txt"));
+        const QString second = dir.filePath(QStringLiteral("dragtest b #雪%.txt"));
+        writeFile(first, "one");
+        writeFile(second, "two");
+        Theme theme(dir.filePath(QStringLiteral("missing.toml")));
+        Backend backend(QStringLiteral("software"), Backend::Mode::Live);
+        configureLiveBackend(backend, dir.path());
+        backend.setFileIndexSnapshotForTest(FileIndex::build({dir.path()}));
+        backend.setPanelVisible(true);
+
+        QQmlApplicationEngine engine;
+        installIconImageProvider(engine);
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *win = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+        QVERIFY(win);
+        win->show();
+        QVERIFY(QTest::qWaitForWindowExposed(win));
+        QMetaObject::invokeMethod(win, "focusSearch");
+        auto *input = win->findChild<QQuickItem *>(QStringLiteral("searchInput"));
+        QVERIFY(input);
+        QSignalSpy drag(&backend, &Backend::fileDragRequested);
+        QSignalSpy executed(&backend, &Backend::executed);
+        QSignalSpy dismissed(&backend, &Backend::dismissRequested);
+        backend.setQuery(QStringLiteral("f dragtest"));
+        QTRY_COMPARE(backend.resultCount(), 2);
+        const QString selected = backend.selectedEntryId();
+        const QString path = selected == "file:" + first ? second : first;
+        const QString id = "file:" + path;
+        auto *list = win->findChild<QQuickItem *>(QStringLiteral("resultList"));
+        QVERIFY(list);
+        auto secondRow = [&]() -> QQuickItem * {
+            QVector<QQuickItem *> items;
+            collectVisualItems(list, &items);
+            for (auto *item : items) {
+                if (item->objectName() == QStringLiteral("resultRowSurface") &&
+                    item->parentItem()->property("index").toInt() == 1)
+                    return item;
+            }
+            return nullptr;
+        };
+        QTRY_VERIFY(secondRow());
+        const QPoint pos = secondRow()->mapToScene(secondRow()->boundingRect().center()).toPoint();
+        QTest::mousePress(win, Qt::LeftButton, Qt::NoModifier, pos);
+        QTest::mouseMove(win, pos + QPoint(1, 1));
+        QCOMPARE(drag.count(), 0);
+        QTest::mouseMove(win, pos + QPoint(0, 32));
+        QTRY_COMPARE(drag.count(), 1);
+        QTest::mouseRelease(win, Qt::LeftButton, Qt::NoModifier, pos + QPoint(0, 32));
+        QCOMPARE(drag.takeFirst().first().toUrl().toLocalFile(), path);
+        QCOMPARE(backend.selectedEntryId(), selected);
+        QCOMPARE(backend.query(), QStringLiteral("f dragtest"));
+        QVERIFY(input->hasActiveFocus());
+        QCOMPARE(executed.count(), 0);
+        QCOMPARE(dismissed.count(), 0);
+
+        QTest::mouseClick(win, Qt::LeftButton, Qt::NoModifier, pos);
+        QCOMPARE(executed.count(), 1);
+        QCOMPARE(backend.lastOutcome(), id + QStringLiteral(":open-file"));
+        QCOMPARE(dismissed.count(), 1);
+
+        const auto generation = backend.queryGeneration();
+        backend.requestFileDrag(1, selected, generation);
+        backend.requestFileDrag(1, id, generation);
+        backend.cancelPendingFileDrag();
+        backend.setQuery(QStringLiteral("dragtest"));
+        backend.requestFileDrag(1, id, generation);
+        const int index = backend.selectedEntryId() == "file:" + second ? 0 : 1;
+        backend.requestFileDrag(index, "file:" + second, backend.queryGeneration());
+        QTRY_COMPARE(drag.count(), 1);
+        const QUrl url = drag.takeFirst().first().toUrl();
+        QCOMPARE(QUrl::fromEncoded(url.toEncoded()).toLocalFile(), second);
+        QVERIFY(QFile::remove(second));
+        backend.requestFileDrag(index, "file:" + second, backend.queryGeneration());
+        QTRY_VERIFY(backend.statusBanner().contains(QStringLiteral("unavailable")));
+        QCOMPARE(drag.count(), 0);
+    }
+
     void heldEnterDoesNotConfirmDestructiveAction() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());

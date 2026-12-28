@@ -3191,6 +3191,8 @@ void Backend::setPanelVisible(bool on) {
     if (m_panelVisible == on)
         return;
     m_panelVisible = on;
+    if (!on)
+        cancelPendingFileDrag();
     if (m_preview) {
         m_preview->setVisible(on);
         if (on)
@@ -4650,6 +4652,39 @@ void Backend::activate() {
         primary = entryCopy.actions.constFirst();
     if (executeAction(entryCopy, primary, true))
         emit dismissRequested();
+}
+
+void Backend::requestFileDrag(int index, const QString &id, quint64 generation) {
+    const auto currentPath = [index, id, generation](const Backend &backend) -> QString {
+        if (!backend.m_panelVisible || backend.m_actionsOpen || backend.m_settingsOpen ||
+            backend.m_onboardingOpen || !backend.fileSearchEnabled() || generation != backend.m_queryGen ||
+            index < 0 || index >= backend.m_filtered.size())
+            return {};
+        const Entry *entry = backend.entryAt(backend.m_filtered.at(index));
+        if (!entry || entry->kind != QLatin1String("FILE") || entry->id != id ||
+            !id.startsWith(QLatin1String("file:")) || !QDir::isAbsolutePath(entry->canonicalPath))
+            return {};
+        return entry->canonicalPath;
+    };
+    const QString path = currentPath(*this);
+    if (path.isEmpty())
+        return;
+
+    // A stale index or a slow mount must never block pointer delivery.
+    const quint64 token = ++m_fileDragToken;
+    QPointer<Backend> self(this);
+    QThreadPool::globalInstance()->start([self, path, token, currentPath]() {
+        const bool exists = QFileInfo::exists(path);
+        QMetaObject::invokeMethod(qApp, [self, path, token, currentPath, exists]() {
+            if (!self || token != self->m_fileDragToken || currentPath(*self) != path)
+                return;
+            if (!exists) {
+                self->setStatusBanner(QStringLiteral("File unavailable. Refresh the index and try again."));
+                return;
+            }
+            emit self->fileDragRequested(QUrl::fromLocalFile(path));
+        }, Qt::QueuedConnection);
+    });
 }
 
 void Backend::activateIndex(int idx) {

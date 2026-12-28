@@ -1393,6 +1393,29 @@ Window {
                         onTapped: backend.activateIndex(rowWrap.index)
                     }
 
+                    DragHandler {
+                        target: null
+                        enabled: rowWrap.modelData.kind === "FILE"
+                                 && rowWrap.modelData.id.startsWith("file:")
+                                 && !root.anyMenuOpen
+                        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                        acceptedButtons: Qt.LeftButton
+                        property string pressedId
+                        property double generation
+                        onGrabChanged: function(transition, point) {
+                            if (transition === PointerDevice.GrabPassive) {
+                                pressedId = rowWrap.modelData.id
+                                generation = backend.queryGeneration
+                            }
+                        }
+                        onActiveChanged: {
+                            if (active)
+                                backend.requestFileDrag(rowWrap.index, pressedId, generation)
+                            else
+                                backend.cancelPendingFileDrag()
+                        }
+                    }
+
                     RowLayout {
                         anchors.fill: parent
                         anchors.leftMargin: 8

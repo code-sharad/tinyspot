@@ -10,11 +10,13 @@
 #include <QColor>
 #include <QCoreApplication>
 #include <QDir>
+#include <QDrag>
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QImage>
 #include <QLocalSocket>
+#include <QMimeData>
 #include <QProcess>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -411,15 +413,35 @@ int main(int argc, char *argv[]) {
             QMetaObject::invokeMethod(win, "focusSearch", Qt::QueuedConnection);
     };
 
+    bool draggingFile = false;
     auto hidePanel = [&]() {
         if (!win->isVisible())
             return;
         pendingOpenStartNs = 0;
+        if (draggingFile)
+            QDrag::cancel();
         win->hide();
         backend.clearSensitiveCaches();
         backend.setPanelVisible(false);
         backend.recordHide();
     };
+
+    // Keep the source surface mapped until Wayland finishes the transfer.
+    // The delegate can disappear while exec() processes events.
+    QObject::connect(&backend, &Backend::fileDragRequested, win, [&](const QUrl &url) {
+        if (draggingFile || !(QGuiApplication::mouseButtons() & Qt::LeftButton))
+            return;
+        const auto generation = backend.queryGeneration();
+        auto *drag = new QDrag(win);
+        auto *mime = new QMimeData;
+        mime->setUrls({url});
+        drag->setMimeData(mime);
+        draggingFile = true;
+        const auto action = drag->exec(Qt::CopyAction);
+        draggingFile = false;
+        if (action == Qt::CopyAction && backend.queryGeneration() == generation)
+            hidePanel();
+    });
 
     QObject::connect(&backend, &Backend::dismissRequested, &app, hidePanel);
     QObject::connect(&backend, &Backend::executed, &app, [](const QString &outcome) {

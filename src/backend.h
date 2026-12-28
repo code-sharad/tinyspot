@@ -364,6 +364,8 @@ public:
     Q_INVOKABLE void pasteClipboard();
     Q_INVOKABLE QString normalizedClipboardText() const;
     Q_INVOKABLE void activate();
+    Q_INVOKABLE void cancelPendingFileDrag() { ++m_fileDragToken; }
+    Q_INVOKABLE void requestFileDrag(int index, const QString &id, quint64 generation);
     Q_INVOKABLE void activateIndex(int idx);
     Q_INVOKABLE bool triggerActionShortcut(const QString &key);
     Q_INVOKABLE void pressEscape();
@@ -399,6 +401,7 @@ signals:
     void previewChanged();
     void statusChanged();
     void panelVisibleChanged();
+    void fileDragRequested(const QUrl &url);
     void dismissRequested();
     void executed(const QString &outcome);
 
@@ -532,6 +535,7 @@ private:
     bool m_nightLightOn = false;
     QString m_backendName;
     bool m_layerShell = false;
+    quint64 m_fileDragToken = 0;
     bool m_panelVisible = false;
 
     bool m_launchDisabledForTest = false;
