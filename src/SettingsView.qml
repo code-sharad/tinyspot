@@ -909,7 +909,7 @@ Item {
                                 }
                                 Text {
                                     Layout.fillWidth: true
-                                    text: "Type \"" + backend.bookmarkPrefix + "\" or \"" + backend.bookmarkPrefix + " docs\" to browse bookmarks"
+                                    text: "Type \"" + backend.bookmarkPrefix + "\" then Space, or \"" + backend.bookmarkPrefix + " docs\" to browse bookmarks"
                                     textFormat: Text.PlainText
                                     color: theme.tinyTextSecondary
                                     font.family: theme.uiFontFamily
@@ -1649,11 +1649,11 @@ Item {
                         Repeater {
                             model: [
                                 { keys: "Alt+Space", desc: "Toggle launcher (Super+Space stays Omarchy menu)" },
-                                { keys: backend.filePrefix + " <q>", desc: "Search indexed local files" },
-                                { keys: backend.emojiPrefix + " <q>", desc: "Open emoji picker grid with labels" },
-                                { keys: backend.clipboardPrefix + " <q>", desc: "Browse Omarchy clipboard history (opt-in)" },
-                                { keys: backend.bookmarkPrefix + " <q>", desc: "Search imported browser bookmarks" },
-                                { keys: backend.googleSearchPrefix + " <q>", desc: "Search Google with live suggestions (opt-in)" },
+                                { keys: backend.filePrefix + " Space <q>", desc: "Search indexed local files" },
+                                { keys: backend.emojiPrefix + " Space <q>", desc: "Open emoji picker grid with labels" },
+                                { keys: backend.clipboardPrefix + " Space <q>", desc: "Browse Omarchy clipboard history (opt-in)" },
+                                { keys: backend.bookmarkPrefix + " Space <q>", desc: "Search imported browser bookmarks" },
+                                { keys: backend.googleSearchPrefix + " Space <q>", desc: "Search Google with live suggestions (opt-in)" },
                                 { keys: "= <expr>", desc: "Evaluate math, percentages, bases, or units" },
                                 { keys: "Ctrl+K", desc: "Open actions menu for selected item" },
                                 { keys: "Ctrl+,", desc: "Open or close Settings" },

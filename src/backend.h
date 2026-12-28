@@ -373,11 +373,11 @@ private:
     void applyBookmarkScanResult(const BrowserBookmarkResult &res, quint64 gen);
     void updateBookmarkWatcher(const QStringList &paths);
     QString verifiedExecutableForBrowser(const QString &browserId) const;
-    bool extractBookmarkQuery(const QString &queryLower, QString *subQueryOut) const;
-    bool extractPrefixQuery(const QString &queryLower, const QString &prefix, QString *subQueryOut) const;
+    bool extractBookmarkQuery(const QString &rawQuery, QString *subQueryOut) const;
+    bool extractPrefixQuery(const QString &rawQuery, const QString &prefix, QString *subQueryOut) const;
     bool applyPrefixSetting(LauncherSettings::PrefixSource source, const QString &prefix);
     void setPrefixError(const QString &error);
-    static bool extractPrefixQueryPreserveCase(const QString &rawTrimmed,
+    static bool extractPrefixQueryPreserveCase(const QString &rawQuery,
                                                const QString &prefix,
                                                QString *subQueryOut);
     Entry makeBookmarkEntry(const BookmarkEntry &bm) const;

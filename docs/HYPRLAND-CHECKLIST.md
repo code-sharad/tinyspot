@@ -34,8 +34,8 @@ Wait for the daemon’s `ready` line. In a scratch terminal or editor window, us
 For live action, window-switching, bookmark, file, clipboard, emoji, Google, lock, or Settings changes, repeat the relevant checks in live mode (without `--sample`):
 - Verify real window focusing does not spawn unexpected duplicates, and terminal/app launches open in `$HOME` when `Path=` is absent/relative.
 - Open Settings with `Ctrl+,` or `settings` (verify lazy load, focus on Settings, single-click toggle switches, and tab switching across Bookmarks, Search, Appearance, General, Shortcuts), press `Escape`, and verify search input regains focus immediately; press `Escape` again and verify the prior window restores.
-- Type `br` (or configured bookmark prefix) to enter bookmark mode, verify imported browser bookmarks display and open safely, and verify toggling a browser in Settings updates results immediately.
-- Exercise `f` filename mode, `= 2 + 2` calculator, `em` emoji picker, `gg` opt-in Google mode (if enabled), and a confirmed power command in a scratch session; verify source volumes/modes render cleanly and footer hints never clip.
+- Type `br ` (or configured bookmark prefix followed by Space) to enter bookmark mode, verify imported browser bookmarks display and open safely, and verify toggling a browser in Settings updates results immediately. Verify bare `br`, `em`, `f`, `cb`, and `gg` still search normal sources and never switch modes without Space.
+- Exercise `f ` filename mode, `= 2 + 2` calculator, `em ` emoji picker, `gg ` opt-in Google mode (if enabled), and a confirmed power command in a scratch session; verify source volumes/modes render cleanly and footer hints never clip.
 - For GPU-specific changes, repeat the affected checks with `--backend gpu`.
 
 Record the build, backend, Hyprland version, monitor scales, cycle count, failures and skipped cases. `hyprctl activewindow` helps confirm the restored target, and `hyprctl layers` helps verify the test panel unmapped. Mark checks that need unavailable hardware or a live session as unverified.

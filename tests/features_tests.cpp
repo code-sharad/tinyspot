@@ -361,7 +361,7 @@ private slots:
         QCOMPARE(categorizedTotal, all.size());
 
         Backend backend(QStringLiteral("software"), Backend::Mode::Sample);
-        backend.setQuery(QStringLiteral("em"));
+        backend.setQuery(QStringLiteral("em "));
         QVERIFY(backend.emojiMode());
         QCOMPARE(backend.emojiCategory(), QStringLiteral("Smileys"));
         QCOMPARE(backend.emojiCategoryTitle(), QStringLiteral("Smileys & emotion"));
@@ -385,7 +385,7 @@ private slots:
         const QVariantList freq = backend.frequentEmojis();
         QVERIFY(!freq.isEmpty());
         QCOMPARE(freq.first().toMap().value(QStringLiteral("label")).toString(), QStringLiteral("Rocket"));
-        backend.setQuery(QStringLiteral("em"));
+        backend.setQuery(QStringLiteral("em "));
         QVERIFY(!backend.emojiSearchActive());
         backend.selectEmojiCategory(QStringLiteral("Frequent"));
         QVERIFY(!backend.emojiSearchActive());
@@ -686,7 +686,7 @@ private slots:
         QCOMPARE(backend.selectedEntryKind(), QStringLiteral("FILE"));
 
         // 3. Clipboard opt-in default off -> shows opt-in notice; enabled -> loads entries.
-        backend.setQuery(QStringLiteral("cb"));
+        backend.setQuery(QStringLiteral("cb "));
         QVERIFY(backend.clipboardMode());
         QCOMPARE(backend.selectedEntryId(), QStringLiteral("launcher:enable-clipboard"));
 
@@ -751,6 +751,81 @@ private slots:
         QVERIFY(backend.omarchyControls()->lastRunCommandId().isEmpty());
         backend.activate();
         QCOMPARE(backend.omarchyControls()->lastRunCommandId(), QStringLiteral("omarchy:shutdown"));
+    }
+
+    void prefixTriggersRequireTrailingSpace() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString docsDir = dir.filePath(QStringLiteral("Docs"));
+        QVERIFY(QDir().mkpath(docsDir));
+        {
+            QFile f(docsDir + QStringLiteral("/QuarterlyReport.pdf"));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("pdf");
+        }
+
+        Backend backend(QStringLiteral("software"), Backend::Mode::Live);
+        backend.hyprland()->setTestMode(true);
+        backend.hyprland()->setSnapshot({}, {});
+        backend.omarchyControls()->setStateForTest({false, false, 0, {}});
+        backend.setLaunchDisabledForTest(true);
+        backend.setSyncBookmarksForTest(true);
+        backend.setSettingsConfigPathForTest(dir.filePath(QStringLiteral("settings.json")));
+        backend.setWorktreeConfigPathForTest(dir.filePath(QStringLiteral("worktrees.json")));
+        backend.setUsageStatePathForTest(dir.filePath(QStringLiteral("usage.json")));
+        backend.setFileIndexSnapshotForTest(FileIndex::build({docsDir}));
+
+        DesktopApp appFoot;
+        appFoot.id = QStringLiteral("foot");
+        appFoot.name = QStringLiteral("Foot");
+        appFoot.program = QStringLiteral("/bin/true");
+
+        DesktopApp appFirefox;
+        appFirefox.id = QStringLiteral("firefox");
+        appFirefox.name = QStringLiteral("Firefox");
+        appFirefox.program = QStringLiteral("/bin/true");
+
+        backend.setDesktopApps({appFoot, appFirefox});
+
+        // Bare prefixes must stay ordinary searches so apps like Foot and Firefox remain reachable.
+        backend.setQuery(QStringLiteral("f"));
+        QVERIFY(!backend.fileMode());
+        backend.setQuery(QStringLiteral("foot"));
+        QVERIFY(!backend.fileMode());
+        QCOMPARE(backend.selectedEntryId(), QStringLiteral("app:foot"));
+        backend.setQuery(QStringLiteral("firefox"));
+        QVERIFY(!backend.fileMode());
+        QCOMPARE(backend.selectedEntryId(), QStringLiteral("app:firefox"));
+        backend.setQuery(QStringLiteral("em"));
+        QVERIFY(!backend.emojiMode());
+        backend.setQuery(QStringLiteral("br"));
+        QVERIFY(!backend.bookmarkMode());
+        backend.setQuery(QStringLiteral("cb"));
+        QVERIFY(!backend.clipboardMode());
+        backend.setQuery(QStringLiteral("gg"));
+        QVERIFY(!backend.googleMode());
+
+        // Prefix + Space activates the mode, including for empty sub-queries and uppercase prefixes.
+        backend.setQuery(QStringLiteral("f "));
+        QVERIFY(backend.fileMode());
+        backend.setQuery(QStringLiteral("F quarterly"));
+        QVERIFY(backend.fileMode());
+        QCOMPARE(backend.selectedEntryKind(), QStringLiteral("FILE"));
+        backend.setQuery(QStringLiteral("em "));
+        QVERIFY(backend.emojiMode());
+        backend.setQuery(QStringLiteral("EM rocket"));
+        QVERIFY(backend.emojiMode());
+        QCOMPARE(backend.selectedEntryTitle(), QStringLiteral("Rocket"));
+        backend.setQuery(QStringLiteral("br "));
+        QVERIFY(backend.bookmarkMode());
+        backend.setQuery(QStringLiteral("cb "));
+        QVERIFY(backend.clipboardMode());
+        backend.setQuery(QStringLiteral("gg cats"));
+        QVERIFY(backend.googleMode());
+
+        // A leading space is not a prefix trigger.
+        backend.setQuery(QStringLiteral(" f "));
+        QVERIFY(!backend.fileMode());
     }
 
     void themeSymlinkSwapLiveReload() {

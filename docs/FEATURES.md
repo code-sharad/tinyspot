@@ -24,7 +24,7 @@ Each row has a recognizable name, one useful clue such as a branch or folder, an
 | `<prefix> <query>` (default `f`) | Search the in-memory filename index across configured roots (configurable prefix); root management and rescan live in Settings → Search. |
 | `<prefix> <query>` (default `cb`, opt-in) | Browse Omarchy clipboard history; off by default, reads `$XDG_STATE_HOME/omarchy/clipboard-history.json` on demand and clears memory on hide/dismiss/lock/disable. |
 | `<prefix> <query>` (default `em`) | Open the 8-column labeled emoji grid with category tabs, search, Frequently used category, and copy/label actions. |
-| `<prefix> <query>` (default `gg`, opt-in) | Search Google with live autocomplete suggestions; Enter opens the typed query or selected suggestion in the default browser. Typing `gg` while off shows an explicit opt-in row. |
+| `<prefix> <query>` (default `gg`, opt-in) | Search Google with live autocomplete suggestions; Enter opens the typed query or selected suggestion in the default browser. Typing `gg ` while off shows an explicit opt-in row. |
 | `= <expr>` or math-shaped input | Evaluate bounded arithmetic, percentages, constants/functions, base conversions, and unit/temperature conversions locally; strict 3-digit grouping at top level, comma-separated function arguments. |
 | `Escape` | Clear the open menu/action search, then the main query, then go back a screen; with nothing left, close Settings or dismiss the palette and restore focus. |
 
@@ -38,7 +38,7 @@ A late result must never steal a manually selected row. If the target disappears
 | M1 | `atlas` | Focus a linked editor showing the correct worktree | Choose the related terminal or a different branch |
 | M1 | `night light` | Inspect the current Omarchy setting | Toggle explicitly, then refresh the status |
 | M1/M2 *(implemented)* | `stay awake`, `shutdown`, `restart`, `logout`, `screenshot` | Run an allowlisted Omarchy command | Power commands require explicit confirmation in the action drawer; Stay Awake status refreshes live; optional dismiss-before-run for lock/capture |
-| M2 *(implemented early)* | `invoice pdf` | Open a matching file in a chosen directory | In-memory filename index across selected roots; reveal folder, copy path, copy filename; `f` prefix + opt-in global file results |
+| M2 *(implemented early)* | `invoice pdf` | Open a matching file in a chosen directory | In-memory filename index across selected roots; reveal folder, copy path, copy filename; `f ` prefix + opt-in global file results |
 | M2 *(implemented early)* | `12*84` / `100 c to f` | Display and copy the result | Bounded local arithmetic, percentages, functions, bases, and unit/temperature conversions; strict grouping and function-argument comma handling |
 | M2 *(implemented early)* | `clip meeting` | Copy a previous text item | Opt-in Omarchy history on demand; paste/open actions; clear-in-memory action (does not delete Omarchy history) |
 | M2 *(implemented early)* | `br qt` | Open a matching deduplicated bookmark in default browser | Auto-discovers installed Chromium & Gecko browsers (plus Flatpak/Snap and custom paths); `Alt+O` opens in source browser; opt-out toggles in Settings |

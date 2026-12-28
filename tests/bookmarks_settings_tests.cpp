@@ -296,8 +296,10 @@ private slots:
         QCOMPARE(b.bookmarkCount(), 6);
         QVERIFY(!b.bookmarkMode());
 
-        // Typing "br" enters bookmark mode and ranks visited Qt 6 Docs first.
+        // Bare "br" stays a normal search; "br " enters bookmark mode and ranks visited Qt 6 Docs first.
         b.setQuery(QStringLiteral("br"));
+        QVERIFY(!b.bookmarkMode());
+        b.setQuery(QStringLiteral("br "));
         QVERIFY(b.bookmarkMode());
         QCOMPARE(b.resultCount(), 6);
         QCOMPARE(b.selectedEntryTitle(), QStringLiteral("Qt 6 Docs"));

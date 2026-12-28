@@ -316,7 +316,7 @@ Window {
 
     function fieldText() {
         const p = modePrefix()
-        if (p.length > 0 && backend.query.startsWith(p))
+        if (p.length > 0 && backend.query.toLowerCase().startsWith(p.toLowerCase()))
             return backend.query.slice(p.length)
         return backend.query
     }

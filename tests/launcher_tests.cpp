@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "file_index.h"
 #include "ipc.h"
 #include "theme.h"
 
@@ -354,6 +355,13 @@ private slots:
         theme.setThemeSelection(QStringLiteral("t3-dark"));
 
         Backend backend(QStringLiteral("software"));
+        const QString indexedFile = dir.filePath(QStringLiteral("indexed-note.txt"));
+        {
+            QFile f(indexedFile);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("note");
+        }
+        backend.setFileIndexSnapshotForTest(FileIndex::build({dir.path()}));
         g_qmlWarnings = 0;
         g_prevHandler = qInstallMessageHandler(warningCounter);
         auto restoreHandler = qScopeGuard([&]() { qInstallMessageHandler(g_prevHandler); });
@@ -517,6 +525,55 @@ private slots:
         QTest::keyClick(win, Qt::Key_Escape);
         QTRY_VERIFY(backend.query().isEmpty());
         QVERIFY(!backend.emojiMode());
+
+        // Prefix triggers require Space: words like "foot" and "email" stay normal queries
+        // instead of being rebound to the file or emoji prefix.
+        QTRY_VERIFY(input->hasActiveFocus());
+        QTest::keyClick(win, Qt::Key_F);
+        QTest::keyClick(win, Qt::Key_O);
+        QTest::keyClick(win, Qt::Key_O);
+        QTest::keyClick(win, Qt::Key_T);
+        QCOMPARE(backend.query(), QStringLiteral("foot"));
+        QVERIFY(!backend.fileMode());
+        QCOMPARE(input->property("text").toString(), QStringLiteral("foot"));
+
+        QTest::keyClick(win, Qt::Key_Escape);
+        QTRY_COMPARE(backend.query(), QString());
+        QTRY_VERIFY(input->hasActiveFocus());
+        QTest::keyClick(win, Qt::Key_E);
+        QTest::keyClick(win, Qt::Key_M);
+        QTest::keyClick(win, Qt::Key_A);
+        QTest::keyClick(win, Qt::Key_I);
+        QTest::keyClick(win, Qt::Key_L);
+        QCOMPARE(backend.query(), QStringLiteral("email"));
+        QVERIFY(!backend.emojiMode());
+        QCOMPARE(input->property("text").toString(), QStringLiteral("email"));
+
+        QTest::keyClick(win, Qt::Key_Escape);
+        QTRY_COMPARE(backend.query(), QString());
+        QTRY_VERIFY(input->hasActiveFocus());
+        QTest::keyClick(win, Qt::Key_F);
+        QCOMPARE(backend.query(), QStringLiteral("f"));
+        QTest::keyClick(win, Qt::Key_Space);
+        QCOMPARE(backend.query(), QStringLiteral("f "));
+        QTRY_VERIFY(backend.fileMode());
+        QTRY_COMPARE(input->property("text").toString(), QString());
+        QTest::keyClick(win, Qt::Key_E);
+        QTest::keyClick(win, Qt::Key_V);
+        QCOMPARE(backend.query(), QStringLiteral("f ev"));
+        QTRY_COMPARE(input->property("text").toString(), QStringLiteral("ev"));
+        QTest::keyClick(win, Qt::Key_Escape);
+        QTRY_COMPARE(backend.query(), QStringLiteral("f "));
+        QVERIFY(backend.fileMode());
+        QTest::keyClick(win, Qt::Key_Escape);
+        QTRY_VERIFY(backend.query().isEmpty());
+        QVERIFY(!backend.fileMode());
+
+        // Uppercase prefixes enter the same mode and keep the field text stripped.
+        backend.setQuery(QStringLiteral("F ev"));
+        QVERIFY(backend.fileMode());
+        QTRY_COMPARE(input->property("text").toString(), QStringLiteral("ev"));
+        backend.setQuery(QString());
 
         QCOMPARE(g_qmlWarnings, 0);
     }

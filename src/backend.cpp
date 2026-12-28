@@ -916,46 +916,36 @@ Entry Backend::makeBookmarkEntry(const BookmarkEntry &bm) const {
     return e;
 }
 
-bool Backend::extractPrefixQuery(const QString &queryLower, const QString &prefix, QString *subQueryOut) const {
+bool Backend::extractPrefixQuery(const QString &rawQuery, const QString &prefix, QString *subQueryOut) const {
     if (prefix.isEmpty())
         return false;
-    if (queryLower == prefix) {
-        if (subQueryOut)
-            subQueryOut->clear();
-        return true;
-    }
-    if (queryLower.startsWith(prefix + QLatin1Char(' '))) {
-        if (subQueryOut)
-            *subQueryOut = queryLower.mid(prefix.size() + 1).trimmed();
-        return true;
-    }
-    return false;
+    const QString trigger = prefix.toLower() + QLatin1Char(' ');
+    const QString lower = rawQuery.toLower();
+    if (!lower.startsWith(trigger))
+        return false;
+    if (subQueryOut)
+        *subQueryOut = lower.mid(trigger.size()).trimmed();
+    return true;
 }
 
-bool Backend::extractPrefixQueryPreserveCase(const QString &rawTrimmed,
+bool Backend::extractPrefixQueryPreserveCase(const QString &rawQuery,
                                              const QString &prefix,
                                              QString *subQueryOut) {
     if (prefix.isEmpty())
         return false;
-    const QString lower = rawTrimmed.toLower();
-    if (lower == prefix) {
-        if (subQueryOut)
-            subQueryOut->clear();
-        return true;
-    }
-    if (lower.startsWith(prefix + QLatin1Char(' '))) {
-        if (subQueryOut)
-            *subQueryOut = rawTrimmed.mid(prefix.size() + 1).trimmed();
-        return true;
-    }
-    return false;
+    const QString trigger = prefix.toLower() + QLatin1Char(' ');
+    if (!rawQuery.toLower().startsWith(trigger))
+        return false;
+    if (subQueryOut)
+        *subQueryOut = rawQuery.mid(trigger.size()).trimmed();
+    return true;
 }
 
-bool Backend::extractBookmarkQuery(const QString &queryLower, QString *subQueryOut) const {
+bool Backend::extractBookmarkQuery(const QString &rawQuery, QString *subQueryOut) const {
     if (!m_settings || !m_settings->settings().bookmarksEnabled)
         return false;
     const QString prefix = LauncherSettings::normalizeBookmarkPrefix(m_settings->settings().bookmarkPrefix);
-    return extractPrefixQuery(queryLower, prefix, subQueryOut);
+    return extractPrefixQuery(rawQuery, prefix, subQueryOut);
 }
 
 Entry Backend::makeFileEntry(const FileHit &hit) const {
@@ -2707,17 +2697,17 @@ void Backend::recomputeFilter(bool preserveSelection,
         ? LauncherSettings::normalizePrefix(m_settings->settings().googleSearchPrefix, QStringLiteral("gg"))
         : QStringLiteral("gg");
 
-    const bool bmMode = (m_mode == Mode::Live) && extractBookmarkQuery(q, &bookmarkSubQuery);
+    const bool bmMode = (m_mode == Mode::Live) && extractBookmarkQuery(m_query, &bookmarkSubQuery);
     const bool fMode = !bmMode && m_settings && m_settings->settings().fileSearchEnabled &&
                        (m_mode == Mode::Live || m_fileIndex.count() > 0) &&
-                       extractPrefixQuery(q, fPrefix, &fileSubQuery);
+                       extractPrefixQuery(m_query, fPrefix, &fileSubQuery);
     const bool cbMode = !bmMode && !fMode && m_settings &&
                         (m_mode == Mode::Live || !m_clipboardPathOverride.isEmpty()) &&
-                        extractPrefixQuery(q, cbPrefix, &clipSubQuery);
+                        extractPrefixQuery(m_query, cbPrefix, &clipSubQuery);
     const bool emMode = !bmMode && !fMode && !cbMode && (!m_settings || m_settings->settings().emojiEnabled) &&
-                        extractPrefixQuery(q, emPrefix, &emojiSubQuery);
+                        extractPrefixQuery(m_query, emPrefix, &emojiSubQuery);
     const bool gmMode = !bmMode && !fMode && !cbMode && !emMode && m_settings &&
-                        extractPrefixQueryPreserveCase(rawTrimmed, gPrefix, &googleSubQuery);
+                        extractPrefixQueryPreserveCase(m_query, gPrefix, &googleSubQuery);
 
     if (m_clipboardMode && !cbMode)
         clearClipboardMemory();
