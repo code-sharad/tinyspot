@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "file_drag.h"
 #include "file_index.h"
 #include "hyprland.h"
 #include "icon_provider.h"
@@ -523,6 +524,46 @@ private:
     }
 
 private slots:
+    void dragPresentationClearsInputAndRestoresPanel() {
+        QQuickWindow window;
+        window.resize(750, 475);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        const auto flags = window.flags();
+        for (bool reducedMotion : {false, true}) {
+            {
+                FileDragPresentation drag(window, reducedMotion);
+                QVERIFY(window.flags().testFlag(Qt::WindowTransparentForInput));
+                if (reducedMotion)
+                    QCOMPARE(window.contentItem()->opacity(), 0.0);
+                QTRY_COMPARE(window.contentItem()->opacity(), 0.0);
+                QVERIFY(window.isVisible());
+            }
+            QCOMPARE(window.flags(), flags);
+            QCOMPARE(window.contentItem()->opacity(), 1.0);
+        }
+        // An early drop or an IPC hide must not leave a fade running on reopen.
+        {
+            FileDragPresentation drag(window, false);
+            window.hide();
+        }
+        QVERIFY(!window.isVisible());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QCOMPARE(window.flags(), flags);
+        QCOMPARE(window.contentItem()->opacity(), 1.0);
+    }
+
+    void dragBadgeIsBoundedAtFractionalScale() {
+        QTemporaryDir dir;
+        Theme theme(dir.filePath(QStringLiteral("missing.toml")));
+        const auto badge = FileDragPresentation::badge(QString(220, QChar('W')) + ".pdf", theme, 1.25);
+        QCOMPARE(badge.devicePixelRatio(), 1.25);
+        QVERIFY(!badge.isNull());
+        QVERIFY(badge.deviceIndependentSize().width() <= 245);
+        QVERIFY(badge.hasAlphaChannel());
+    }
+
     void resultViewportFadesAndKeyboardSelectionStaysVisible() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());

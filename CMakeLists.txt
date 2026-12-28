@@ -11,7 +11,7 @@ find_package(LayerShellQt REQUIRED)
 find_package(SQLite3 REQUIRED)
 
 file(GLOB LIB_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")
-list(REMOVE_ITEM LIB_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp")
+list(REMOVE_ITEM LIB_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/src/hyprland_drag.cpp")
 
 # Link the QML type registration into each executable that loads Main.qml.
 list(REMOVE_ITEM LIB_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/edge_mask.cpp")
@@ -38,10 +38,32 @@ target_link_libraries(tinyspot_lib PUBLIC
 
 add_executable(tinyspot
     src/main.cpp
+    src/hyprland_drag.cpp
     ${UI_SOURCES}
 )
 target_compile_options(tinyspot PRIVATE -Wall -Wextra -Wpedantic)
 target_link_libraries(tinyspot PRIVATE tinyspot_lib)
+
+# This adapter is specific to Qt 6.12. It also checks the patch version at
+# runtime before using the private ABI. Other builds use public QDrag.
+if(Qt6_VERSION VERSION_GREATER_EQUAL 6.12 AND Qt6_VERSION VERSION_LESS 6.13)
+    set(QT_NO_PRIVATE_MODULE_WARNING ON)
+    find_package(Qt6WaylandClientPrivate QUIET)
+    unset(QT_NO_PRIVATE_MODULE_WARNING)
+    if(TARGET Qt6::WaylandClientPrivate AND TARGET Wayland::Client)
+        get_target_property(wayland_includes Qt6::WaylandClient INTERFACE_INCLUDE_DIRECTORIES)
+        foreach(path IN LISTS wayland_includes)
+            set(headers "${path}/${Qt6_VERSION}/QtWaylandClient/private")
+            if(EXISTS "${headers}/qtwaylandclientglobal_p.h")
+                message(STATUS "Enabling Hyprland drag completion for Qt ${Qt6_VERSION}")
+                target_include_directories(tinyspot SYSTEM PRIVATE "${headers}")
+                target_compile_definitions(tinyspot PRIVATE TINYSPOT_WAYLAND_DRAG)
+                target_link_libraries(tinyspot PRIVATE Qt6::WaylandClientPrivate Wayland::Client)
+                break()
+            endif()
+        endforeach()
+    endif()
+endif()
 
 enable_testing()
 

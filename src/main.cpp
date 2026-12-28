@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "file_drag.h"
 #include "hyprland.h"
 #include "icon_provider.h"
 #include "ipc.h"
@@ -418,8 +419,6 @@ int main(int argc, char *argv[]) {
         if (!win->isVisible())
             return;
         pendingOpenStartNs = 0;
-        if (draggingFile)
-            QDrag::cancel();
         win->hide();
         backend.clearSensitiveCaches();
         backend.setPanelVisible(false);
@@ -436,8 +435,11 @@ int main(int argc, char *argv[]) {
         auto *mime = new QMimeData;
         mime->setUrls({url});
         drag->setMimeData(mime);
+        drag->setPixmap(FileDragPresentation::badge(url.fileName(), theme, win->devicePixelRatio()));
+        drag->setHotSpot(QPoint(-12, -14));
         draggingFile = true;
-        const auto action = drag->exec(Qt::CopyAction);
+        FileDragPresentation presentation(*win, backend.reducedMotion());
+        const auto action = presentation.exec(drag);
         draggingFile = false;
         if (action == Qt::CopyAction && backend.queryGeneration() == generation)
             hidePanel();
@@ -449,7 +451,7 @@ int main(int argc, char *argv[]) {
     });
 
     QObject::connect(win, &QWindow::activeChanged, &app, [&]() {
-        if ((opts.dismissOnBlur || backend.closeOnBlur()) && !backend.onboardingOpen() &&
+        if (!draggingFile && (opts.dismissOnBlur || backend.closeOnBlur()) && !backend.onboardingOpen() &&
             win->isVisible() && !win->isActive())
             hidePanel();
     });

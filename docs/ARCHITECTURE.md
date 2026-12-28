@@ -42,6 +42,8 @@ Keep the single-process C++ core unless future benchmarks (e.g., 1M-file indexin
 
 PDF/video previews are not decoded in V1; the pane keeps icon + metadata. Before adding decoders, V1.1 should evaluate reusing freedesktop thumbnail caches (`$XDG_CACHE_HOME/thumbnails/{normal,large}`, max 256 px) validated by mtime/size; spawning external thumbnailers adds process cost and should remain opt-in and measured. Audio artwork and Office metadata stay later items.
 
+File drags offer one checked local URL with copy semantics. The panel stays mapped with pointer input disabled until the drag ends. On Hyprland, a completed transfer can lack the action event Qt uses to distinguish a copy from cancellation. When built with Qt 6.12 Wayland private headers, `src/hyprland_drag.cpp` listens to the data source’s completion and cancellation signals directly and retains Qt’s MIME and portal handling. Rebuild after Qt updates because private interfaces are version-specific. Other builds and mismatched runtime versions use `QDrag::exec()`, which can restore the panel after a successful drop if the compositor omits the action.
+
 For IPC and action safety, communicate through a user-private (`0600`) Unix socket under `$XDG_RUNTIME_DIR` with bounded messages/results. Use opaque action IDs and structured arguments. Never interpolate query text into a shell command.
 
 ## Search and ranking

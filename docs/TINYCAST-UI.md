@@ -78,6 +78,8 @@ All rendered QML uses the app-facing `ui*` tokens resolved in C++ (`src/theme.cp
 
 ## Interaction and screen mapping
 
+During a native file drag the panel fades to transparent over 80 ms (immediate with reduced motion). The pointer carries a single theme-colored badge with a small document glyph and a middle-elided filename. The badge sits below and to the right of the pointer so the drop location stays visible.
+
 | Tinycast | TinySpot |
 | --- | --- |
 | `⌥Space` launcher, `esc` clears search, goes back one screen, then closes | `Alt+Space` toggle; `Escape` clears the options/menu query, then closes it; on a mode screen it clears the sub-query, then exits the mode; in Settings it clears a nonempty sidebar/theme search query first, then leaves Settings; on the main screen it clears the query, then dismisses and restores focus |
