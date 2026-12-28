@@ -1,5 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Shapes
+import "icons.js" as Icons
 
 // Settings mirrors Tinycast's macOS Settings window: a tinted sidebar with
 // search and sectional navigation, a toolbar with history controls and title,
@@ -27,11 +29,11 @@ Item {
     property string sidebarQuery: ""
 
     readonly property var tabMeta: [
-        { tab: 0, title: "Bookmarks", icon: "\u{F00C0}", tintTop: "#4aa3ff", tintBottom: "#0b6bf5" },
-        { tab: 4, title: "Search", icon: "\u{F0349}", tintTop: "#ffad42", tintBottom: "#ff8600" },
-        { tab: 1, title: "Appearance", icon: "\u{F03D8}", tintTop: "#c96bf7", tintBottom: "#a235db" },
-        { tab: 2, title: "General", icon: "\u{F0493}", tintTop: "#a9a9af", tintBottom: "#77777d" },
-        { tab: 3, title: "Shortcuts", icon: "\u{F030C}", tintTop: "#8583ff", tintBottom: "#5451e0" }
+        { tab: 0, title: "Bookmarks", iconName: "bookmark", tintTop: "#4aa3ff", tintBottom: "#0b6bf5" },
+        { tab: 4, title: "Search", iconName: "search", tintTop: "#ffad42", tintBottom: "#ff8600" },
+        { tab: 1, title: "Appearance", iconName: "palette", tintTop: "#c96bf7", tintBottom: "#a235db" },
+        { tab: 2, title: "General", iconName: "gear", tintTop: "#a9a9af", tintBottom: "#77777d" },
+        { tab: 3, title: "Shortcuts", iconName: "keyboard", tintTop: "#8583ff", tintBottom: "#5451e0" }
     ]
 
     function matchesSidebar(label) {
@@ -56,6 +58,37 @@ Item {
     }
 
     // ── Shared components ─────────────────────────────────────────────────
+
+    component IconView: Item {
+        id: iconRoot
+        property string name: "gear"
+        property color color: theme.tinyTextSecondary
+        property real size: 16
+        property real strokeWidth: 1.7
+
+        implicitWidth: size
+        implicitHeight: size
+
+        Shape {
+            width: 24
+            height: 24
+            transform: Scale {
+                origin.x: 0
+                origin.y: 0
+                xScale: iconRoot.size / 24
+                yScale: iconRoot.size / 24
+            }
+
+            ShapePath {
+                fillColor: Icons.isFilled(iconRoot.name) ? iconRoot.color : "transparent"
+                strokeColor: Icons.isFilled(iconRoot.name) ? "transparent" : iconRoot.color
+                strokeWidth: iconRoot.strokeWidth * 24 / Math.max(1, iconRoot.size)
+                capStyle: ShapePath.RoundCap
+                joinStyle: ShapePath.RoundJoin
+                PathSvg { path: Icons.pathFor(iconRoot.name) }
+            }
+        }
+    }
 
     component FocusRing: Rectangle {
         id: ringRoot
@@ -126,7 +159,7 @@ Item {
         signal toggled(bool next)
 
         Layout.fillWidth: true
-        implicitHeight: description.length > 0 ? 54 : 44
+        implicitHeight: description.length > 0 ? 50 : 42
         radius: 9
         color: rowHover.hovered && sRow.interactiveToggle
                ? theme.tinySettingsRowHover
@@ -185,7 +218,7 @@ Item {
                     textFormat: Text.PlainText
                     color: theme.tinyTextSecondary
                     font.family: theme.uiFontFamily
-                    font.pixelSize: 12
+                    font.pixelSize: 11
                     elide: Text.ElideRight
                 }
             }
@@ -291,7 +324,7 @@ Item {
     component NavItem: Rectangle {
         id: navRoot
         property int tabIndex: 0
-        property string iconGlyph: ""
+        property string iconName: "gear"
         property string label: ""
         property string tintTop: "#a9a9af"
         property string tintBottom: "#77777d"
@@ -352,14 +385,12 @@ Item {
                     border.width: 1
                     border.color: Qt.rgba(1, 1, 1, 0.20)
 
-                    Text {
+                    IconView {
                         anchors.centerIn: parent
-                        text: navRoot.iconGlyph
-                        textFormat: Text.PlainText
+                        name: navRoot.iconName
                         color: "#ffffff"
-                        font.family: theme.monoFontFamily
-                        font.pixelSize: 12
-                        font.weight: Font.DemiBold
+                        size: 12
+                        strokeWidth: 2.0
                     }
                 }
             }
@@ -457,15 +488,14 @@ Item {
             border.width: 1
         }
 
-        Text {
+        IconView {
             anchors.left: parent.left
             anchors.leftMargin: 9
             anchors.verticalCenter: parent.verticalCenter
-            text: "\u{F0349}"
-            textFormat: Text.PlainText
+            name: "search"
             color: theme.tinyTextSecondary
-            font.family: theme.monoFontFamily
-            font.pixelSize: 14
+            size: 14
+            strokeWidth: 1.7
         }
 
         Text {
@@ -535,7 +565,7 @@ Item {
         NavItem {
             visible: settingsRoot.matchesSidebar("Bookmarks")
             tabIndex: 0
-            iconGlyph: "\u{F00C0}"
+            iconName: "bookmark"
             label: "Bookmarks"
             tintTop: "#4aa3ff"
             tintBottom: "#0b6bf5"
@@ -543,7 +573,7 @@ Item {
         NavItem {
             visible: settingsRoot.matchesSidebar("Search")
             tabIndex: 4
-            iconGlyph: "\u{F0349}"
+            iconName: "search"
             label: "Search"
             tintTop: "#ffad42"
             tintBottom: "#ff8600"
@@ -565,7 +595,7 @@ Item {
         NavItem {
             visible: settingsRoot.matchesSidebar("Appearance")
             tabIndex: 1
-            iconGlyph: "\u{F03D8}"
+            iconName: "palette"
             label: "Appearance"
             tintTop: "#c96bf7"
             tintBottom: "#a235db"
@@ -573,7 +603,7 @@ Item {
         NavItem {
             visible: settingsRoot.matchesSidebar("General")
             tabIndex: 2
-            iconGlyph: "\u{F0493}"
+            iconName: "gear"
             label: "General"
             tintTop: "#a9a9af"
             tintBottom: "#77777d"
@@ -581,7 +611,7 @@ Item {
         NavItem {
             visible: settingsRoot.matchesSidebar("Shortcuts")
             tabIndex: 3
-            iconGlyph: "\u{F030C}"
+            iconName: "keyboard"
             label: "Shortcuts"
             tintTop: "#8583ff"
             tintBottom: "#5451e0"
@@ -629,12 +659,11 @@ Item {
                 anchors.rightMargin: 8
                 spacing: 8
 
-                Text {
-                    text: "\u{F0453}"
-                    textFormat: Text.PlainText
+                IconView {
+                    name: "restore"
                     color: theme.tinyTextSecondary
-                    font.family: theme.monoFontFamily
-                    font.pixelSize: 13
+                    size: 13
+                    strokeWidth: 1.7
                 }
                 Text {
                     Layout.fillWidth: true
@@ -678,13 +707,12 @@ Item {
                     height: 30
                     activeFocusOnTab: true
 
-                    Text {
+                    IconView {
                         anchors.centerIn: parent
-                        text: "\u{F0141}"
-                        textFormat: Text.PlainText
+                        name: "chevron-left"
                         color: backHover.hovered ? theme.tinyTextPrimary : theme.tinyTextSecondary
-                        font.family: theme.monoFontFamily
-                        font.pixelSize: 15
+                        size: 15
+                        strokeWidth: 1.8
                     }
 
                     Accessible.role: Accessible.Button
@@ -718,14 +746,13 @@ Item {
                     width: 33
                     height: 30
 
-                    Text {
+                    IconView {
                         anchors.centerIn: parent
-                        text: "\u{F0142}"
-                        textFormat: Text.PlainText
+                        name: "chevron-right"
                         color: theme.tinyTextTertiary
+                        size: 15
+                        strokeWidth: 1.8
                         opacity: 0.55
-                        font.family: theme.monoFontFamily
-                        font.pixelSize: 15
                     }
                 }
             }
@@ -1071,13 +1098,12 @@ Item {
                                                    ? theme.tinyAccent
                                                    : theme.tinyControlSurface
 
-                                            Text {
+                                            IconView {
                                                 anchors.centerIn: parent
-                                                text: "\u{F059F}"
-                                                textFormat: Text.PlainText
+                                                name: "globe"
                                                 color: theme.tinyTextPrimary
-                                                font.family: theme.monoFontFamily
-                                                font.pixelSize: 13
+                                                size: 13
+                                                strokeWidth: 1.7
                                             }
                                         }
 
@@ -1413,14 +1439,13 @@ Item {
                                             elide: Text.ElideRight
                                         }
 
-                                        Text {
+                                        IconView {
                                             visible: selected
                                             Layout.alignment: Qt.AlignVCenter
-                                            text: "\u{F012C}"
-                                            textFormat: Text.PlainText
+                                            name: "check"
                                             color: theme.tinyAccent
-                                            font.family: theme.monoFontFamily
-                                            font.pixelSize: 13
+                                            size: 13
+                                            strokeWidth: 1.9
                                         }
                                     }
                                 }

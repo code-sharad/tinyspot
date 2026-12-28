@@ -1,5 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Shapes
+import "icons.js" as Icons
 
 // Omarchy Launcher — Tinycast-derived floating command palette.
 // Geometry, type scale and the monochrome alpha ramp mirror Tinycast's design
@@ -34,6 +36,8 @@ Window {
     readonly property int rowRadius: 10
     readonly property int sectionSpacing: 12
     readonly property int sectionHeaderBottom: 4
+    readonly property int sectionLineHeight: 14
+    readonly property int calcCardHeight: 108
     readonly property int menuButtonSize: 36
     readonly property int menuRowHeight: 36
     readonly property int menuIconSize: 20
@@ -50,17 +54,32 @@ Window {
     property string hudMessage: ""
     property bool scrollThumbActive: false
     property bool emojiScrollActive: false
+    property bool scrollReady: false
+    property real lastScrollY: 0
 
     readonly property bool subScreen: backend.bookmarkMode || backend.fileMode
                                       || backend.clipboardMode || backend.emojiMode
                                       || backend.googleMode
     readonly property bool anyMenuOpen: backend.actionsOpen || appMenuOpen || emojiMenuOpen
 
-    readonly property var appMenuItems: [
-        { id: "settings", title: "Settings", icon: "\u{F0493}", shortcut: "Ctrl+," },
-        { id: "refresh", title: "Refresh index", icon: "\u{F0450}", shortcut: "" },
-        { id: "reset", title: "Reset ranking", icon: "\u{F0453}", shortcut: "" }
-    ]
+    readonly property var appMenuItems: {
+        const items = [
+            { id: "settings", title: "Settings", iconName: "gear", shortcut: "Ctrl+," },
+            { id: "refresh", title: "Refresh index", iconName: "refresh", shortcut: "" },
+            { id: "reset", title: "Reset ranking", iconName: "restore", shortcut: "" }
+        ]
+        if (backend.fileSearchEnabled)
+            items.push({ id: "mode:file", title: "Search files", iconName: "search", shortcut: backend.filePrefix })
+        if (backend.emojiEnabled)
+            items.push({ id: "mode:emoji", title: "Emoji & symbols", iconName: "face", shortcut: backend.emojiPrefix })
+        if (backend.clipboardEnabled)
+            items.push({ id: "mode:clipboard", title: "Clipboard history", iconName: "clipboard", shortcut: backend.clipboardPrefix })
+        if (backend.bookmarksEnabled)
+            items.push({ id: "mode:bookmarks", title: "Search bookmarks", iconName: "bookmark", shortcut: backend.bookmarkPrefix })
+        if (backend.googleSearchEnabled)
+            items.push({ id: "mode:google", title: "Search Google", iconName: "search", shortcut: backend.googleSearchPrefix })
+        return items
+    }
 
     readonly property var filteredAppMenuItems: {
         const q = appMenuQuery.trim().toLowerCase()
@@ -77,10 +96,12 @@ Window {
     readonly property var emojiMenuItems: {
         const out = []
         if (backend.frequentEmojis.length > 0)
-            out.push({ id: "Frequent", title: "Frequently used", icon: "\u{F02DA}", count: backend.frequentEmojis.length })
+            out.push({ id: "Frequent", title: "Frequently used", iconName: "clock", count: backend.frequentEmojis.length })
         const cats = backend.emojiCategories
-        for (let i = 0; i < cats.length; ++i)
-            out.push(cats[i])
+        for (let i = 0; i < cats.length; ++i) {
+            const c = cats[i]
+            out.push({ id: c.id, title: c.title, iconName: root.emojiCategoryIcon(c.id), count: c.count })
+        }
         return out
     }
 
@@ -231,6 +252,103 @@ Window {
         if (kind === "LAUNCHER")
             return "#1f1f22"
         return "#77777d"
+    }
+
+    function emojiCategoryIcon(id) {
+        switch (id) {
+        case "Frequent": return "clock"
+        case "Smileys": return "face"
+        case "Gestures": return "hand"
+        case "Nature": return "leaf"
+        case "Food": return "cup"
+        case "Travel": return "plane"
+        case "Tech": return "laptop"
+        case "Hearts": return "heart"
+        case "Symbols": return "shapes"
+        default: return "shapes"
+        }
+    }
+
+    function modePrefix() {
+        if (backend.emojiMode)
+            return String(backend.emojiPrefix) + " "
+        if (backend.clipboardMode)
+            return String(backend.clipboardPrefix) + " "
+        if (backend.fileMode)
+            return String(backend.filePrefix) + " "
+        if (backend.bookmarkMode)
+            return String(backend.bookmarkPrefix) + " "
+        if (backend.googleMode)
+            return String(backend.googleSearchPrefix) + " "
+        return ""
+    }
+
+    function fieldText() {
+        const p = modePrefix()
+        if (p.length > 0 && backend.query.startsWith(p))
+            return backend.query.slice(p.length)
+        return backend.query
+    }
+
+    function applyFieldText(text) {
+        const p = modePrefix()
+        if (p.length > 0)
+            backend.query = p + text
+        else
+            backend.query = text
+    }
+
+    function calcExpressionText() {
+        return backend.query.trim().replace(/^=/, "").trim().replace(/\s+(?:to|in)\s+.*$/i, "")
+    }
+
+    function calcUnitLabel(unit) {
+        const key = String(unit).toLowerCase()
+        const names = {
+            km: "Kilometers", m: "Meters", cm: "Centimeters", mm: "Millimeters",
+            mi: "Miles", mile: "Miles", miles: "Miles", in: "Inches", inch: "Inches", inches: "Inches",
+            ft: "Feet", foot: "Feet", feet: "Feet", yd: "Yards", yard: "Yards", yards: "Yards",
+            kg: "Kilograms", g: "Grams", gram: "Grams", grams: "Grams", mg: "Milligrams",
+            oz: "Ounces", lb: "Pounds", lbs: "Pounds",
+            kb: "Kilobytes", mb: "Megabytes", gb: "Gigabytes", tb: "Terabytes",
+            kib: "Kibibytes", mib: "Mebibytes", gib: "Gibibytes", tib: "Tebibytes",
+            ms: "Milliseconds", s: "Seconds", sec: "Seconds", min: "Minutes", mins: "Minutes",
+            h: "Hours", hr: "Hours", hrs: "Hours", d: "Days", day: "Days", days: "Days",
+            c: "Celsius", celsius: "Celsius", f: "Fahrenheit", fahrenheit: "Fahrenheit",
+            k: "Kelvin", kelvin: "Kelvin"
+        }
+        return names[key] || capitalize(key)
+    }
+
+    function kindLabelFor(modelData) {
+        if (!modelData)
+            return ""
+        if (modelData.kind === "APP")
+            return "Application"
+        if (modelData.kind === "LAUNCHER")
+            return "System Setting"
+        if (modelData.kind === "OMARCHY")
+            return modelData.id === "omarchy:theme" ? "System Setting" : "System Action"
+        if (modelData.kind === "GOOGLE")
+            return "Search"
+        return modelData.kindLabel || ""
+    }
+
+    function calcSourceBadge() {
+        const q = backend.query.trim().replace(/^=/, "").trim()
+        const m = q.match(/^[-+]?[\d.,_]+(?:[eE][-+]?\d+)?\s*°?([A-Za-z]+)\s+(?:to|in)\s+°?[A-Za-z]+$/)
+        if (m)
+            return calcUnitLabel(m[1])
+        return "Expression"
+    }
+
+    function calcTargetBadge(detail) {
+        const q = backend.query.trim().replace(/^=/, "").trim()
+        const m = q.match(/^[-+]?[\d.,_]+(?:[eE][-+]?\d+)?\s*°?[A-Za-z]+\s+(?:to|in)\s+°?([A-Za-z]+)$/)
+        if (m)
+            return calcUnitLabel(m[1])
+        const clean = String(detail || "").split(" \u00B7 ")[0]
+        return clean.length > 0 ? root.sectionTitle(clean) : "Result"
     }
 
     function primaryActionLabel() {
@@ -411,6 +529,21 @@ Window {
         } else if (id === "reset") {
             backend.resetUsageHistory()
             Qt.callLater(root.focusSearch)
+        } else if (id === "mode:file") {
+            backend.enterFileMode()
+            Qt.callLater(root.focusSearch)
+        } else if (id === "mode:emoji") {
+            backend.enterEmojiMode()
+            Qt.callLater(root.focusSearch)
+        } else if (id === "mode:clipboard") {
+            backend.enterClipboardMode()
+            Qt.callLater(root.focusSearch)
+        } else if (id === "mode:bookmarks") {
+            backend.enterBookmarkMode()
+            Qt.callLater(root.focusSearch)
+        } else if (id === "mode:google") {
+            backend.enterGoogleMode()
+            Qt.callLater(root.focusSearch)
         }
     }
 
@@ -457,7 +590,12 @@ Window {
             return
         }
         if (backend.query.length > 0) {
-            backend.clearActiveQuery()
+            const prefix = root.modePrefix()
+            if (prefix.length > 0 && backend.query.length > prefix.length) {
+                backend.query = prefix
+            } else {
+                backend.clearActiveQuery()
+            }
             Qt.callLater(root.focusSearch)
             return
         }
@@ -486,8 +624,8 @@ Window {
             textFormat: Text.PlainText
             color: theme.tinyTextSecondary
             font.family: theme.uiFontFamily
-            font.pixelSize: 12
-            font.weight: Font.Medium
+            font.pixelSize: 10
+            font.weight: Font.Normal
         }
     }
 
@@ -505,9 +643,41 @@ Window {
         }
     }
 
+    component IconView: Item {
+        id: iconRoot
+        property string name: "gear"
+        property color color: theme.tinyTextSecondary
+        property real size: 18
+        property real strokeWidth: 1.8
+
+        implicitWidth: size
+        implicitHeight: size
+
+        Shape {
+            width: 24
+            height: 24
+            transform: Scale {
+                origin.x: 0
+                origin.y: 0
+                xScale: iconRoot.size / 24
+                yScale: iconRoot.size / 24
+            }
+
+            ShapePath {
+                fillColor: Icons.isFilled(iconRoot.name) ? iconRoot.color : "transparent"
+                strokeColor: Icons.isFilled(iconRoot.name) ? "transparent" : iconRoot.color
+                strokeWidth: iconRoot.strokeWidth * 24 / Math.max(1, iconRoot.size)
+                capStyle: ShapePath.RoundCap
+                joinStyle: ShapePath.RoundJoin
+                PathSvg { path: Icons.pathFor(iconRoot.name) }
+            }
+        }
+    }
+
     component IconTile: Item {
         id: tile
         property string glyph: ""
+        property string iconName: ""
         property string tintTop: "#a9a9af"
         property string tintBottom: "#77777d"
         property int diameter: 26
@@ -525,8 +695,18 @@ Window {
             border.width: 1
             border.color: Qt.rgba(1, 1, 1, 0.20)
 
+            IconView {
+                anchors.centerIn: parent
+                visible: tile.iconName.length > 0
+                name: tile.iconName
+                color: "#ffffff"
+                size: Math.round(tile.diameter * 0.60)
+                strokeWidth: 2.0
+            }
+
             Text {
                 anchors.centerIn: parent
+                visible: tile.iconName.length === 0
                 text: tile.glyph
                 textFormat: Text.PlainText
                 color: "#ffffff"
@@ -537,45 +717,30 @@ Window {
         }
     }
 
+    component SmoothPanel: Shape {
+        id: smoothRoot
+        property real radius: 26
+        property color fillColor: "transparent"
+        property color strokeColor: "transparent"
+        property real strokeWidth: 0
+
+        ShapePath {
+            fillColor: smoothRoot.fillColor
+            strokeColor: smoothRoot.strokeColor
+            strokeWidth: smoothRoot.strokeWidth
+            PathSvg {
+                path: Icons.smoothRectPath(smoothRoot.width, smoothRoot.height,
+                                            smoothRoot.radius,
+                                            smoothRoot.strokeWidth > 0 ? smoothRoot.strokeWidth / 2 : 0)
+            }
+        }
+    }
+
     component MenuSurface: Rectangle {
         radius: 16
         color: theme.tinyMenuBackground
         border.color: theme.tinyMenuBorder
         border.width: 1
-    }
-
-    component FooterModeHint: Row {
-        id: modeHintRoot
-        property string prefix: ""
-        property string label: ""
-        property string accessibleName: ""
-        signal activated()
-
-        spacing: 4
-        Accessible.role: Accessible.Button
-        Accessible.name: modeHintRoot.accessibleName.length > 0 ? modeHintRoot.accessibleName : modeHintRoot.label
-        Accessible.onPressAction: modeHintRoot.activated()
-
-        HoverHandler {
-            id: modeHintHover
-            cursorShape: Qt.PointingHandCursor
-        }
-        TapHandler {
-            onTapped: modeHintRoot.activated()
-        }
-
-        KeyCap {
-            label: modeHintRoot.prefix
-            anchors.verticalCenter: parent.verticalCenter
-        }
-        Text {
-            anchors.verticalCenter: parent.verticalCenter
-            text: modeHintRoot.label
-            textFormat: Text.PlainText
-            color: modeHintHover.hovered ? theme.tinyTextPrimary : theme.tinyTextTertiary
-            font.family: theme.uiFontFamily
-            font.pixelSize: 12
-        }
     }
 
     // ── Shortcuts & focus wiring ──────────────────────────────────────────
@@ -638,6 +803,17 @@ Window {
         onTriggered: root.emojiScrollActive = false
     }
 
+    Timer {
+        id: scrollReadyTimer
+        interval: 120
+        running: true
+        onTriggered: {
+            root.lastScrollY = resultList.contentY
+            root.scrollReady = true
+            root.scrollThumbActive = false
+        }
+    }
+
     Connections {
         target: backend
         function onSettingsOpenChanged() {
@@ -673,13 +849,13 @@ Window {
 
     // ── Root surface ──────────────────────────────────────────────────────
 
-    Rectangle {
+    SmoothPanel {
         id: card
         anchors.fill: parent
         radius: root.panelRadius
-        color: theme.tinyScrim
-        border.width: 1
-        border.color: theme.light ? Qt.rgba(0, 0, 0, 0.08) : Qt.rgba(1, 1, 1, 0.10)
+        fillColor: theme.tinyScrim
+        strokeColor: theme.light ? Qt.rgba(0, 0, 0, 0.08) : Qt.rgba(1, 1, 1, 0.10)
+        strokeWidth: 1
     }
 
     // ── Results layer ─────────────────────────────────────────────────────
@@ -706,12 +882,17 @@ Window {
             spacing: 0
 
             onContentYChanged: {
-                root.scrollThumbActive = true
-                scrollThumbTimer.restart()
+                if (root.scrollReady && Math.abs(resultList.contentY - root.lastScrollY) > 0.25) {
+                    root.lastScrollY = resultList.contentY
+                    root.scrollThumbActive = true
+                    scrollThumbTimer.restart()
+                }
             }
             onMovementStarted: {
-                root.scrollThumbActive = true
-                scrollThumbTimer.restart()
+                if (root.scrollReady) {
+                    root.scrollThumbActive = true
+                    scrollThumbTimer.restart()
+                }
             }
 
             header: Item {
@@ -738,10 +919,10 @@ Window {
                                                          && !backend.googleMode))
                 readonly property bool isFirstGroup: hasGroup && index === 0
                 readonly property int headerBlockHeight: hasGroup
-                                                         ? ((isFirstGroup ? 4 : root.sectionSpacing) + 20 + root.sectionHeaderBottom)
+                                                         ? ((isFirstGroup ? 4 : root.sectionSpacing) + root.sectionLineHeight + root.sectionHeaderBottom)
                                                          : 0
                 width: resultList.width
-                height: headerBlockHeight + (isCalc ? 136 : root.rowHeight)
+                height: headerBlockHeight + (isCalc ? root.calcCardHeight : root.rowHeight)
                 opacity: root.rowOpacity(rowWrap.y - resultList.contentY,
                                          rowWrap.height, resultList, resultList.contentY)
 
@@ -751,27 +932,31 @@ Window {
                     x: 16
                     y: rowWrap.isFirstGroup ? 4 : root.sectionSpacing
                     width: rowWrap.width - 32
-                    height: 20
+                    height: root.sectionLineHeight
 
                     Row {
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 6
 
                         Text {
+                            height: root.sectionLineHeight
+                            verticalAlignment: Text.AlignVCenter
                             text: root.rowSectionTitle(rowWrap.modelData, rowWrap.isCalc)
                             textFormat: Text.PlainText
                             color: theme.tinyTextSecondary
                             font.family: theme.uiFontFamily
-                            font.pixelSize: 15
+                            font.pixelSize: 11
                             font.weight: Font.Medium
                         }
                         Text {
                             visible: root.rowSectionCount(rowWrap.modelData, rowWrap.isCalc).length > 0
+                            height: root.sectionLineHeight
+                            verticalAlignment: Text.AlignVCenter
                             text: root.rowSectionCount(rowWrap.modelData, rowWrap.isCalc)
                             textFormat: Text.PlainText
                             color: theme.tinyTextTertiary
                             font.family: theme.uiFontFamily
-                            font.pixelSize: 15
+                            font.pixelSize: 11
                             font.weight: Font.Medium
                         }
                     }
@@ -783,7 +968,7 @@ Window {
                     x: 8
                     y: rowWrap.headerBlockHeight
                     width: rowWrap.width - 16
-                    height: 136
+                    height: root.calcCardHeight
                     radius: root.rowRadius
                     color: theme.tinyCardFill
 
@@ -798,21 +983,26 @@ Window {
                         anchors.fill: parent
                         anchors.leftMargin: 12
                         anchors.rightMargin: 12
+                        anchors.topMargin: 28
+                        anchors.bottomMargin: 28
                         spacing: 0
 
                         ColumnLayout {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
+                            Layout.leftMargin: 8
+                            Layout.rightMargin: 8
                             spacing: 8
 
                             Text {
                                 Layout.fillWidth: true
-                                text: backend.query.trim().replace(/^=/, "").trim().replace(/\s+(?:to|in)\s+.*$/i, "")
+                                text: root.calcExpressionText()
                                 textFormat: Text.PlainText
                                 color: theme.tinyTextPrimary
                                 font.family: theme.uiFontFamily
-                                font.pixelSize: 26
+                                font.pixelSize: 22
                                 font.weight: Font.Medium
+                                font.letterSpacing: -0.25
                                 horizontalAlignment: Text.AlignHCenter
                                 elide: Text.ElideRight
                             }
@@ -820,35 +1010,36 @@ Window {
                             Rectangle {
                                 Layout.alignment: Qt.AlignHCenter
                                 implicitWidth: exprBadge.implicitWidth + 12
-                                implicitHeight: 18
+                                implicitHeight: 17
                                 radius: 6
                                 color: theme.tinyControlSurface
 
                                 Text {
                                     id: exprBadge
                                     anchors.centerIn: parent
-                                    text: "Expression"
+                                    text: root.calcSourceBadge()
                                     textFormat: Text.PlainText
                                     color: theme.tinyTextSecondary
                                     font.family: theme.uiFontFamily
-                                    font.pixelSize: 12
-                                    font.weight: Font.Medium
+                                    font.pixelSize: 10
+                                    font.weight: Font.Normal
                                 }
                             }
                         }
 
-                        Text {
-                            text: "\u{F0142}"
-                            textFormat: Text.PlainText
+                        IconView {
+                            name: "arrow-right"
                             color: theme.tinyTextTertiary
-                            font.family: theme.monoFontFamily
-                            font.pixelSize: 20
+                            size: 15
+                            strokeWidth: 1.7
                             Layout.alignment: Qt.AlignVCenter
                         }
 
                         ColumnLayout {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
+                            Layout.leftMargin: 8
+                            Layout.rightMargin: 8
                             spacing: 8
 
                             Text {
@@ -857,8 +1048,9 @@ Window {
                                 textFormat: Text.PlainText
                                 color: theme.tinyTextPrimary
                                 font.family: theme.uiFontFamily
-                                font.pixelSize: 26
+                                font.pixelSize: 22
                                 font.weight: Font.DemiBold
+                                font.letterSpacing: -0.25
                                 horizontalAlignment: Text.AlignHCenter
                                 elide: Text.ElideRight
                             }
@@ -866,19 +1058,19 @@ Window {
                             Rectangle {
                                 Layout.alignment: Qt.AlignHCenter
                                 implicitWidth: resultBadge.implicitWidth + 12
-                                implicitHeight: 18
+                                implicitHeight: 17
                                 radius: 6
                                 color: theme.tinyControlSurface
 
                                 Text {
                                     id: resultBadge
                                     anchors.centerIn: parent
-                                    text: root.sectionTitle(rowWrap.modelData.detail) || "Result"
+                                    text: root.calcTargetBadge(rowWrap.modelData.detail)
                                     textFormat: Text.PlainText
                                     color: theme.tinyTextSecondary
                                     font.family: theme.uiFontFamily
-                                    font.pixelSize: 12
-                                    font.weight: Font.Medium
+                                    font.pixelSize: 10
+                                    font.weight: Font.Normal
                                 }
                             }
                         }
@@ -937,6 +1129,7 @@ Window {
                                 anchors.fill: parent
                                 visible: !(rowIconImg.visible)
                                 glyph: rowWrap.modelData.icon
+                                iconName: rowWrap.modelData.iconName || ""
                                 tintTop: root.kindTintTop(rowWrap.modelData.kind, rowWrap.modelData.id)
                                 tintBottom: root.kindTintBottom(rowWrap.modelData.kind, rowWrap.modelData.id)
                                 diameter: root.rowIconSize
@@ -960,7 +1153,7 @@ Window {
                             textFormat: Text.PlainText
                             color: theme.tinyTextPrimary
                             font.family: theme.uiFontFamily
-                            font.pixelSize: 17
+                            font.pixelSize: 13
                             font.weight: Font.Normal
                             elide: Text.ElideRight
                         }
@@ -976,7 +1169,7 @@ Window {
                             textFormat: Text.PlainText
                             color: theme.tinyTextSecondary
                             font.family: theme.uiFontFamily
-                            font.pixelSize: 16
+                            font.pixelSize: 12
                             elide: Text.ElideRight
                         }
 
@@ -988,11 +1181,11 @@ Window {
 
                         Text {
                             Layout.alignment: Qt.AlignVCenter
-                            text: rowWrap.modelData.kindLabel
+                            text: root.kindLabelFor(rowWrap.modelData)
                             textFormat: Text.PlainText
                             color: theme.tinyTextSecondary
                             font.family: theme.uiFontFamily
-                            font.pixelSize: 16
+                            font.pixelSize: 12
                             elide: Text.ElideRight
                         }
                     }
@@ -1024,7 +1217,7 @@ Window {
             anchors.topMargin: root.headerExtent
             anchors.leftMargin: root.emojiGridInset
             anchors.rightMargin: root.emojiGridInset
-            height: 32
+            height: 30
 
             Row {
                 anchors.left: parent.left
@@ -1034,19 +1227,23 @@ Window {
 
                 Text {
                     objectName: "emojiSectionTitle"
+                    height: root.sectionLineHeight
+                    verticalAlignment: Text.AlignVCenter
                     text: backend.emojiSearchActive ? "Results" : backend.emojiCategoryTitle
                     textFormat: Text.PlainText
                     color: theme.tinyTextSecondary
                     font.family: theme.uiFontFamily
-                    font.pixelSize: 15
+                    font.pixelSize: 11
                     font.weight: Font.Medium
                 }
                 Text {
+                    height: root.sectionLineHeight
+                    verticalAlignment: Text.AlignVCenter
                     text: String(backend.resultCount)
                     textFormat: Text.PlainText
                     color: theme.tinyTextTertiary
                     font.family: theme.uiFontFamily
-                    font.pixelSize: 15
+                    font.pixelSize: 11
                     font.weight: Font.Medium
                 }
             }
@@ -1061,7 +1258,7 @@ Window {
             anchors.right: parent.right
             anchors.top: parent.top
             anchors.bottom: parent.bottom
-            anchors.topMargin: root.headerExtent + 32
+            anchors.topMargin: root.headerExtent + 30
             anchors.bottomMargin: root.bottomBarHeight + 8
             anchors.leftMargin: root.emojiGridInset
             anchors.rightMargin: 8
@@ -1075,12 +1272,16 @@ Window {
             highlightMoveDuration: 0
 
             onContentYChanged: {
-                root.emojiScrollActive = true
-                emojiScrollThumbTimer.restart()
+                if (root.scrollReady) {
+                    root.emojiScrollActive = true
+                    emojiScrollThumbTimer.restart()
+                }
             }
             onMovementStarted: {
-                root.emojiScrollActive = true
-                emojiScrollThumbTimer.restart()
+                if (root.scrollReady) {
+                    root.emojiScrollActive = true
+                    emojiScrollThumbTimer.restart()
+                }
             }
 
             property int hoveredIndex: -1
@@ -1203,13 +1404,12 @@ Window {
             spacing: 8
             visible: backend.resultCount === 0 && !backend.actionsOpen
 
-            Text {
+            IconView {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: backend.windowsAvailable ? "\u{F0349}" : "\u{F0026}"
-                textFormat: Text.PlainText
+                name: backend.windowsAvailable ? "search" : "warning"
                 color: theme.tinyTextTertiary
-                font.family: theme.monoFontFamily
-                font.pixelSize: 32
+                size: 26
+                strokeWidth: 1.7
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -1219,7 +1419,7 @@ Window {
                 textFormat: Text.PlainText
                 color: theme.tinyTextSecondary
                 font.family: theme.uiFontFamily
-                font.pixelSize: 17
+                font.pixelSize: 13
                 elide: Text.ElideMiddle
             }
             Text {
@@ -1230,7 +1430,7 @@ Window {
                 textFormat: Text.PlainText
                 color: theme.tinyTextTertiary
                 font.family: theme.uiFontFamily
-                font.pixelSize: 15
+                font.pixelSize: 12
                 wrapMode: Text.Wrap
             }
         }
@@ -1261,17 +1461,14 @@ Window {
                 Layout.preferredWidth: 22
                 Layout.preferredHeight: root.headerHeight
 
-                Text {
-                    id: headerIcon
+                IconView {
                     anchors.centerIn: parent
-                    text: root.subScreen ? "\u{F0141}" : "\u{F0349}"
-                    textFormat: Text.PlainText
+                    name: root.subScreen ? "chevron-left" : "search"
                     color: root.subScreen && headerIconHover.hovered
                            ? theme.tinyTextPrimary
                            : theme.tinyTextSecondary
-                    font.family: theme.monoFontFamily
-                    font.pixelSize: 18
-                    font.weight: Font.Medium
+                    size: 18
+                    strokeWidth: 1.6
                 }
 
                 HoverHandler {
@@ -1300,6 +1497,7 @@ Window {
                     color: theme.tinyTextTertiary
                     font.family: theme.uiFontFamily
                     font.pixelSize: 20
+                    font.letterSpacing: -0.35
                     elide: Text.ElideRight
                 }
 
@@ -1315,17 +1513,18 @@ Window {
                     font.family: theme.uiFontFamily
                     font.pixelSize: 20
                     font.weight: Font.Normal
+                    font.letterSpacing: -0.35
                     clip: true
                     focus: true
                     enabled: !backend.actionsOpen
                     opacity: backend.actionsOpen ? 0.55 : 1.0
-                    text: backend.query
+                    text: root.fieldText()
 
                     onTextEdited: {
                         if (backend.actionsOpen)
                             return
                         backend.markKeyEventStart()
-                        backend.query = text
+                        root.applyFieldText(text)
                     }
 
                     Keys.onUpPressed: {
@@ -1365,7 +1564,12 @@ Window {
                     Keys.onReturnPressed: backend.activate()
                     Keys.onEnterPressed: backend.activate()
                     Keys.onPressed: function(event) {
-                        if (event.key === Qt.Key_Backspace && (event.modifiers & Qt.ControlModifier)) {
+                        if (event.key === Qt.Key_Backspace && !(event.modifiers & Qt.ControlModifier)
+                                && searchInput.text.length === 0 && root.modePrefix().length > 0) {
+                            backend.markKeyEventStart()
+                            backend.clearActiveQuery()
+                            event.accepted = true
+                        } else if (event.key === Qt.Key_Backspace && (event.modifiers & Qt.ControlModifier)) {
                             backend.markKeyEventStart()
                             backend.backspaceWord()
                             event.accepted = true
@@ -1422,22 +1626,77 @@ Window {
                         anchors.centerIn: parent
                         spacing: 6
 
+                        IconView {
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "grid"
+                            color: theme.tinyTextSecondary
+                            size: 13
+                            strokeWidth: 1.8
+                        }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             text: backend.emojiCategoryTitle
                             textFormat: Text.PlainText
                             color: theme.tinyTextSecondary
                             font.family: theme.uiFontFamily
-                            font.pixelSize: 16
+                            font.pixelSize: 12
                             font.weight: Font.Medium
                         }
+                        IconView {
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "chevron-down"
+                            color: theme.tinyTextSecondary
+                            size: 10
+                            strokeWidth: 2.0
+                        }
+                    }
+                }
+            }
+
+            // Settings shortcut button, mirroring Tinycast's header accessory.
+            Item {
+                id: headerSettingsHint
+                visible: !root.subScreen && !backend.actionsOpen && !backend.settingsOpen
+                Layout.preferredWidth: visible ? settingsHintButton.implicitWidth : 0
+                Layout.preferredHeight: root.headerHeight
+
+                Rectangle {
+                    id: settingsHintButton
+                    anchors.verticalCenter: parent.verticalCenter
+                    height: 28
+                    implicitWidth: settingsHintRow.implicitWidth + 16
+                    radius: 8
+                    color: settingsHintHover.hovered ? theme.tinyHover : "transparent"
+
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Open settings"
+                    Accessible.onPressAction: backend.openSettings()
+
+                    HoverHandler {
+                        id: settingsHintHover
+                        cursorShape: Qt.PointingHandCursor
+                    }
+                    TapHandler {
+                        onTapped: backend.openSettings()
+                    }
+
+                    Row {
+                        id: settingsHintRow
+                        anchors.centerIn: parent
+                        spacing: 6
+
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: "\u{F0140}"
+                            text: "Settings"
                             textFormat: Text.PlainText
                             color: theme.tinyTextSecondary
-                            font.family: theme.monoFontFamily
+                            font.family: theme.uiFontFamily
                             font.pixelSize: 12
+                            font.weight: Font.Medium
+                        }
+                        ShortcutCaps {
+                            anchors.verticalCenter: parent.verticalCenter
+                            shortcut: "Ctrl+,"
                         }
                     }
                 }
@@ -1506,92 +1765,6 @@ Window {
             }
         }
 
-        // Subtle source-mode hints between the menu circle and the action capsule.
-        Row {
-            id: footerModeHints
-            objectName: "footerModeHints"
-            readonly property bool idle: !backend.actionsOpen && !root.subScreen
-                                         && backend.lastStatus.length === 0
-                                         && backend.statusBanner.length === 0
-            readonly property real budget: 360
-            readonly property real gap: 12
-            readonly property real wFiles: backend.fileSearchEnabled ? fileHint.implicitWidth : 0
-            readonly property real wEmoji: backend.emojiEnabled ? emojiHint.implicitWidth : 0
-            readonly property real wClip: backend.clipboardEnabled ? clipHint.implicitWidth : 0
-            readonly property real wBookmarks: backend.bookmarksEnabled ? bmHint.implicitWidth : 0
-            readonly property real wGoogle: backend.googleSearchEnabled ? googleHint.implicitWidth : 0
-            readonly property bool showFiles: idle && wFiles > 0 && wFiles <= budget
-            readonly property real usedAfterFiles: showFiles ? wFiles : 0
-            readonly property bool showEmoji: idle && wEmoji > 0 && (usedAfterFiles + (usedAfterFiles > 0 ? gap : 0) + wEmoji) <= budget
-            readonly property real usedAfterEmoji: showEmoji ? (usedAfterFiles + (usedAfterFiles > 0 ? gap : 0) + wEmoji) : usedAfterFiles
-            readonly property bool showClip: idle && wClip > 0 && (usedAfterEmoji + (usedAfterEmoji > 0 ? gap : 0) + wClip) <= budget
-            readonly property real usedAfterClip: showClip ? (usedAfterEmoji + (usedAfterEmoji > 0 ? gap : 0) + wClip) : usedAfterEmoji
-            readonly property bool showBookmarks: idle && wBookmarks > 0 && (usedAfterClip + (usedAfterClip > 0 ? gap : 0) + wBookmarks) <= budget
-            readonly property real usedAfterBookmarks: showBookmarks ? (usedAfterClip + (usedAfterClip > 0 ? gap : 0) + wBookmarks) : usedAfterClip
-            readonly property bool showGoogle: idle && wGoogle > 0 && (usedAfterBookmarks + (usedAfterBookmarks > 0 ? gap : 0) + wGoogle) <= budget
-
-            x: 52
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: gap
-            visible: idle
-
-            FooterModeHint {
-                id: fileHint
-                visible: footerModeHints.showFiles
-                prefix: backend.filePrefix
-                label: "files"
-                accessibleName: "Search files"
-                onActivated: {
-                    backend.enterFileMode()
-                    root.focusSearch()
-                }
-            }
-            FooterModeHint {
-                id: emojiHint
-                visible: footerModeHints.showEmoji
-                prefix: backend.emojiPrefix
-                label: "emoji"
-                accessibleName: "Open emoji picker"
-                onActivated: {
-                    backend.enterEmojiMode()
-                    root.focusSearch()
-                }
-            }
-            FooterModeHint {
-                id: clipHint
-                visible: footerModeHints.showClip
-                prefix: backend.clipboardPrefix
-                label: "clip"
-                accessibleName: "Open clipboard history"
-                onActivated: {
-                    backend.enterClipboardMode()
-                    root.focusSearch()
-                }
-            }
-            FooterModeHint {
-                id: bmHint
-                visible: footerModeHints.showBookmarks
-                prefix: backend.bookmarkPrefix
-                label: "bookmarks"
-                accessibleName: "Search bookmarks"
-                onActivated: {
-                    backend.enterBookmarkMode()
-                    root.focusSearch()
-                }
-            }
-            FooterModeHint {
-                id: googleHint
-                visible: footerModeHints.showGoogle
-                prefix: backend.googleSearchPrefix
-                label: "web"
-                accessibleName: "Search Google"
-                onActivated: {
-                    backend.enterGoogleMode()
-                    root.focusSearch()
-                }
-            }
-        }
-
         // Glass action capsule: primary action + Actions.
         Rectangle {
             id: actionCapsule
@@ -1641,7 +1814,7 @@ Window {
                             textFormat: Text.PlainText
                             color: theme.tinyTextPrimary
                             font.family: theme.uiFontFamily
-                            font.pixelSize: 16
+                            font.pixelSize: 12
                             font.weight: Font.Medium
                         }
                         KeyCap {
@@ -1697,7 +1870,7 @@ Window {
                             textFormat: Text.PlainText
                             color: theme.tinyTextSecondary
                             font.family: theme.uiFontFamily
-                            font.pixelSize: 16
+                            font.pixelSize: 12
                             font.weight: Font.Medium
                         }
                         ShortcutCaps {
@@ -1748,14 +1921,14 @@ Window {
                 anchors.left: parent.left
                 anchors.leftMargin: 18
                 anchors.top: parent.top
-                anchors.topMargin: 4
+                anchors.topMargin: 12
                 width: parent.width - 36
                 height: 16
                 text: backend.selectedEntryTitle
                 textFormat: Text.PlainText
                 color: theme.tinyTextSecondary
                 font.family: theme.uiFontFamily
-                font.pixelSize: 15
+                font.pixelSize: 11
                 font.weight: Font.Medium
                 elide: Text.ElideRight
             }
@@ -1817,16 +1990,17 @@ Window {
                         anchors.rightMargin: 8
                         spacing: 8
 
-                        Text {
+                        Item {
                             Layout.preferredWidth: root.menuIconSize
                             Layout.preferredHeight: root.menuIconSize
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                            text: actRow.modelData.icon
-                            textFormat: Text.PlainText
-                            color: theme.tinyTextSecondary
-                            font.family: theme.monoFontFamily
-                            font.pixelSize: 15
+
+                            IconView {
+                                anchors.centerIn: parent
+                                name: actRow.modelData.iconName || "gear"
+                                color: theme.tinyMenuSymbol
+                                size: 16
+                                strokeWidth: 1.7
+                            }
                         }
 
                         Text {
@@ -1836,7 +2010,7 @@ Window {
                             textFormat: Text.PlainText
                             color: theme.tinyTextPrimary
                             font.family: theme.uiFontFamily
-                            font.pixelSize: 17
+                            font.pixelSize: 13
                             font.weight: Font.Normal
                             elide: Text.ElideRight
                         }
@@ -1857,7 +2031,7 @@ Window {
                 textFormat: Text.PlainText
                 color: theme.tinyTextTertiary
                 font.family: theme.uiFontFamily
-                font.pixelSize: 17
+                font.pixelSize: 13
             }
 
             Rectangle {
@@ -1885,7 +2059,7 @@ Window {
                     textFormat: Text.PlainText
                     color: theme.tinyTextTertiary
                     font.family: theme.uiFontFamily
-                    font.pixelSize: 17
+                    font.pixelSize: 13
                 }
 
                 TextInput {
@@ -1901,7 +2075,7 @@ Window {
                     selectionColor: theme.tinyControlHover
                     selectedTextColor: theme.tinyTextPrimary
                     font.family: theme.uiFontFamily
-                    font.pixelSize: 17
+                    font.pixelSize: 13
                     clip: true
                     text: backend.actionQuery
 
@@ -1968,14 +2142,14 @@ Window {
                 anchors.left: parent.left
                 anchors.leftMargin: 18
                 anchors.top: parent.top
-                anchors.topMargin: 4
+                anchors.topMargin: 12
                 width: parent.width - 36
                 height: 16
                 text: "Omarchy Launcher"
                 textFormat: Text.PlainText
                 color: theme.tinyTextSecondary
                 font.family: theme.uiFontFamily
-                font.pixelSize: 15
+                font.pixelSize: 11
                 font.weight: Font.Medium
                 elide: Text.ElideRight
             }
@@ -2034,16 +2208,17 @@ Window {
                         anchors.rightMargin: 8
                         spacing: 8
 
-                        Text {
+                        Item {
                             Layout.preferredWidth: root.menuIconSize
                             Layout.preferredHeight: root.menuIconSize
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                            text: appRow.modelData.icon
-                            textFormat: Text.PlainText
-                            color: theme.tinyTextSecondary
-                            font.family: theme.monoFontFamily
-                            font.pixelSize: 15
+
+                            IconView {
+                                anchors.centerIn: parent
+                                name: appRow.modelData.iconName || "gear"
+                                color: theme.tinyMenuSymbol
+                                size: 16
+                                strokeWidth: 1.7
+                            }
                         }
                         Text {
                             Layout.fillWidth: true
@@ -2052,7 +2227,7 @@ Window {
                             textFormat: Text.PlainText
                             color: theme.tinyTextPrimary
                             font.family: theme.uiFontFamily
-                            font.pixelSize: 17
+                            font.pixelSize: 13
                             elide: Text.ElideRight
                         }
                         ShortcutCaps {
@@ -2071,7 +2246,7 @@ Window {
                 textFormat: Text.PlainText
                 color: theme.tinyTextTertiary
                 font.family: theme.uiFontFamily
-                font.pixelSize: 17
+                font.pixelSize: 13
             }
 
             Rectangle {
@@ -2099,7 +2274,7 @@ Window {
                     textFormat: Text.PlainText
                     color: theme.tinyTextTertiary
                     font.family: theme.uiFontFamily
-                    font.pixelSize: 17
+                    font.pixelSize: 13
                 }
 
                 TextInput {
@@ -2115,7 +2290,7 @@ Window {
                     selectionColor: theme.tinyControlHover
                     selectedTextColor: theme.tinyTextPrimary
                     font.family: theme.uiFontFamily
-                    font.pixelSize: 17
+                    font.pixelSize: 13
                     clip: true
                     text: root.appMenuQuery
 
@@ -2183,7 +2358,7 @@ Window {
                     textFormat: Text.PlainText
                     color: theme.tinyTextTertiary
                     font.family: theme.uiFontFamily
-                    font.pixelSize: 17
+                    font.pixelSize: 13
                 }
 
                 TextInput {
@@ -2199,7 +2374,7 @@ Window {
                     selectionColor: theme.tinyControlHover
                     selectedTextColor: theme.tinyTextPrimary
                     font.family: theme.uiFontFamily
-                    font.pixelSize: 17
+                    font.pixelSize: 13
                     clip: true
                     text: root.emojiMenuQuery
 
@@ -2287,16 +2462,17 @@ Window {
                         anchors.rightMargin: 8
                         spacing: 8
 
-                        Text {
+                        Item {
                             Layout.preferredWidth: root.menuIconSize
                             Layout.preferredHeight: root.menuIconSize
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                            text: emojiCatRow.modelData.icon
-                            textFormat: Text.PlainText
-                            color: theme.tinyTextSecondary
-                            font.family: theme.monoFontFamily
-                            font.pixelSize: 15
+
+                            IconView {
+                                anchors.centerIn: parent
+                                name: emojiCatRow.modelData.iconName || "face"
+                                color: theme.tinyMenuSymbol
+                                size: 16
+                                strokeWidth: 1.7
+                            }
                         }
                         Text {
                             Layout.fillWidth: true
@@ -2305,17 +2481,16 @@ Window {
                             textFormat: Text.PlainText
                             color: theme.tinyTextPrimary
                             font.family: theme.uiFontFamily
-                            font.pixelSize: 16
+                            font.pixelSize: 13
                             elide: Text.ElideRight
                         }
-                        Text {
+                        IconView {
                             visible: emojiCatRow.isCurrent
                             Layout.alignment: Qt.AlignVCenter
-                            text: "\u{F012C}"
-                            textFormat: Text.PlainText
+                            name: "check"
                             color: theme.tinyTextSecondary
-                            font.family: theme.monoFontFamily
-                            font.pixelSize: 13
+                            size: 14
+                            strokeWidth: 1.8
                         }
                     }
                 }
@@ -2329,7 +2504,7 @@ Window {
                 textFormat: Text.PlainText
                 color: theme.tinyTextTertiary
                 font.family: theme.uiFontFamily
-                font.pixelSize: 17
+                font.pixelSize: 13
             }
         }
     }
@@ -2359,13 +2534,12 @@ Window {
             anchors.centerIn: parent
             spacing: 8
 
-            Text {
+            IconView {
                 anchors.verticalCenter: parent.verticalCenter
-                text: statusPill.isWarning ? "\u{F0026}" : "\u{F012C}"
-                textFormat: Text.PlainText
+                name: statusPill.isWarning ? "warning" : "check"
                 color: statusPill.isWarning ? theme.warning : theme.tinyAccent
-                font.family: theme.monoFontFamily
-                font.pixelSize: 14
+                size: 15
+                strokeWidth: 1.8
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
@@ -2374,7 +2548,7 @@ Window {
                 textFormat: Text.PlainText
                 color: theme.tinyTextPrimary
                 font.family: theme.uiFontFamily
-                font.pixelSize: 14
+                font.pixelSize: 12
                 font.weight: Font.Medium
                 elide: Text.ElideRight
             }

@@ -249,7 +249,7 @@ private slots:
         QCOMPARE(g_qmlWarnings, 0);
     }
 
-    void footerModeHintsNeverOverflowWithAllModesEnabled() {
+    void appMenuModeRowsFitWithAllModesEnabled() {
         g_qmlWarnings = 0;
         g_prevHandler = qInstallMessageHandler(warningCounter);
 
@@ -273,14 +273,31 @@ private slots:
         win->show();
         QVERIFY(QTest::qWaitForWindowExposed(win));
 
-        auto *modeHints = win->findChild<QQuickItem *>(QStringLiteral("footerModeHints"));
-        QVERIFY(modeHints != nullptr);
-        QTRY_VERIFY(modeHints->isVisible());
-        QTRY_VERIFY(modeHints->width() > 0.0);
+        const QVariantList items = win->property("appMenuItems").toList();
+        QStringList titles;
+        for (const QVariant &v : items)
+            titles.push_back(v.toMap().value(QStringLiteral("title")).toString());
+        for (const QString &needle : {QStringLiteral("Search files"), QStringLiteral("Emoji & symbols"),
+                                      QStringLiteral("Clipboard history"), QStringLiteral("Search bookmarks"),
+                                      QStringLiteral("Search Google")}) {
+            QVERIFY2(titles.contains(needle), qPrintable(needle));
+        }
 
-        const qreal rightEdge = modeHints->mapToScene(QPointF(modeHints->width(), 0.0)).x();
-        QVERIFY2(rightEdge <= win->width() - 20.0,
-                 qPrintable(QStringLiteral("footerModeHints rightEdge=%1 winWidth=%2").arg(rightEdge).arg(win->width())));
+        auto *menuButton = win->findChild<QQuickItem *>(QStringLiteral("launcherMenuButton"));
+        QVERIFY(menuButton != nullptr);
+        const QPointF pt = menuButton->mapToScene(QPointF(menuButton->width() / 2.0, menuButton->height() / 2.0));
+        QTest::mouseClick(win, Qt::LeftButton, Qt::NoModifier, pt.toPoint());
+        QTRY_VERIFY(win->property("appMenuOpen").toBool());
+
+        auto *popover = win->findChild<QQuickItem *>(QStringLiteral("appMenuPopover"));
+        QVERIFY(popover != nullptr);
+        QTRY_VERIFY(popover->isVisible());
+        const QPointF topLeft = popover->mapToScene(QPointF(0, 0));
+        const QPointF bottomRight = popover->mapToScene(QPointF(popover->width(), popover->height()));
+        QVERIFY(topLeft.x() >= 8.0);
+        QVERIFY(topLeft.y() >= 8.0);
+        QVERIFY(bottomRight.x() <= win->width() - 8.0);
+        QVERIFY(bottomRight.y() <= win->height() - 8.0);
 
         qInstallMessageHandler(g_prevHandler);
         QCOMPARE(g_qmlWarnings, 0);
@@ -404,6 +421,19 @@ private slots:
         QTRY_VERIFY(emojiInput->hasActiveFocus());
         QTest::keyClick(win, Qt::Key_Escape);
         QTRY_VERIFY(!win->property("emojiMenuOpen").toBool());
+
+        // Sub-screen prefixes stay hidden behind the screen's own placeholder, and
+        // Escape clears the sub-query before leaving the mode.
+        QTRY_COMPARE(input->property("text").toString(), QString());
+        QTRY_VERIFY(input->hasActiveFocus());
+        QTest::keyClick(win, Qt::Key_R);
+        QTRY_COMPARE(backend.query(), QStringLiteral("em r"));
+        QTest::keyClick(win, Qt::Key_Escape);
+        QTRY_COMPARE(backend.query(), QStringLiteral("em "));
+        QVERIFY(backend.emojiMode());
+        QTest::keyClick(win, Qt::Key_Escape);
+        QTRY_VERIFY(backend.query().isEmpty());
+        QVERIFY(!backend.emojiMode());
 
         QCOMPARE(g_qmlWarnings, 0);
     }

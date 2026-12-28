@@ -89,16 +89,16 @@ Measured on 2026-12-28 on `eDP-1` (`1920×1080@60`, `1.25×` fractional scale, l
 
 ### Tinycast UI profile check (2026-12-28)
 
-The Tinycast floating-palette redesign (`feat/tinycast-uiux`, `750×475`) changes QML layout and startup scene size; see [TINYCAST-UI.md](TINYCAST-UI.md#verification-notes-2026-12-28) for method notes and the live layer check.
+The Tinycast floating-palette redesign (`feat/tinycast-uiux`, `750×475`) changes QML layout and startup scene size and adds `QtQuick.Shapes` stroke icons plus the superellipse panel path; see [TINYCAST-UI.md](TINYCAST-UI.md#verification-notes-2026-12-28) for method notes and the live layer check.
 
 | Check | Result |
 | --- | --- |
-| Offscreen sample hidden PSS (fresh / after 80 cycles) | **29,279 kB / 34,019 kB** (previous after-cycles baseline 33,870 kB) |
-| Warm show/hide `frameSwapped` proxy (20 warmups + 60 measured, `opens=80`) | **0.165 ms median / 0.598 ms p95**, max 9.52 ms |
-| Live hidden PSS (real data, temp socket, `--no-tray`) | **30,550 kB** (~29.8 MiB), under the 40 MiB target |
-| Live layer mapping | `omarchy-launcher` overlay level 3 on `eDP-1`, `393, 207`, `750×475` |
+| Offscreen sample hidden PSS (fresh / after 80 cycles) | **30,410 kB / 36,145 kB** (pre-Tinycast after-cycles baseline 33,870 kB; +2.2 MiB, still under 40 MiB) |
+| Warm show/hide `frameSwapped` proxy (20 warmups + 60 measured, `opens=80`) | **0.148 ms median / 0.479 ms p95**, max 10.79 ms |
+| Isolated live Wayland hidden PSS (single instance, real data, temp socket, `--no-tray`) | Tinycast **44,350 kB** (43.3 MiB; RSS 77,928 kB) vs `master` **42,105 kB** (41.1 MiB; RSS 74,804 kB): +2.2 MiB regression; both above the 40 MiB target in this live session |
+| Live layer mapping | `omarchy-launcher` overlay level 3 on `eDP-1`, `393,207`, `750×475` |
 
-Full live interactive checklist and compositor presentation feedback remain to be run on the desktop.
+The earlier 30,550 kB live figure was measured while another launcher instance shared library pages, which deflates per-process PSS; isolated single-instance comparison is recorded above. Full live interactive checklist and compositor presentation feedback remain to be run on the desktop.
 
 ## Results template
 

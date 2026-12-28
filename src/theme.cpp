@@ -447,6 +447,7 @@ void Theme::applyTinyTokens() {
     m_tinyScrim = light ? QColor(255, 255, 255, 140) : QColor(0, 0, 0, 102);
     m_tinyTextPrimary = light ? QColor(0, 0, 0, 255) : QColor(255, 255, 255, 255);
     m_tinyTextSecondary = ramp(alpha(0.60), alpha(0.60));
+    m_tinyMenuSymbol = ramp(alpha(0.70), alpha(0.70));
     m_tinyTextTertiary = ramp(alpha(0.40), alpha(0.42));
     m_tinySelection = ramp(alpha(0.10), alpha(0.09));
     m_tinyHover = ramp(alpha(0.05), alpha(0.045));
@@ -468,9 +469,9 @@ void Theme::applyTinyTokens() {
 
     // Floating glass controls and in-window popovers need enough body to stay legible
     // without a compositor blur in software rendering.
-    m_tinyGlassFill = light ? QColor(255, 255, 255, 184) : QColor(255, 255, 255, 30);
-    m_tinyGlassBorder = light ? QColor(0, 0, 0, 28) : QColor(255, 255, 255, 46);
-    m_tinyGlassHighlight = light ? QColor(255, 255, 255, 230) : QColor(255, 255, 255, 60);
+    m_tinyGlassFill = light ? QColor(255, 255, 255, 205) : QColor(255, 255, 255, 42);
+    m_tinyGlassBorder = light ? QColor(0, 0, 0, 30) : QColor(255, 255, 255, 54);
+    m_tinyGlassHighlight = light ? QColor(255, 255, 255, 240) : QColor(255, 255, 255, 80);
     m_tinyMenuBackground = light ? QColor(250, 250, 250, 246) : QColor(38, 38, 38, 246);
     m_tinyMenuBorder = light ? QColor(0, 0, 0, 30) : QColor(255, 255, 255, 46);
 

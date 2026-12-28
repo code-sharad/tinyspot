@@ -72,6 +72,7 @@ class Theme : public QObject {
     Q_PROPERTY(QColor tinyScrim READ tinyScrim NOTIFY changed)
     Q_PROPERTY(QColor tinyTextPrimary READ tinyTextPrimary NOTIFY changed)
     Q_PROPERTY(QColor tinyTextSecondary READ tinyTextSecondary NOTIFY changed)
+    Q_PROPERTY(QColor tinyMenuSymbol READ tinyMenuSymbol NOTIFY changed)
     Q_PROPERTY(QColor tinyTextTertiary READ tinyTextTertiary NOTIFY changed)
     Q_PROPERTY(QColor tinySelection READ tinySelection NOTIFY changed)
     Q_PROPERTY(QColor tinyHover READ tinyHover NOTIFY changed)
@@ -154,6 +155,7 @@ public:
     QColor tinyScrim() const { return m_tinyScrim; }
     QColor tinyTextPrimary() const { return m_tinyTextPrimary; }
     QColor tinyTextSecondary() const { return m_tinyTextSecondary; }
+    QColor tinyMenuSymbol() const { return m_tinyMenuSymbol; }
     QColor tinyTextTertiary() const { return m_tinyTextTertiary; }
     QColor tinySelection() const { return m_tinySelection; }
     QColor tinyHover() const { return m_tinyHover; }
@@ -273,6 +275,7 @@ private:
     QColor m_tinyScrim;
     QColor m_tinyTextPrimary;
     QColor m_tinyTextSecondary;
+    QColor m_tinyMenuSymbol;
     QColor m_tinyTextTertiary;
     QColor m_tinySelection;
     QColor m_tinyHover;

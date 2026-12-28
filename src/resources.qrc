@@ -2,5 +2,6 @@
     <qresource prefix="/">
         <file alias="Main.qml">Main.qml</file>
         <file alias="SettingsView.qml">SettingsView.qml</file>
+        <file alias="icons.js">icons.js</file>
     </qresource>
 </RCC>

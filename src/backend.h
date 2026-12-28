@@ -355,6 +355,8 @@ private:
     static QString shortenPath(const QString &path);
     static QString entryIcon(const Entry &e);
     static QString actionIcon(const QString &actionId);
+    static QString entryIconName(const Entry &e);
+    static QString actionIconName(const QString &actionId);
     static QString kindDisplayLabel(const QString &kind);
     static QString groupDisplayLabel(const QString &kind);
     static void splitDisplayTitle(const Entry &e, QString *primaryOut, QString *tagOut);
