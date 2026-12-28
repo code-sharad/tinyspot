@@ -61,6 +61,7 @@ class Backend : public QObject {
     Q_PROPERTY(bool includeFilesInGlobalSearch READ includeFilesInGlobalSearch WRITE setIncludeFilesInGlobalSearch NOTIFY settingsChanged)
     Q_PROPERTY(bool clipboardEnabled READ clipboardEnabled WRITE setClipboardEnabled NOTIFY settingsChanged)
     Q_PROPERTY(QString clipboardPrefix READ clipboardPrefix WRITE setClipboardPrefix NOTIFY settingsChanged)
+    Q_PROPERTY(bool clipboardLoading READ clipboardLoading NOTIFY clipboardLoadingChanged)
     Q_PROPERTY(bool emojiEnabled READ emojiEnabled WRITE setEmojiEnabled NOTIFY settingsChanged)
     Q_PROPERTY(QString emojiPrefix READ emojiPrefix WRITE setEmojiPrefix NOTIFY settingsChanged)
     Q_PROPERTY(bool googleSearchEnabled READ googleSearchEnabled WRITE setGoogleSearchEnabled NOTIFY settingsChanged)
@@ -167,6 +168,7 @@ public:
     bool includeFilesInGlobalSearch() const { return m_settings->settings().includeFilesInGlobalSearch; }
     void setIncludeFilesInGlobalSearch(bool on);
     bool clipboardEnabled() const { return m_settings->settings().clipboardEnabled; }
+    bool clipboardLoading() const { return m_clipboardLoading; }
     void setClipboardEnabled(bool on);
     QString clipboardPrefix() const { return m_settings->settings().clipboardPrefix; }
     void setClipboardPrefix(const QString &prefix);
@@ -336,6 +338,7 @@ signals:
     void settingsChanged();
     void prefixErrorChanged();
     void settingsSaveErrorChanged();
+    void clipboardLoadingChanged();
     void bookmarksChanged();
     void filesChanged();
     void usageChanged();
@@ -389,6 +392,7 @@ private:
     Entry makeClipboardEntry(const ClipboardItem &item) const;
     void applyFileIndexResult(FileIndexSnapshot snap, quint64 gen);
     void ensureClipboardLoaded();
+    void applyClipboardLoadResult(QVector<ClipboardItem> items, const QString &error, quint64 gen);
     void clearClipboardMemory();
     void recordUsageIfEligible(const Entry &entry);
     void setSettingsSaveError(const QString &error);
@@ -434,6 +438,8 @@ private:
     QString m_clipboardPathOverride;
     QVector<ClipboardItem> m_clipboardItems;
     bool m_clipboardLoaded = false;
+    bool m_clipboardLoading = false;
+    quint64 m_clipboardLoadGen = 0;
     bool m_clipboardMode = false;
     bool m_emojiMode = false;
     bool m_emojiSearchActive = false;

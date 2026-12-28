@@ -13,6 +13,19 @@ FocusScope {
 
     Component.onCompleted: settingsRoot.forceActiveFocus()
 
+    onSystemApplyNoteChanged: {
+        if (systemApplyNote.length > 0)
+            applyNoteTimer.restart()
+        else
+            applyNoteTimer.stop()
+    }
+
+    Timer {
+        id: applyNoteTimer
+        interval: 2400
+        onTriggered: settingsRoot.systemApplyNote = ""
+    }
+
     property int activeTab: 0
     // Compatibility/diagnostic radius consumed by existing checks; the actual
     // window radius follows the Tinycast palette default unless overridden.

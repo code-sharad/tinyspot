@@ -28,7 +28,7 @@ Each row has a recognizable name, one useful clue such as a branch or folder, an
 | `= <expr>` or math-shaped input | Evaluate bounded arithmetic, percentages, constants/functions, base conversions, and unit/temperature conversions locally; strict 3-digit grouping at top level, comma-separated function arguments. |
 | `Escape` | Clear the open menu/action search, then the main query, then go back a screen; with nothing left, close Settings or dismiss the palette and restore focus. |
 
-A late result must never steal a manually selected row. If the target disappears, explain what changed and let the user choose again. Show “No matching windows” for a completed empty window search and “Window search unavailable” when the compositor connection is down.
+A late result must never steal a manually selected row. If the target disappears, explain what changed and let the user choose again. Show “No matching windows” for a completed empty window search and “Window search unavailable” when the compositor connection is down. Disabled sources explain that they are off and offer Settings instead of silently falling back to global results. Copy actions that stay in the launcher (calculator results, file paths, bookmark and Google URLs) keep the palette open with brief feedback; copying an emoji or clipboard entry closes the palette for the paste workflow.
 
 ## Capability map
 

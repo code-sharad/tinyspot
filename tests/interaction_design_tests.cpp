@@ -714,6 +714,145 @@ private slots:
         QTRY_COMPARE(win->activeFocusItem()->objectName(), QStringLiteral("settingsSearchInput"));
         QCOMPARE(g_qmlWarnings, 0);
     }
+
+    void clipboardLoadsAsynchronouslyAndCancelsOnHide() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString clipPath = dir.filePath(QStringLiteral("clipboard-history.json"));
+        writeFile(clipPath,
+                  R"([{"type":"text","text":"hello clipboard world"},{"type":"text","text":"second entry"}])");
+
+        Backend backend;
+        backend.setClipboardHistoryPathForTest(clipPath);
+        backend.setClipboardEnabled(true);
+        backend.setQuery(QStringLiteral("cb hello"));
+        QVERIFY(backend.clipboardMode());
+        QVERIFY(backend.clipboardLoading());
+        QCOMPARE(backend.resultCount(), 0);
+        QVERIFY(backend.emptyMessage().contains(QStringLiteral("Loading")));
+        QTRY_VERIFY(!backend.clipboardLoading());
+        QTRY_COMPARE(backend.resultCount(), 1);
+        QCOMPARE(backend.selectedEntryTitle(), QStringLiteral("hello clipboard world"));
+
+        // Hiding or locking clears pending requests so a late reply cannot repopulate state.
+        backend.clearSensitiveCaches();
+        backend.setQuery(QStringLiteral("cb hello"));
+        QVERIFY(backend.clipboardLoading());
+        backend.clearSensitiveCaches();
+        QVERIFY(!backend.clipboardLoading());
+        QVERIFY(!backend.clipboardMode());
+        QTest::qWait(80);
+        QCoreApplication::processEvents();
+        QVERIFY(!backend.clipboardMode());
+        QVERIFY(backend.query().isEmpty());
+    }
+
+    void disabledSourcePrefixesExplainAndOpenSettings() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        Backend backend(QStringLiteral("software"), Backend::Mode::Live);
+        configureLiveBackend(backend, dir.path());
+        backend.setFileSearchEnabled(false);
+        backend.setEmojiEnabled(false);
+        backend.setBookmarksEnabled(false);
+        QVERIFY(!backend.fileSearchEnabled());
+        QVERIFY(!backend.emojiEnabled());
+        QVERIFY(!backend.bookmarksEnabled());
+
+        backend.setQuery(QStringLiteral("f report"));
+        QVERIFY(backend.fileMode());
+        QCOMPARE(backend.selectedEntryTitle(), QStringLiteral("File search is off"));
+        backend.activate();
+        QVERIFY(backend.settingsOpen());
+        QVERIFY(!backend.fileSearchEnabled());
+        backend.closeSettings();
+
+        backend.setQuery(QStringLiteral("em rocket"));
+        QVERIFY(backend.emojiMode());
+        QCOMPARE(backend.selectedEntryTitle(), QStringLiteral("Emoji picker is off"));
+        backend.activate();
+        QVERIFY(backend.settingsOpen());
+        QVERIFY(!backend.emojiEnabled());
+        backend.closeSettings();
+
+        backend.setQuery(QStringLiteral("br qt"));
+        QVERIFY(backend.bookmarkMode());
+        QCOMPARE(backend.selectedEntryTitle(), QStringLiteral("Bookmark search is off"));
+        backend.activate();
+        QVERIFY(backend.settingsOpen());
+        QVERIFY(!backend.bookmarksEnabled());
+    }
+
+    void copyActionsKeepPaletteOpenWithVisibleFeedback() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        Theme theme(dir.filePath(QStringLiteral("missing.toml")));
+        theme.setThemeSelection(QStringLiteral("t3-dark"));
+        Backend backend;
+
+        g_qmlWarnings = 0;
+        g_prevHandler = qInstallMessageHandler(warningCounter);
+        auto restoreHandler = qScopeGuard([&]() { qInstallMessageHandler(g_prevHandler); });
+
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *win = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+        QVERIFY(win != nullptr);
+        win->show();
+        QVERIFY(QTest::qWaitForWindowExposed(win));
+
+        QSignalSpy dismissed(&backend, &Backend::dismissRequested);
+        backend.setQuery(QStringLiteral("12*84"));
+        QVERIFY(backend.resultCount() >= 1);
+        QCOMPARE(backend.selectedEntryKind(), QStringLiteral("CALC"));
+        auto *input = win->findChild<QQuickItem *>(QStringLiteral("searchInput"));
+        QVERIFY(input != nullptr);
+        QMetaObject::invokeMethod(win, "focusSearch");
+        QTRY_VERIFY(input->hasActiveFocus());
+        QTest::keyClick(win, Qt::Key_Return);
+        QTRY_COMPARE(backend.lastOutcome(), QStringLiteral("calc:copy-result"));
+        QCOMPARE(dismissed.count(), 0);
+        QTRY_COMPARE(win->property("hudMessage").toString(), QStringLiteral("Copied result"));
+        auto *pill = win->findChild<QQuickItem *>(QStringLiteral("statusPill"));
+        QVERIFY(pill != nullptr);
+        QTRY_VERIFY(pill->isVisible());
+        QCOMPARE(g_qmlWarnings, 0);
+    }
+
+    void settingsApplyNoteExpires() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        Theme theme(dir.filePath(QStringLiteral("missing.toml")));
+        theme.setThemeSelection(QStringLiteral("t3-dark"));
+        Backend backend;
+
+        g_qmlWarnings = 0;
+        g_prevHandler = qInstallMessageHandler(warningCounter);
+        auto restoreHandler = qScopeGuard([&]() { qInstallMessageHandler(g_prevHandler); });
+
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *win = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+        QVERIFY(win != nullptr);
+        win->show();
+        QVERIFY(QTest::qWaitForWindowExposed(win));
+
+        backend.openSettings();
+        QTRY_VERIFY(win->findChild<QQuickItem *>(QStringLiteral("settingsView")) != nullptr);
+        auto *settingsView = win->findChild<QQuickItem *>(QStringLiteral("settingsView"));
+        auto *statusNote = win->findChild<QQuickItem *>(QStringLiteral("settingsStatusNote"));
+        QVERIFY(statusNote != nullptr);
+        settingsView->setProperty("systemApplyNote", QStringLiteral("Defaults restored"));
+        QTRY_VERIFY(statusNote->isVisible());
+        QTRY_VERIFY_WITH_TIMEOUT(!statusNote->isVisible(), 4000);
+        QCOMPARE(g_qmlWarnings, 0);
+    }
 };
 
 QTEST_MAIN(InteractionDesignTests)

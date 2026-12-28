@@ -693,7 +693,7 @@ private slots:
         backend.setClipboardEnabled(true);
         backend.setQuery(QStringLiteral("cb hello"));
         QVERIFY(backend.clipboardMode());
-        QCOMPARE(backend.resultCount(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(backend.resultCount(), 1, 3000);
         QCOMPARE(backend.selectedEntryKind(), QStringLiteral("CLIP"));
         QCOMPARE(backend.selectedEntryTitle(), QStringLiteral("hello clipboard world"));
 

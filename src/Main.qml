@@ -470,6 +470,8 @@ Window {
             return "Open Settings (Ctrl+,) to choose browsers or rescan"
         if (backend.fileMode)
             return "Open Settings (Ctrl+,) to configure indexed folders"
+        if (backend.clipboardMode && backend.clipboardLoading)
+            return "Reading Omarchy's local clipboard history"
         if (backend.clipboardMode)
             return "Clipboard history reads Omarchy's local history on demand"
         if (backend.windowsAvailable)
@@ -2801,6 +2803,7 @@ Window {
 
     Rectangle {
         id: statusPill
+        objectName: "statusPill"
         readonly property string message: backend.statusBanner.length > 0
                                          ? backend.statusBanner
                                          : root.hudMessage
