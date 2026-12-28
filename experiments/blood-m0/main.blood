@@ -1,0 +1,85 @@
+namespace omarchy_launcher
+
+fn print_usage() needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("omarchy-launcher — M0 native Wayland palette (Blood 0.0.24)")
+    std.sys.Stdio.eprintln("")
+    std.sys.Stdio.eprintln("Usage:")
+    std.sys.Stdio.eprintln("  omarchy-launcher [serve] [options]   Run the warm launcher daemon")
+    std.sys.Stdio.eprintln("  omarchy-launcher toggle [options]    Toggle visibility of running daemon")
+    std.sys.Stdio.eprintln("  omarchy-launcher show [options]      Show the palette")
+    std.sys.Stdio.eprintln("  omarchy-launcher hide [options]      Hide the palette")
+    std.sys.Stdio.eprintln("  omarchy-launcher status [options]    Print daemon visibility and state")
+    std.sys.Stdio.eprintln("  omarchy-launcher stats [options]     Print open/key latency stats")
+    std.sys.Stdio.eprintln("  omarchy-launcher quit [options]      Stop the running daemon")
+    std.sys.Stdio.eprintln("  omarchy-launcher probe               Test Wayland layer-shell open/close")
+    std.sys.Stdio.eprintln("")
+    std.sys.Stdio.eprintln("Options:")
+    std.sys.Stdio.eprintln("  --socket PATH                Override Unix control socket path")
+    std.sys.Stdio.eprintln("  --surface-mode hide|recreate Compare hidden-panel reuse vs recreate")
+    std.sys.Stdio.eprintln("  --start-hidden               Start daemon without mapping the panel")
+    std.sys.Stdio.eprintln("  --dismiss-on-blur            Hide panel when keyboard focus leaves")
+    std.sys.Stdio.eprintln("  --allow-toplevel             Allow fallback when layer-shell is absent")
+    std.sys.Stdio.eprintln("  --help, -h                   Show this help")
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost, ui.WaylandHost } {
+        let args = std.os.args()
+        let cmd = "serve"
+        let cfg = RunConfig {
+            socket_path: default_socket_path()
+        }
+
+        let i: u64 = 0u64
+        while i < args.len() {
+            let a = args[i]
+            if a == "--help" || a == "-h" {
+                print_usage()
+                return 0u8
+            } else if a == "--start-hidden" {
+                cfg.start_hidden = true
+            } else if a == "--dismiss-on-blur" {
+                cfg.dismiss_on_blur = true
+            } else if a == "--allow-toplevel" {
+                cfg.allow_toplevel = true
+            } else if a == "--socket" {
+                if i + 1u64 >= args.len() {
+                    std.sys.Stdio.eprintln("error: --socket requires a path")
+                    return 1u8
+                }
+                i += 1u64
+                cfg.socket_path = args[i].clone()
+            } else if a == "--surface-mode" {
+                if i + 1u64 >= args.len() {
+                    std.sys.Stdio.eprintln("error: --surface-mode requires hide or recreate")
+                    return 1u8
+                }
+                i += 1u64
+                let m = args[i]
+                if m == "hide" {
+                    cfg.surface_mode = .Hide
+                } else if m == "recreate" {
+                    cfg.surface_mode = .Recreate
+                } else {
+                    std.sys.Stdio.eprintln("error: invalid --surface-mode '$m' (expected hide or recreate)")
+                    return 1u8
+                }
+            } else if a == "serve" || a == "toggle" || a == "show" || a == "hide" || a == "status" || a == "stats" || a == "quit" || a == "probe" {
+                cmd = a.clone()
+            } else {
+                std.sys.Stdio.eprintln("error: unknown argument '$a'")
+                print_usage()
+                return 1u8
+            }
+            i += 1u64
+        }
+
+        if cmd == "probe" {
+            return run_probe()
+        }
+        if cmd == "serve" {
+            return run_daemon(cfg)
+        }
+        send_ipc(cfg.socket_path, cmd)
+    }
+}

@@ -1,0 +1,611 @@
+namespace omarchy_launcher
+
+/// Lifecycle strategy being compared in M0.
+@derive(Copy, Eq)
+pub enum SurfaceMode {
+    Hide
+    Recreate
+}
+
+pub fn SurfaceMode.label(m: SurfaceMode) -> str {
+    match m {
+        .Hide => "hide"
+        .Recreate => "recreate"
+    }
+}
+
+/// Secondary contextual action available in the Ctrl+K drawer.
+pub struct ItemAction {
+    pub id: str
+    pub title: str
+    pub detail: str
+    pub shortcut: str
+}
+
+/// A single sample entry shown in the M0 palette.
+pub struct Entry {
+    pub id: str
+    pub kind: str
+    pub title: str
+    pub subtitle: str
+    pub verb: str
+    pub badge: str
+    pub keywords: str
+    pub actions: Vec<ItemAction>
+}
+
+/// Messages produced by view clicks or keyboard bindings.
+@derive(Copy, Eq)
+pub enum Msg {
+    Noop
+    SelectIndex(u64)
+    ActivateIndex(u64)
+    OpenActions
+    CloseActions
+    Dismiss
+    ClearQuery
+}
+
+/// What the event loop should do after processing an input or message.
+@derive(Copy, Eq)
+pub enum Outcome {
+    Stay
+    Dismiss
+    Executed
+    Quit
+}
+
+/// Rolling latency and lifecycle counters exported via the `stats` IPC command.
+pub struct Stats {
+    pub surface_mode: SurfaceMode = .Hide
+    pub layer_shell: bool = false
+    pub visible: bool = false
+    pub open_count: u64 = 0
+    pub hide_count: u64 = 0
+    pub close_count: u64 = 0
+    pub key_count: u64 = 0
+    pub last_open_us: u64 = 0
+    pub max_open_us: u64 = 0
+    pub last_key_us: u64 = 0
+    pub max_key_us: u64 = 0
+    pub open_samples_us: Vec<u64> = []
+    pub key_samples_us: Vec<u64> = []
+}
+
+pub fn Stats.new(mode: SurfaceMode) -> Stats {
+    Stats { surface_mode: mode }
+}
+
+pub fn Stats.record_open(mut st: Stats, elapsed_ns: u64) {
+    let us = elapsed_ns / 1000u64
+    st.open_count += 1u64
+    st.last_open_us = us
+    if us > st.max_open_us { st.max_open_us = us }
+    if st.open_samples_us.len() < 1024u64 {
+        st.open_samples_us.push(us)
+    }
+}
+
+pub fn Stats.record_key(mut st: Stats, elapsed_ns: u64) {
+    let us = elapsed_ns / 1000u64
+    st.key_count += 1u64
+    st.last_key_us = us
+    if us > st.max_key_us { st.max_key_us = us }
+    if st.key_samples_us.len() < 4096u64 {
+        st.key_samples_us.push(us)
+    }
+}
+
+pub fn Stats.format(st: Stats) -> str {
+    let open_med = percentile_us(st.open_samples_us, 50u64)
+    let open_p95 = percentile_us(st.open_samples_us, 95u64)
+    let key_med = percentile_us(st.key_samples_us, 50u64)
+    let key_p95 = percentile_us(st.key_samples_us, 95u64)
+    let mode_s = st.surface_mode.label()
+    let ls = if st.layer_shell { "true" } else { "false" }
+    let vis = if st.visible { "true" } else { "false" }
+    "mode=$mode_s layer_shell=$ls visible=$vis opens=${st.open_count} hides=${st.hide_count} closes=${st.close_count} open_last_us=${st.last_open_us} open_med_us=$open_med open_p95_us=$open_p95 open_max_us=${st.max_open_us} keys=${st.key_count} key_last_us=${st.last_key_us} key_med_us=$key_med key_p95_us=$key_p95 key_max_us=${st.max_key_us}"
+}
+
+/// Complete state of the M0 search palette.
+pub struct PaletteState {
+    pub query: str = ""
+    pub action_query: str = ""
+    pub actions_open: bool = false
+    pub selected: u64 = 0
+    pub action_selected: u64 = 0
+    pub last_status: str = ""
+    pub last_outcome_label: str = ""
+    pub entries: Vec<Entry> = []
+    pub filtered: Vec<u64> = []
+    pub filtered_actions: Vec<u64> = []
+    pub night_light_on: bool = false
+    pub surface_mode: SurfaceMode = .Hide
+    pub layer_shell: bool = false
+    pub key_latency_us: u64 = 0
+}
+
+pub fn sample_entries() -> Vec<Entry> {
+    let items: Vec<Entry> = []
+    items.push(Entry {
+        id: "worktree:atlas-fix-login"
+        kind: "WORKTREE"
+        title: "Atlas · fix-login"
+        subtitle: "workspace 4 · editor · ~/Work/atlas-fix-login"
+        verb: "Focus"
+        badge: "WT"
+        keywords: "atlas fix login branch editor worktree ws4"
+        actions: [
+            ItemAction { id: "focus-editor", title: "Focus editor window", detail: "Switch to workspace 4", shortcut: "Enter" }
+            ItemAction { id: "focus-terminal", title: "Focus linked terminal", detail: "Ghostty · fix-login", shortcut: "T" }
+            ItemAction { id: "open-folder", title: "Open worktree folder", detail: "~/Work/atlas-fix-login", shortcut: "O" }
+            ItemAction { id: "copy-path", title: "Copy canonical path", detail: "/home/user/Work/atlas-fix-login", shortcut: "C" }
+            ItemAction { id: "new-window", title: "Open new editor window", detail: "Explicit new instance", shortcut: "N" }
+        ]
+    })
+    items.push(Entry {
+        id: "worktree:atlas-main"
+        kind: "WORKTREE"
+        title: "Atlas · main"
+        subtitle: "workspace 2 · editor · ~/Work/atlas"
+        verb: "Focus"
+        badge: "WT"
+        keywords: "atlas main branch editor worktree ws2"
+        actions: [
+            ItemAction { id: "focus-editor", title: "Focus editor window", detail: "Switch to workspace 2", shortcut: "Enter" }
+            ItemAction { id: "focus-terminal", title: "Focus linked terminal", detail: "Ghostty · main", shortcut: "T" }
+            ItemAction { id: "open-folder", title: "Open worktree folder", detail: "~/Work/atlas", shortcut: "O" }
+            ItemAction { id: "copy-path", title: "Copy canonical path", detail: "/home/user/Work/atlas", shortcut: "C" }
+        ]
+    })
+    items.push(Entry {
+        id: "window:chrome"
+        kind: "WINDOW"
+        title: "Google Chrome"
+        subtitle: "workspace 1 · 5 tabs · localhost:3000"
+        verb: "Focus"
+        badge: "WIN"
+        keywords: "chrome browser web tabs localhost ws1"
+        actions: [
+            ItemAction { id: "focus-window", title: "Focus existing window", detail: "workspace 1", shortcut: "Enter" }
+            ItemAction { id: "new-window", title: "Open new Chrome window", detail: "Launch fresh window", shortcut: "N" }
+            ItemAction { id: "new-incognito", title: "Open incognito window", detail: "Private browsing", shortcut: "I" }
+        ]
+    })
+    items.push(Entry {
+        id: "terminal:ghostty-launcher"
+        kind: "TERMINAL"
+        title: "Ghostty · omarchy-launcher"
+        subtitle: "workspace 3 · zsh · ~/Work/omarchy-launcher"
+        verb: "Focus"
+        badge: "TERM"
+        keywords: "ghostty terminal shell zsh launcher ws3"
+        actions: [
+            ItemAction { id: "focus-term", title: "Focus terminal", detail: "workspace 3", shortcut: "Enter" }
+            ItemAction { id: "new-term", title: "Open new terminal", detail: "Same working directory", shortcut: "N" }
+            ItemAction { id: "copy-cwd", title: "Copy working directory", detail: "~/Work/omarchy-launcher", shortcut: "C" }
+        ]
+    })
+    items.push(Entry {
+        id: "omarchy:night-light"
+        kind: "OMARCHY"
+        title: "Night Light"
+        subtitle: "currently off · warm color temperature"
+        verb: "Toggle"
+        badge: "SYS"
+        keywords: "night light sunset warm hyprsunset blue omarchy toggle"
+        actions: [
+            ItemAction { id: "toggle", title: "Toggle Night Light", detail: "Switch warm tint on or off", shortcut: "Enter" }
+            ItemAction { id: "enable-warm", title: "Enable warm preset (4200K)", detail: "Explicit override", shortcut: "W" }
+            ItemAction { id: "reset-auto", title: "Reset schedule", detail: "Follow sunset schedule", shortcut: "R" }
+        ]
+    })
+    items.push(Entry {
+        id: "omarchy:theme"
+        kind: "OMARCHY"
+        title: "Theme · Catppuccin"
+        subtitle: "desktop appearance · live preview"
+        verb: "Switch"
+        badge: "SYS"
+        keywords: "theme appearance colors dark light catppuccin omarchy"
+        actions: [
+            ItemAction { id: "preview", title: "Preview theme", detail: "Apply temporarily", shortcut: "Enter" }
+            ItemAction { id: "apply", title: "Apply theme", detail: "Persist across apps", shortcut: "A" }
+            ItemAction { id: "restore", title: "Restore previous theme", detail: "Cancel preview", shortcut: "R" }
+        ]
+    })
+    items.push(Entry {
+        id: "file:invoice-q4"
+        kind: "FILE"
+        title: "Invoice Q4.pdf"
+        subtitle: "~/Documents/Finance · modified yesterday"
+        verb: "Open"
+        badge: "FILE"
+        keywords: "invoice q4 pdf document finance yesterday file"
+        actions: [
+            ItemAction { id: "open-file", title: "Open PDF", detail: "Default viewer", shortcut: "Enter" }
+            ItemAction { id: "reveal", title: "Reveal containing folder", detail: "~/Documents/Finance", shortcut: "O" }
+            ItemAction { id: "copy-path", title: "Copy file path", detail: "~/Documents/Finance/Invoice Q4.pdf", shortcut: "C" }
+        ]
+    })
+    items.push(Entry {
+        id: "launcher:settings"
+        kind: "LAUNCHER"
+        title: "Settings"
+        subtitle: "shortcut, appearance and enabled sources"
+        verb: "Open"
+        badge: "CFG"
+        keywords: "settings config preferences shortcut diagnostics ranking"
+        actions: [
+            ItemAction { id: "open-settings", title: "Open settings", detail: "Configure palette", shortcut: "Enter" }
+            ItemAction { id: "diagnostics", title: "Show renderer diagnostics", detail: "Layer-shell & GPU status", shortcut: "D" }
+            ItemAction { id: "reset-ranking", title: "Reset local ranking", detail: "Clear learned weights", shortcut: "R" }
+        ]
+    })
+    items
+}
+
+pub fn ascii_lower_byte(b: u8) -> u8 {
+    if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b }
+}
+
+pub fn to_lower_ascii(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        out.push_byte(ascii_lower_byte(s.byte(i)))
+    }
+    out.to_str() catch { Malformed => s.clone() }
+}
+
+/// Checks if all whitespace-separated query tokens match title/subtitle/keywords.
+/// Returns a positive score (higher is better) or 0 for no match.
+pub fn score_text(hay_title: str, hay_sub: str, hay_kw: str, query_lower: str) -> u64 {
+    if query_lower.is_empty() { return 100u64 }
+    let t = to_lower_ascii(hay_title)
+    let sub = to_lower_ascii(hay_sub)
+    let kw = to_lower_ascii(hay_kw)
+    let tokens = query_lower.split(" ")
+    let total: u64 = 0u64
+    let matched_any = false
+    for tok in tokens {
+        if tok.is_empty() { continue }
+        matched_any = true
+        let tok_score: u64 = 0u64
+        if t == tok {
+            tok_score = 120u64
+        } else if t.starts_with(tok) {
+            tok_score = 90u64
+        } else if t.contains(tok) {
+            tok_score = 60u64
+        } else if sub.contains(tok) {
+            tok_score = 35u64
+        } else if kw.contains(tok) {
+            tok_score = 20u64
+        } else {
+            return 0u64
+        }
+        total += tok_score
+    }
+    if !matched_any { 100u64 } else { total }
+}
+
+/// Stable insertion sort descending by score while keeping original order on ties.
+priv fn sort_pairs(mut idxs: Vec<u64>, mut scores: Vec<u64>) {
+    let n = idxs.len()
+    if n < 2u64 { return }
+    for i in 1..n {
+        let ki = idxs[i]
+        let ks = scores[i]
+        let j = i
+        while j > 0u64 && scores[j - 1u64] < ks {
+            idxs[j] = idxs[j - 1u64]
+            scores[j] = scores[j - 1u64]
+            j -= 1u64
+        }
+        idxs[j] = ki
+        scores[j] = ks
+    }
+}
+
+pub fn percentile_us(samples: [u64], pct: u64) -> u64 {
+    let n = samples.len()
+    if n == 0u64 { return 0u64 }
+    let copy: Vec<u64> = []
+    for i in 0..n {
+        copy.push(samples[i])
+    }
+    copy.sort()
+    let rank = (n * pct + 99u64) / 100u64
+    let idx = if rank == 0u64 { 0u64 } else if rank > n { n - 1u64 } else { rank - 1u64 }
+    copy[idx]
+}
+
+pub fn PaletteState.new(mode: SurfaceMode) -> PaletteState {
+    let st = PaletteState {
+        entries: sample_entries()
+        surface_mode: mode
+    }
+    st.recompute_filter()
+    st
+}
+
+pub fn PaletteState.recompute_filter(mut st: PaletteState) {
+    let prev_id = st.selected_entry_id()
+    let q = to_lower_ascii(st.query.trim())
+    let idxs: Vec<u64> = []
+    let scores: Vec<u64> = []
+    for i in 0..st.entries.len() {
+        let e = st.entries[i]
+        let sc = score_text(e.title, e.subtitle, e.keywords, q)
+        if sc > 0u64 {
+            idxs.push(i)
+            scores.push(sc)
+        }
+    }
+    sort_pairs(mut idxs, mut scores)
+    st.filtered = idxs
+    if st.filtered.is_empty() {
+        st.selected = 0u64
+    } else {
+        let restored = false
+        if !prev_id.is_empty() && !q.is_empty() {
+            for pos in 0..st.filtered.len() {
+                let e_ix = st.filtered[pos]
+                if st.entries[e_ix].id == prev_id {
+                    st.selected = pos
+                    restored = true
+                    break
+                }
+            }
+        }
+        if !restored {
+            if st.selected >= st.filtered.len() {
+                st.selected = 0u64
+            }
+        }
+    }
+    st.recompute_actions_filter()
+}
+
+pub fn PaletteState.recompute_actions_filter(mut st: PaletteState) {
+    let out: Vec<u64> = []
+    if st.filtered.is_empty() || st.selected >= st.filtered.len() {
+        st.filtered_actions = out
+        st.action_selected = 0u64
+        return
+    }
+    let e = st.entries[st.filtered[st.selected]]
+    let q = to_lower_ascii(st.action_query.trim())
+    for i in 0..e.actions.len() {
+        let act = e.actions[i]
+        if score_text(act.title, act.detail, act.id, q) > 0u64 {
+            out.push(i)
+        }
+    }
+    st.filtered_actions = out
+    if st.filtered_actions.is_empty() || st.action_selected >= st.filtered_actions.len() {
+        st.action_selected = 0u64
+    }
+}
+
+pub fn PaletteState.selected_entry_id(st: PaletteState) -> str {
+    if st.filtered.is_empty() || st.selected >= st.filtered.len() {
+        return ""
+    }
+    let e = st.entries[st.filtered[st.selected]]
+    e.id.clone()
+}
+
+pub fn PaletteState.active_query(st: PaletteState) -> str {
+    if st.actions_open { st.action_query.clone() } else { st.query.clone() }
+}
+
+pub fn PaletteState.append_char(mut st: PaletteState, ch: u32) {
+    let b = std.bytes.Bytes.with_capacity(4u64)
+    push_utf8(mut b, ch)
+    let piece = b.to_str() catch { Malformed => return }
+    if st.actions_open {
+        st.action_query.push(piece)
+        st.action_selected = 0u64
+        st.recompute_actions_filter()
+    } else {
+        st.query.push(piece)
+        st.selected = 0u64
+        st.recompute_filter()
+    }
+}
+
+pub fn PaletteState.append_text(mut st: PaletteState, text: str) {
+    let cleaned = std.bytes.Bytes.with_capacity(text.len())
+    for i in 0..text.len() {
+        let byte = text.byte(i)
+        if byte == 10u8 || byte == 13u8 || byte == 9u8 {
+            cleaned.push_byte(32u8)
+        } else if byte >= 32u8 {
+            cleaned.push_byte(byte)
+        }
+    }
+    let piece = cleaned.to_str() catch { Malformed => return }
+    if piece.is_empty() { return }
+    if st.actions_open {
+        st.action_query.push(piece)
+        st.action_selected = 0u64
+        st.recompute_actions_filter()
+    } else {
+        st.query.push(piece)
+        st.selected = 0u64
+        st.recompute_filter()
+    }
+}
+
+pub fn PaletteState.backspace(mut st: PaletteState) {
+    if st.actions_open {
+        st.action_query = pop_last_char(st.action_query)
+        st.action_selected = 0u64
+        st.recompute_actions_filter()
+    } else {
+        st.query = pop_last_char(st.query)
+        st.selected = 0u64
+        st.recompute_filter()
+    }
+}
+
+pub fn PaletteState.backspace_word(mut st: PaletteState) {
+    if st.actions_open {
+        st.action_query = pop_last_word(st.action_query)
+        st.action_selected = 0u64
+        st.recompute_actions_filter()
+    } else {
+        st.query = pop_last_word(st.query)
+        st.selected = 0u64
+        st.recompute_filter()
+    }
+}
+
+pub fn PaletteState.clear_active_query(mut st: PaletteState) {
+    if st.actions_open {
+        st.action_query = ""
+        st.action_selected = 0u64
+        st.recompute_actions_filter()
+    } else {
+        st.query = ""
+        st.selected = 0u64
+        st.recompute_filter()
+    }
+}
+
+pub fn PaletteState.move_selection(mut st: PaletteState, delta: i64) {
+    if st.actions_open {
+        let n = st.filtered_actions.len()
+        if n == 0u64 { return }
+        if delta > 0 {
+            st.action_selected = (st.action_selected + 1u64) % n
+        } else if delta < 0 {
+            st.action_selected = if st.action_selected == 0u64 { n - 1u64 } else { st.action_selected - 1u64 }
+        }
+    } else {
+        let n = st.filtered.len()
+        if n == 0u64 { return }
+        if delta > 0 {
+            st.selected = (st.selected + 1u64) % n
+        } else if delta < 0 {
+            st.selected = if st.selected == 0u64 { n - 1u64 } else { st.selected - 1u64 }
+        }
+        st.recompute_actions_filter()
+    }
+}
+
+pub fn PaletteState.open_actions(mut st: PaletteState) {
+    if st.filtered.is_empty() { return }
+    st.actions_open = true
+    st.action_query = ""
+    st.action_selected = 0u64
+    st.recompute_actions_filter()
+}
+
+pub fn PaletteState.close_actions(mut st: PaletteState) {
+    st.actions_open = false
+    st.action_query = ""
+    st.action_selected = 0u64
+}
+
+/// Escape closes the Ctrl+K drawer first; otherwise signals palette dismissal.
+pub fn PaletteState.press_escape(mut st: PaletteState) -> Outcome {
+    if st.actions_open {
+        st.close_actions()
+        return .Stay
+    }
+    st.last_outcome_label = "dismissed"
+    .Dismiss
+}
+
+/// Enter runs the highlighted primary entry or secondary action.
+pub fn PaletteState.press_enter(mut st: PaletteState) -> Outcome {
+    if st.filtered.is_empty() || st.selected >= st.filtered.len() {
+        return .Stay
+    }
+    let e_idx = st.filtered[st.selected]
+    let e_id = st.entries[e_idx].id.clone()
+    let e_title = st.entries[e_idx].title.clone()
+    let e_verb = st.entries[e_idx].verb.clone()
+    if st.actions_open {
+        if st.filtered_actions.is_empty() || st.action_selected >= st.filtered_actions.len() {
+            return .Stay
+        }
+        let a_idx = st.filtered_actions[st.action_selected]
+        let act_id = st.entries[e_idx].actions[a_idx].id.clone()
+        let act_title = st.entries[e_idx].actions[a_idx].title.clone()
+        st.last_status = "$act_title · $e_title"
+        st.last_outcome_label = "$e_id:$act_id"
+        if e_id == "omarchy:night-light" && act_id == "toggle" {
+            st.toggle_night_light()
+        }
+        st.close_actions()
+        return .Executed
+    }
+    if e_id == "omarchy:night-light" {
+        st.toggle_night_light()
+    }
+    st.last_status = "$e_verb · $e_title"
+    st.last_outcome_label = "$e_id:primary"
+    .Executed
+}
+
+pub fn PaletteState.toggle_night_light(mut st: PaletteState) {
+    st.night_light_on = !st.night_light_on
+    for i in 0..st.entries.len() {
+        if st.entries[i].id == "omarchy:night-light" {
+            st.entries[i].subtitle = if st.night_light_on {
+                "currently on · warm color temperature (4200K)"
+            } else {
+                "currently off · warm color temperature"
+            }
+            break
+        }
+    }
+}
+
+pub fn PaletteState.reset_for_open(mut st: PaletteState) {
+    st.query = ""
+    st.action_query = ""
+    st.actions_open = false
+    st.selected = 0u64
+    st.action_selected = 0u64
+    st.recompute_filter()
+}
+
+pub fn push_utf8(mut out: std.bytes.Bytes, cp: u32) {
+    if cp < 0x80u32 {
+        out.push_byte(cp.to_u8())
+    } else if cp < 0x800u32 {
+        out.push_byte((0xC0u32 | (cp >> 6u32)).to_u8())
+        out.push_byte((0x80u32 | (cp & 0x3Fu32)).to_u8())
+    } else if cp < 0x10000u32 {
+        out.push_byte((0xE0u32 | (cp >> 12u32)).to_u8())
+        out.push_byte((0x80u32 | ((cp >> 6u32) & 0x3Fu32)).to_u8())
+        out.push_byte((0x80u32 | (cp & 0x3Fu32)).to_u8())
+    } else if cp <= 0x10FFFFu32 {
+        out.push_byte((0xF0u32 | (cp >> 18u32)).to_u8())
+        out.push_byte((0x80u32 | ((cp >> 12u32) & 0x3Fu32)).to_u8())
+        out.push_byte((0x80u32 | ((cp >> 6u32) & 0x3Fu32)).to_u8())
+        out.push_byte((0x80u32 | (cp & 0x3Fu32)).to_u8())
+    }
+}
+
+pub fn pop_last_char(s: str) -> str {
+    let n = s.len()
+    if n == 0u64 { return "" }
+    let end = s.floor_char_boundary(n - 1u64)
+    s[0..end].clone()
+}
+
+pub fn pop_last_word(s: str) -> str {
+    let i = s.len()
+    while i > 0u64 && s.byte(i - 1u64) == 32u8 {
+        i -= 1u64
+    }
+    while i > 0u64 && s.byte(i - 1u64) != 32u8 {
+        i -= 1u64
+    }
+    if i == 0u64 { "" } else { s[0..i].clone() }
+}

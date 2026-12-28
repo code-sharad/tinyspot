@@ -1,0 +1,140 @@
+namespace omarchy_launcher
+
+test "sample dataset has eight entries and atlas worktrees" {
+    let st = PaletteState.new(.Hide)
+    assert(st.entries.len() == 8u64)
+    assert(st.filtered.len() == 8u64)
+    assert(st.selected == 0u64)
+    assert(st.selected_entry_id() == "worktree:atlas-fix-login")
+}
+
+test "filtering narrows to matching entries and ranks prefix first" {
+    let st = PaletteState.new(.Hide)
+    st.append_text("atl")
+    assert(st.filtered.len() == 2u64)
+    assert(st.selected_entry_id() == "worktree:atlas-fix-login")
+
+    st.append_text(" main")
+    assert(st.filtered.len() == 1u64)
+    assert(st.selected_entry_id() == "worktree:atlas-main")
+}
+
+test "filtering is case-insensitive and handles empty matches" {
+    let st = PaletteState.new(.Hide)
+    st.append_text("PDF")
+    assert(st.filtered.len() == 1u64)
+    assert(st.selected_entry_id() == "file:invoice-q4")
+
+    st.clear_active_query()
+    st.append_text("zzzzzz")
+    assert(st.filtered.len() == 0u64)
+    assert(st.selected_entry_id() == "")
+}
+
+test "arrow selection wraps cleanly in results" {
+    let st = PaletteState.new(.Hide)
+    st.move_selection(-1)
+    assert(st.selected == 7u64)
+    st.move_selection(1)
+    assert(st.selected == 0u64)
+    st.move_selection(1)
+    assert(st.selected == 1u64)
+}
+
+test "ctrl+k opens actions, filters them, and escape steps back first" {
+    let st = PaletteState.new(.Hide)
+    let (h1, o1) = handle_key_event(mut st, ui.engine.HostEvent { kind: EV_KEY, mods: MOD_PRIMARY, a: 107, b: 0, t_ns: 1u64 }, .None)
+    assert(h1)
+    assert(o1 == .Stay)
+    assert(st.actions_open)
+    assert(st.filtered_actions.len() == 5u64)
+
+    st.append_text("term")
+    assert(st.filtered_actions.len() == 1u64)
+
+    // First Escape closes action drawer without dismissing palette
+    let (h2, o2) = handle_key_event(mut st, ui.engine.HostEvent { kind: EV_KEY, mods: 0u32, a: KEY_ESCAPE, b: 0, t_ns: 2u64 }, .None)
+    assert(h2)
+    assert(o2 == .Stay)
+    assert(!st.actions_open)
+
+    // Second Escape dismisses the palette
+    let (h3, o3) = handle_key_event(mut st, ui.engine.HostEvent { kind: EV_KEY, mods: 0u32, a: KEY_ESCAPE, b: 0, t_ns: 3u64 }, .None)
+    assert(h3)
+    assert(o3 == .Dismiss)
+}
+
+test "enter executes night light toggle and updates subtitle" {
+    let st = PaletteState.new(.Hide)
+    st.append_text("night light")
+    assert(st.filtered.len() == 1u64)
+    assert(!st.night_light_on)
+
+    let outcome = st.press_enter()
+    assert(outcome == .Executed)
+    assert(st.night_light_on)
+    assert(st.entries[st.filtered[0]].subtitle.contains("currently on"))
+}
+
+test "ctrl+backspace deletes previous word and handles unicode text" {
+    let st = PaletteState.new(.Hide)
+    st.append_text("atlas café")
+    assert(st.query == "atlas café")
+    let (h1, _) = handle_key_event(mut st, ui.engine.HostEvent { kind: EV_KEY, mods: MOD_PRIMARY, a: KEY_BACKSPACE, b: 0, t_ns: 1u64 }, .None)
+    assert(h1)
+    assert(st.query == "atlas ")
+    st.backspace()
+    assert(st.query == "atlas")
+}
+
+test "paste via ctrl+v normalizes newlines and preserves query" {
+    let st = PaletteState.new(.Hide)
+    let (h, o) = handle_key_event(mut st, ui.engine.HostEvent { kind: EV_KEY, mods: MOD_PRIMARY, a: 118, b: 0, t_ns: 1u64 }, .Some("atlas\nmain"))
+    assert(h)
+    assert(o == .Stay)
+    assert(st.query == "atlas main")
+    assert(st.filtered.len() == 1u64)
+    assert(st.selected_entry_id() == "worktree:atlas-main")
+}
+
+test "100 simulated open type dismiss cycles preserve zero drift" {
+    let st = PaletteState.new(.Hide)
+    for _ in 0..100 {
+        st.reset_for_open()
+        assert(st.query == "")
+        assert(!st.actions_open)
+        assert(st.selected == 0u64)
+        st.append_char('a')
+        st.append_char('t')
+        st.append_char('l')
+        assert(st.filtered.len() == 2u64)
+        assert(st.selected_entry_id() == "worktree:atlas-fix-login")
+        st.move_selection(1)
+        assert(st.selected_entry_id() == "worktree:atlas-main")
+        assert(st.press_escape() == .Dismiss)
+    }
+}
+
+test "percentile stats compute median and p95 cleanly" {
+    let st = Stats.new(.Hide)
+    for i in 1..=100 {
+        st.record_open(i * 1000u64)
+    }
+    assert(st.open_count == 100u64)
+    assert(percentile_us(st.open_samples_us, 50u64) == 50u64)
+    assert(percentile_us(st.open_samples_us, 95u64) == 95u64)
+}
+
+test "headless scene renders palette and actions view without error" {
+    let st = PaletteState.new(.Hide)
+    let sh = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<Msg>(1024u64, PANEL_W, PANEL_H)
+    let text = ui.OutlineText {}
+    let _ = scene.step_outline_with(st, mut sh, text, draw_palette)
+    assert(scene.node_count() > 20u64)
+
+    st.open_actions()
+    scene.invalidate()
+    let _ = scene.step_outline_with(st, mut sh, text, draw_palette)
+    assert(scene.node_count() > 15u64)
+}

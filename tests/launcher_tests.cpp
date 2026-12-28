@@ -1,0 +1,219 @@
+#include "backend.h"
+#include "ipc.h"
+#include "theme.h"
+
+#include <QFile>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QtGlobal>
+
+namespace {
+
+int g_qmlWarnings = 0;
+QtMessageHandler g_prevHandler = nullptr;
+
+void warningCounter(QtMsgType type, const QMessageLogContext &ctx, const QString &msg) {
+    if (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg) {
+        if (msg.contains(QLatin1String("QML"), Qt::CaseInsensitive) ||
+            msg.contains(QLatin1String("qrc:/Main.qml"), Qt::CaseInsensitive)) {
+            ++g_qmlWarnings;
+        }
+    }
+    if (g_prevHandler)
+        g_prevHandler(type, ctx, msg);
+}
+
+} // namespace
+
+class LauncherTests : public QObject {
+    Q_OBJECT
+
+private slots:
+    void sampleDatasetAndFiltering() {
+        Backend b;
+        QCOMPARE(b.resultCount(), 8);
+        QCOMPARE(b.selectedIndex(), 0);
+        QCOMPARE(b.selectedEntryId(), QStringLiteral("worktree:atlas-fix-login"));
+
+        b.setQuery(QStringLiteral("atl"));
+        QCOMPARE(b.resultCount(), 2);
+        QCOMPARE(b.selectedEntryId(), QStringLiteral("worktree:atlas-fix-login"));
+
+        b.setQuery(QStringLiteral("atl main"));
+        QCOMPARE(b.resultCount(), 1);
+        QCOMPARE(b.selectedEntryId(), QStringLiteral("worktree:atlas-main"));
+
+        b.setQuery(QStringLiteral("PDF"));
+        QCOMPARE(b.resultCount(), 1);
+        QCOMPARE(b.selectedEntryId(), QStringLiteral("file:invoice-q4"));
+
+        b.setQuery(QStringLiteral("zzzzzz"));
+        QCOMPARE(b.resultCount(), 0);
+        QCOMPARE(b.selectedEntryId(), QString());
+    }
+
+    void selectionWrapAndActionsDrawer() {
+        Backend b;
+        b.moveSelection(-1);
+        QCOMPARE(b.selectedIndex(), 7);
+        b.moveSelection(1);
+        QCOMPARE(b.selectedIndex(), 0);
+        b.moveSelection(1);
+        QCOMPARE(b.selectedIndex(), 1);
+
+        b.setSelectedIndex(0);
+        b.openActions();
+        QVERIFY(b.actionsOpen());
+        QCOMPARE(b.actionCount(), 5);
+
+        b.setActionQuery(QStringLiteral("term"));
+        QCOMPARE(b.actionCount(), 1);
+
+        // First Escape closes action drawer without dismissing.
+        int dismissed = 0;
+        connect(&b, &Backend::dismissRequested, this, [&]() { ++dismissed; });
+        b.pressEscape();
+        QVERIFY(!b.actionsOpen());
+        QCOMPARE(dismissed, 0);
+
+        // Second Escape dismisses the palette.
+        b.pressEscape();
+        QCOMPARE(dismissed, 1);
+    }
+
+    void nightLightAndWordDeleteAndPaste() {
+        Backend b;
+        b.setQuery(QStringLiteral("night light"));
+        QCOMPARE(b.resultCount(), 1);
+        QVERIFY(!b.nightLightOn());
+        b.activate();
+        QVERIFY(b.nightLightOn());
+
+        b.resetForOpen();
+        b.appendNormalizedText(QStringLiteral("atlas\nmain"));
+        QCOMPARE(b.query(), QStringLiteral("atlas main"));
+        QCOMPARE(b.resultCount(), 1);
+        b.backspaceWord();
+        QCOMPARE(b.query(), QStringLiteral("atlas "));
+    }
+
+    void hundredCyclesAndPercentiles() {
+        Backend b;
+        for (int i = 0; i < 100; ++i) {
+            b.resetForOpen();
+            QCOMPARE(b.query(), QString());
+            QVERIFY(!b.actionsOpen());
+            b.setQuery(QStringLiteral("atl"));
+            QCOMPARE(b.resultCount(), 2);
+            b.moveSelection(1);
+            QCOMPARE(b.selectedEntryId(), QStringLiteral("worktree:atlas-main"));
+            b.pressEscape();
+        }
+        QVector<quint64> samples;
+        for (quint64 i = 1; i <= 100; ++i)
+            samples.push_back(i * 1000);
+        QCOMPARE(Backend::percentileUs(samples, 50), quint64(50000));
+        QCOMPARE(Backend::percentileUs(samples, 95), quint64(95000));
+    }
+
+    void themeParsesOmarchyColorsToml() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(QStringLiteral("colors.toml"));
+        QFile f(file);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+        f.write("mode = \"light\"\naccent = \"#1e66f5\" # blue\nbackground = #eff1f5\nforeground = \"#4c4f69\"\n");
+        f.close();
+
+        Theme theme(file);
+        QVERIFY(theme.light());
+        QCOMPARE(theme.accent(), QColor(QStringLiteral("#1e66f5")));
+        QCOMPARE(theme.background(), QColor(QStringLiteral("#eff1f5")));
+        QCOMPARE(theme.foreground(), QColor(QStringLiteral("#4c4f69")));
+    }
+
+    void actionShortcutsWorkViaAltWithoutBreakingFilter() {
+        Backend b;
+        b.setQuery(QStringLiteral("chrome"));
+        QCOMPARE(b.resultCount(), 1);
+        b.openActions();
+        QVERIFY(b.actionsOpen());
+
+        // Plain typing still filters the action list instead of firing prematurely.
+        b.setActionQuery(QStringLiteral("inc"));
+        QCOMPARE(b.actionCount(), 1);
+        QVERIFY(b.actionsOpen());
+
+        // Alt+I executes incognito immediately.
+        QVERIFY(b.triggerActionShortcut(QStringLiteral("I")));
+        QCOMPARE(b.lastOutcome(), QStringLiteral("window:chrome:new-incognito"));
+        QVERIFY(!b.actionsOpen());
+
+        // Alt+N works even when the action filter would have hidden it.
+        b.openActions();
+        b.setActionQuery(QStringLiteral("inc"));
+        QVERIFY(b.triggerActionShortcut(QStringLiteral("n")));
+        QCOMPARE(b.lastOutcome(), QStringLiteral("window:chrome:new-window"));
+        QVERIFY(!b.actionsOpen());
+    }
+
+    void qmlWindowLoadsAndHandlesKeysWithoutWarnings() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        Theme theme(dir.filePath(QStringLiteral("missing.toml")));
+        Backend backend(QStringLiteral("software"));
+
+        g_qmlWarnings = 0;
+        g_prevHandler = qInstallMessageHandler(warningCounter);
+
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
+
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *win = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+        QVERIFY(win != nullptr);
+        win->show();
+        QVERIFY(QTest::qWaitForWindowExposed(win));
+
+        auto *input = win->findChild<QQuickItem *>(QStringLiteral("searchInput"));
+        QVERIFY(input != nullptr);
+        QMetaObject::invokeMethod(win, "focusSearch");
+        QTRY_VERIFY(input->hasActiveFocus());
+
+        QTest::keyClick(win, Qt::Key_A);
+        QTest::keyClick(win, Qt::Key_T);
+        QTest::keyClick(win, Qt::Key_L);
+        QCOMPARE(backend.query(), QStringLiteral("atl"));
+        QCOMPARE(backend.resultCount(), 2);
+
+        QTest::keyClick(win, Qt::Key_Down);
+        QCOMPARE(backend.selectedEntryId(), QStringLiteral("worktree:atlas-main"));
+
+        QTest::keyClick(win, Qt::Key_K, Qt::ControlModifier);
+        QVERIFY(backend.actionsOpen());
+
+        QTest::keyClick(win, Qt::Key_Escape);
+        QVERIFY(!backend.actionsOpen());
+
+        // Verify Alt+I runs Chrome's incognito action directly in QML.
+        backend.resetForOpen();
+        backend.setQuery(QStringLiteral("chrome"));
+        QTest::keyClick(win, Qt::Key_K, Qt::ControlModifier);
+        QVERIFY(backend.actionsOpen());
+        QTest::keyClick(win, Qt::Key_I, Qt::AltModifier);
+        QCOMPARE(backend.lastOutcome(), QStringLiteral("window:chrome:new-incognito"));
+        QVERIFY(!backend.actionsOpen());
+
+        qInstallMessageHandler(g_prevHandler);
+        QCOMPARE(g_qmlWarnings, 0);
+    }
+};
+
+QTEST_MAIN(LauncherTests)
+#include "launcher_tests.moc"

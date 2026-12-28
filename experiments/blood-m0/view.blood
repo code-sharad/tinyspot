@@ -1,0 +1,306 @@
+namespace omarchy_launcher
+
+fn col_rgb(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }
+fn col_rgba(rgb: u32, a: f32) -> ui.Color { ui.Color.from_rgb(rgb, a) }
+
+fn badge_bg(kind: str) -> u32 {
+    if kind == "WORKTREE" { 0x1f334bu32 }
+    else if kind == "WINDOW" { 0x263532u32 }
+    else if kind == "TERMINAL" { 0x2f2a42u32 }
+    else if kind == "OMARCHY" { 0x3c2e24u32 }
+    else if kind == "FILE" { 0x352938u32 }
+    else { 0x292d38u32 }
+}
+
+fn badge_fg(kind: str) -> u32 {
+    if kind == "WORKTREE" { 0x89b4fau32 }
+    else if kind == "WINDOW" { 0x94e2d5u32 }
+    else if kind == "TERMINAL" { 0xcba6f7u32 }
+    else if kind == "OMARCHY" { 0xfab387u32 }
+    else if kind == "FILE" { 0xf5c2e7u32 }
+    else { 0xbac2deu32 }
+}
+
+fn draw_key_hint(mut v: ui.View<Msg>, key: str, cap: str, desc: str) {
+    let pill = v.style(ui.Style {
+        bg: .Some(col_rgb(0x23242du32))
+        border_w: 1.0
+        border: .Some(col_rgb(0x343646u32))
+        color: .Some(col_rgb(0xcdd6f4u32))
+        font: ui.Font.sized(11.0, ui.FACE_MONO)
+        pad: ui.Insets.xy(6.0, 2.0)
+        radius: 4.0
+    })
+    let lbl = v.style(ui.Style {
+        color: .Some(col_rgb(0x7f849cu32))
+        font: ui.Font.sized(11.5, ui.FACE_REGULAR)
+    })
+    v.row(key, ui.Box { w: .Hug, h: .Hug, gap: 5.0, align: .Center }) { mut v =>
+        v.text("${key}_cap", cap, pill)
+        v.text("${key}_desc", desc, lbl)
+    }
+}
+
+fn draw_search_bar(s: PaletteState, mut v: ui.View<Msg>) {
+    let bar = v.style(ui.Style {
+        bg: .Some(col_rgb(0x1b1c24u32))
+        border_w: 1.0
+        border: .Some(col_rgb(if s.actions_open { 0x89b4fau32 } else { 0x2e3040u32 }))
+        radius: 10.0
+        pad: ui.Insets.xy(14.0, 10.0)
+    })
+    let prompt_st = v.style(ui.Style {
+        color: .Some(col_rgb(if s.actions_open { 0xcba6f7u32 } else { 0x89b4fau32 }))
+        font: ui.Font.sized(16.0, ui.FACE_BOLD)
+    })
+    let q = s.active_query()
+    let has_q = !q.is_empty()
+    let placeholder = if s.actions_open {
+        "Filter actions..."
+    } else {
+        "Search apps, windows, worktrees, commands..."
+    }
+    let query_st = v.style(ui.Style {
+        color: .Some(col_rgb(if has_q { 0xf5f5f7u32 } else { 0x6c7086u32 }))
+        font: ui.Font.sized(16.0, ui.FACE_REGULAR)
+    })
+    let caret_st = v.style(ui.Style {
+        bg: .Some(col_rgb(0x89b4fau32))
+        radius: 1.0
+    })
+    let count_n = if s.actions_open { s.filtered_actions.len() } else { s.filtered.len() }
+    let count_st = v.style(ui.Style {
+        bg: .Some(col_rgb(0x23242du32))
+        color: .Some(col_rgb(0x9399b2u32))
+        font: ui.Font.sized(11.0, ui.FACE_MONO)
+        pad: ui.Insets.xy(7.0, 3.0)
+        radius: 5.0
+    })
+    let badge_label = if s.actions_open { "ACTIONS" } else { "$count_n" }
+
+    v.row("search_bar", ui.Box { style: bar, h: .Fixed(46.0), gap: 10.0, align: .Center }) { mut v =>
+        v.text("prompt", if s.actions_open { "›" } else { "⌕" }, prompt_st)
+        v.row("query_wrap", ui.Box { w: .Fill, h: .Hug, gap: 1.0, align: .Center }) { mut v =>
+            if has_q {
+                v.text_box("query_text", q, .Hug, .Hug, query_st)
+                v.spacer_styled("caret", .Fixed(2.0), .Fixed(19.0), caret_st)
+            } else {
+                v.spacer_styled("caret", .Fixed(2.0), .Fixed(19.0), caret_st)
+                v.text_box("query_placeholder", placeholder, .Fill, .Hug, query_st)
+            }
+        }
+        v.text("match_count", badge_label, count_st)
+    }
+}
+
+fn draw_entry_row(s: PaletteState, pos: u64, mut v: ui.View<Msg>) {
+    let entry_idx = s.filtered[pos]
+    let e = s.entries[entry_idx]
+    let selected = pos == s.selected
+    let row_st = v.style(ui.Style {
+        bg: .Some(if selected { col_rgb(0x252836u32) } else { col_rgba(0x16171du32, 0.0) })
+        hover_bg: .Some(col_rgb(0x20222eu32))
+        border_w: if selected { 1.0 } else { 0.0 }
+        border: .Some(col_rgb(0x3a405au32))
+        radius: 8.0
+        pad: ui.Insets.xy(10.0, 8.0)
+    })
+    let badge_st = v.style(ui.Style {
+        bg: .Some(col_rgb(badge_bg(e.kind)))
+        color: .Some(col_rgb(badge_fg(e.kind)))
+        font: ui.Font.aligned(10.0, ui.FACE_SEMIBOLD, .Center)
+        pad: ui.Insets.xy(6.0, 4.0)
+        radius: 5.0
+    })
+    let title_st = v.style(ui.Style {
+        color: .Some(col_rgb(if selected { 0xffffffu32 } else { 0xe6e8f0u32 }))
+        font: ui.Font.sized(14.0, if selected { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM })
+    })
+    let sub_st = v.style(ui.Style {
+        color: .Some(col_rgb(if selected { 0xa6adc8u32 } else { 0x7f849cu32 }))
+        font: ui.Font.sized(12.0, ui.FACE_REGULAR)
+    })
+    let verb_st = v.style(ui.Style {
+        bg: .Some(if selected { col_rgb(0x31364au32) } else { col_rgba(0x000000u32, 0.0) })
+        color: .Some(col_rgb(if selected { 0x89b4fau32 } else { 0x6c7086u32 }))
+        font: ui.Font.aligned(11.5, ui.FACE_MEDIUM, .Right)
+        pad: ui.Insets.xy(8.0, 3.0)
+        radius: 5.0
+    })
+
+    v.row("row_${e.id}", ui.Box { style: row_st, h: .Fixed(46.0), gap: 11.0, align: .Center }) { mut v =>
+        v.on_click(.ActivateIndex(pos))
+        v.text_box("badge_${e.id}", e.badge, .Fixed(42.0), .Hug, badge_st)
+        v.col("meta_${e.id}", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }) { mut v =>
+            v.text_box("title_${e.id}", e.title, .Fill, .Hug, title_st)
+            v.text_box("sub_${e.id}", e.subtitle, .Fill, .Hug, sub_st)
+        }
+        v.text_box("verb_${e.id}", e.verb, .Hug, .Hug, verb_st)
+    }
+}
+
+fn draw_actions_view(s: PaletteState, mut v: ui.View<Msg>) {
+    if s.filtered.is_empty() || s.selected >= s.filtered.len() {
+        return
+    }
+    let e = s.entries[s.filtered[s.selected]]
+    let header_st = v.style(ui.Style {
+        color: .Some(col_rgb(0x89b4fau32))
+        font: ui.Font.sized(11.5, ui.FACE_SEMIBOLD)
+        pad: ui.Insets.xy(8.0, 2.0)
+    })
+    let empty_st = v.style(ui.Style {
+        color: .Some(col_rgb(0x7f849cu32))
+        font: ui.Font.aligned(13.0, ui.FACE_REGULAR, .Center)
+        pad: ui.Insets.all(24.0)
+    })
+
+    v.text("actions_hdr", "ACTIONS FOR  ${e.title}", header_st)
+    if s.filtered_actions.is_empty() {
+        v.text_box("no_actions", "No matching actions", .Fill, .Hug, empty_st)
+        return
+    }
+    for pos in 0..s.filtered_actions.len() {
+        let act = e.actions[s.filtered_actions[pos]]
+        let selected = pos == s.action_selected
+        let row_st = v.style(ui.Style {
+            bg: .Some(if selected { col_rgb(0x252836u32) } else { col_rgba(0x16171du32, 0.0) })
+            hover_bg: .Some(col_rgb(0x20222eu32))
+            border_w: if selected { 1.0 } else { 0.0 }
+            border: .Some(col_rgb(0xcba6f7u32))
+            radius: 8.0
+            pad: ui.Insets.xy(12.0, 8.0)
+        })
+        let title_st = v.style(ui.Style {
+            color: .Some(col_rgb(if selected { 0xffffffu32 } else { 0xe6e8f0u32 }))
+            font: ui.Font.sized(13.5, if selected { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM })
+        })
+        let detail_st = v.style(ui.Style {
+            color: .Some(col_rgb(0x7f849cu32))
+            font: ui.Font.sized(11.5, ui.FACE_REGULAR)
+        })
+        let sc_st = v.style(ui.Style {
+            bg: .Some(col_rgb(0x23242du32))
+            color: .Some(col_rgb(0xcba6f7u32))
+            font: ui.Font.aligned(11.0, ui.FACE_MONO, .Center)
+            pad: ui.Insets.xy(7.0, 2.0)
+            radius: 4.0
+        })
+        v.row("act_${act.id}", ui.Box { style: row_st, h: .Fixed(44.0), gap: 10.0, align: .Center }) { mut v =>
+            v.on_click(.ActivateIndex(pos))
+            v.col("act_meta_${act.id}", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }) { mut v =>
+                v.text_box("act_t_${act.id}", act.title, .Fill, .Hug, title_st)
+                v.text_box("act_d_${act.id}", act.detail, .Fill, .Hug, detail_st)
+            }
+            v.text_box("act_k_${act.id}", act.shortcut, .Hug, .Hug, sc_st)
+        }
+    }
+}
+
+fn draw_footer(s: PaletteState, mut v: ui.View<Msg>) {
+    let divider_st = v.style(ui.Style { bg: .Some(col_rgb(0x282a36u32)) })
+    let status_st = v.style(ui.Style {
+        color: .Some(col_rgb(0x6c7086u32))
+        font: ui.Font.aligned(11.0, ui.FACE_MONO, .Right)
+    })
+    let mode_txt = if !s.last_status.is_empty() {
+        s.last_status.clone()
+    } else if s.key_latency_us > 0u64 {
+        "${s.surface_mode.label()} · key ${s.key_latency_us} µs"
+    } else {
+        "M0 · ${s.surface_mode.label()} · ${if s.layer_shell { "layer-shell" } else { "toplevel" }}"
+    }
+
+    v.spacer_styled("footer_div", .Fill, .Fixed(1.0), divider_st)
+    v.row("footer", ui.Box { h: .Fixed(26.0), gap: 12.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+        v.row("hints", ui.Box { w: .Hug, h: .Hug, gap: 12.0, align: .Center }) { mut v =>
+            draw_key_hint(mut v, "h_nav", "↑↓", "Select")
+            draw_key_hint(mut v, "h_ent", "Enter", if s.actions_open { "Run" } else { "Open" })
+            if s.actions_open {
+                draw_key_hint(mut v, "h_esc", "Esc", "Back")
+            } else {
+                draw_key_hint(mut v, "h_act", "Ctrl+K", "Actions")
+                draw_key_hint(mut v, "h_esc", "Esc", "Close")
+            }
+        }
+        v.text_box("footer_status", mode_txt, .Hug, .Hug, status_st)
+    }
+}
+
+/// Renders the entire M0 search palette.
+pub fn draw_palette(s: PaletteState, mut v: ui.View<Msg>) {
+    let shell_st = v.style(ui.Style {
+        bg: .Some(col_rgb(0x16171du32))
+        border_w: 1.0
+        border: .Some(col_rgb(0x323446u32))
+        radius: 14.0
+        pad: ui.Insets.all(14.0)
+    })
+    let empty_st = v.style(ui.Style {
+        color: .Some(col_rgb(0x7f849cu32))
+        font: ui.Font.aligned(13.5, ui.FACE_REGULAR, .Center)
+        pad: ui.Insets.all(32.0)
+    })
+
+    v.col("palette", ui.Box { style: shell_st, w: .Fill, h: .Fill, gap: 10.0 }) { mut v =>
+        draw_search_bar(s, mut v)
+        v.col("results_area", ui.Box { w: .Fill, h: .Fill, gap: 3.0 }) { mut v =>
+            if s.actions_open {
+                draw_actions_view(s, mut v)
+            } else if s.filtered.is_empty() {
+                v.text_box("empty", "No matching entries for \"${s.query}\"", .Fill, .Hug, empty_st)
+            } else {
+                for pos in 0..s.filtered.len() {
+                    draw_entry_row(s, pos, mut v)
+                }
+            }
+        }
+        draw_footer(s, mut v)
+    }
+}
+
+/// Pure update function used by both headless tests and the live Wayland loop.
+pub fn update_palette(mut s: PaletteState, move msg: Msg) -> Outcome {
+    match move msg {
+        .Noop => .Stay
+        .SelectIndex(ix) => {
+            if s.actions_open {
+                if ix < s.filtered_actions.len() { s.action_selected = ix }
+            } else {
+                if ix < s.filtered.len() {
+                    s.selected = ix
+                    s.recompute_actions_filter()
+                }
+            }
+            .Stay
+        }
+        .ActivateIndex(ix) => {
+            if s.actions_open {
+                if ix < s.filtered_actions.len() {
+                    s.action_selected = ix
+                    return s.press_enter()
+                }
+            } else {
+                if ix < s.filtered.len() {
+                    s.selected = ix
+                    s.recompute_actions_filter()
+                    return s.press_enter()
+                }
+            }
+            .Stay
+        }
+        .OpenActions => {
+            s.open_actions()
+            .Stay
+        }
+        .CloseActions => {
+            s.close_actions()
+            .Stay
+        }
+        .Dismiss => s.press_escape()
+        .ClearQuery => {
+            s.clear_active_query()
+            .Stay
+        }
+    }
+}

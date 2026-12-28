@@ -1,0 +1,581 @@
+namespace omarchy_launcher
+
+const EV_KEY: u32 = 7u32
+const EV_TEXT: u32 = 8u32
+const EV_QUIT: u32 = 10u32
+const EV_BLUR: u32 = 12u32
+const EV_FOCUS: u32 = 13u32
+const EV_IPC_WAKE: u32 = 100u32
+
+// Linux backend modifier mapping (pkg/ui/linux/shell_linux.c):
+//   MOD_PRIMARY (1) = physical Ctrl
+//   MOD_SHIFT   (2) = Shift
+//   MOD_ALT     (4) = Alt
+//   MOD_SUPER   (8) = physical Super/Logo
+//   MOD_REPEAT (16) = key repeat
+const MOD_PRIMARY: u32 = 1u32
+const MOD_SUPER: u32 = 8u32
+
+const KEY_TAB: i32 = 9
+const KEY_ENTER: i32 = 13
+const KEY_ESCAPE: i32 = 27
+const KEY_BACKSPACE: i32 = 127
+const KEY_UP: i32 = 0xF700
+const KEY_DOWN: i32 = 0xF701
+
+const PANEL_W: f32 = 680.0
+const PANEL_H: f32 = 492.0
+
+pub struct RunConfig {
+    pub socket_path: str
+    pub surface_mode: SurfaceMode = .Hide
+    pub start_hidden: bool = false
+    pub allow_toplevel: bool = false
+    pub dismiss_on_blur: bool = false
+}
+
+pub fn default_socket_path() -> str needs { std.sys.Env } {
+    if std.sys.Env.var("XDG_RUNTIME_DIR") is .Some(dir) {
+        if !dir.is_empty() {
+            return "$dir/omarchy-launcher.sock"
+        }
+    }
+    "/tmp/omarchy-launcher.sock"
+}
+
+fn open_palette_window(allow_toplevel: bool, start_hidden: bool) -> (Option<ui.Window>, u8) needs { ui.WindowHost, ui.WaylandHost, std.sys.Stdio } {
+    let win = ui.Window.open_layer(
+        PANEL_W,
+        PANEL_H,
+        "Omarchy Launcher",
+        .Dark,
+        .FloatingPanel { start_hidden, focus: .Activating },
+        ui.WaylandOptions {
+            layer: .Some(.Overlay)
+            exclusive_zone: 0
+            keyboard: .Exclusive
+        },
+    )
+    if !win.is_open() {
+        std.sys.Stdio.eprintln("error: failed to open launcher Wayland window.")
+        std.sys.Stdio.eprintln("hint: Blood's Linux renderer requires Vulkan/wgpu-native with a compatible GPU adapter.")
+        std.sys.Stdio.eprintln("hint: Sway's Pixman software renderer is known to fail during wgpu initialization; try GLES2/Vulkan or verify WAYLAND_DISPLAY and LD_LIBRARY_PATH includes libwgpu_native.so.")
+        return (.None, 2u8)
+    }
+    let has_ls = win.uses_layer_shell()
+    if !has_ls {
+        std.sys.Stdio.eprintln("warning: compositor did not grant zwlr_layer_shell_v1; window fell back to xdg toplevel.")
+        if !allow_toplevel {
+            std.sys.Stdio.eprintln("error: refusing to continue without layer-shell (pass --allow-toplevel to override).")
+            win.close()
+            return (.None, 3u8)
+        }
+    }
+    (.Some(move win), 0u8)
+}
+
+/// Minimal M0 layer-shell probe.
+/// Returns 0 if active layer surface, 2 if open failed, 3 if opened without layer-shell.
+pub fn run_probe() -> u8 needs { ui.WindowHost, ui.WaylandHost, std.sys.Stdio } {
+    let (opt, rc) = open_palette_window(false, false)
+    let .Some(win) = opt else { return rc }
+    defer win.close()
+    std.sys.Stdio.eprintln("ok: active Wayland overlay layer surface opened and closed cleanly")
+    0u8
+}
+
+/// Send one IPC command to a running daemon over the user-private Unix socket.
+pub fn send_ipc(socket_path: str, cmd: str) -> u8 needs { std.sys.Unix, std.sys.Net, std.sys.Stdio } {
+    let conn = try { std.sys.Unix.connect(socket_path)? } catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("error: could not connect to launcher socket at $socket_path")
+            return 1u8
+        }
+    }
+    let payload = std.bytes.Bytes.with_capacity(cmd.len() + 1u64)
+    payload.push_str(cmd)
+    payload.push_byte(10u8)
+    let sent = try {
+        std.sys.Net.send(conn, payload.view_of())?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    if !sent {
+        std.sys.Net.close_quiet(move conn)
+        std.sys.Stdio.eprintln("error: failed to send command to $socket_path")
+        return 1u8
+    }
+    let reply = std.bytes.Bytes.with_capacity(512u64)
+    let _ = std.sys.Net.recv_upto(conn, mut reply, 1024u64) catch {
+        std.sys.IoError { .. } => 0u64
+    }
+    std.sys.Net.close_quiet(move conn)
+    if reply.len() > 0u64 {
+        let _ = std.sys.Stdio.write_out(reply.view_of()) catch {
+            std.sys.IoError { .. } => ()
+        }
+    }
+    0u8
+}
+
+fn ipc_listen(socket_path: str) -> Option<std.os.Fd> needs { std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Stdio } {
+    let exists = std.sys.Fs.exists(socket_path) catch { std.sys.IoError { .. } => false }
+    if exists {
+        // Refuse to clobber a live instance; remove only a stale socket.
+        let probe = std.sys.Unix.connect(socket_path) catch {
+            std.sys.IoError { .. } => {
+                let _ = std.sys.Fs.remove(socket_path) catch { std.sys.IoError { .. } => () }
+                return open_listener(socket_path)
+            }
+        }
+        std.sys.Net.close_quiet(move probe)
+        std.sys.Stdio.eprintln("error: another omarchy-launcher instance is already listening on $socket_path")
+        return .None
+    }
+    open_listener(socket_path)
+}
+
+fn open_listener(socket_path: str) -> Option<std.os.Fd> needs { std.sys.Unix, std.sys.Net, std.sys.Stdio } {
+    let fd = std.sys.Unix.listen_with_mode(socket_path, 8, 0o600u32) catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("error: failed to bind Unix socket at $socket_path")
+            return .None
+        }
+    }
+    let nb_ok = try {
+        std.sys.Net.set_nonblocking(fd, true)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    if !nb_ok {
+        std.sys.Net.close_quiet(move fd)
+        std.sys.Stdio.eprintln("error: failed to set Unix socket non-blocking")
+        return .None
+    }
+    .Some(move fd)
+}
+
+fn send_reply(conn: std.os.Fd, text: str) needs { std.sys.Net } {
+    let b = std.bytes.Bytes.with_capacity(text.len() + 1u64)
+    b.push_str(text)
+    b.push_byte(10u8)
+    let _ = std.sys.Net.send(conn, b.view_of()) catch { std.sys.IoError { .. } => () }
+}
+
+fn drain_ipc_with_reply(
+    listener: std.os.Fd,
+    mut state: PaletteState,
+    mut stats: Stats,
+    mut should_show: bool,
+    mut should_hide: bool,
+    mut should_quit: bool,
+    visible: bool,
+) needs { std.sys.Unix, std.sys.Net } {
+    loop {
+        let conn = try { std.sys.Unix.accept(listener)? } catch {
+            std.sys.IoError { .. } => break
+        }
+        let buf = std.bytes.Bytes.with_capacity(128u64)
+        let _ = std.sys.Net.recv_upto(conn, mut buf, 128u64) catch {
+            std.sys.IoError { .. } => 0u64
+        }
+        let raw = buf.to_str() catch { Malformed => "" }
+        let cmd = raw.trim()
+        let stop = false
+        if cmd == "toggle" {
+            if visible {
+                should_hide = true
+                send_reply(conn, "ok hiding")
+            } else {
+                should_show = true
+                send_reply(conn, "ok showing")
+            }
+            stop = true
+        } else if cmd == "show" {
+            should_show = true
+            send_reply(conn, "ok showing")
+            stop = true
+        } else if cmd == "hide" {
+            should_hide = true
+            send_reply(conn, "ok hiding")
+            stop = true
+        } else if cmd == "status" {
+            let vis = if visible { "visible" } else { "hidden" }
+            send_reply(conn, "ok $vis mode=${stats.surface_mode.label()} query=${state.query.len()}")
+        } else if cmd == "stats" {
+            send_reply(conn, "ok ${stats.format()}")
+        } else if cmd == "quit" {
+            should_quit = true
+            send_reply(conn, "ok quitting")
+            stop = true
+        } else if cmd == "ping" {
+            send_reply(conn, "ok pong")
+        } else {
+            send_reply(conn, "error unknown_command $cmd")
+        }
+        std.sys.Net.close_quiet(move conn)
+        if stop { break }
+    }
+}
+
+/// Processes a single HostEvent key or text event against PaletteState.
+/// Returns (handled, outcome).
+pub fn handle_key_event(mut state: PaletteState, ev: ui.engine.HostEvent, clipboard: Option<str>) -> (bool, Outcome) {
+    let primary = (ev.mods & MOD_PRIMARY) != 0u32
+    let super_mod = (ev.mods & MOD_SUPER) != 0u32
+
+    if ev.kind == EV_TEXT {
+        let cp = ev.a.to_u32()
+        if cp >= 32u32 && cp != 127u32 && !primary && !super_mod {
+            state.append_char(cp)
+            return (true, .Stay)
+        }
+        return (false, .Stay)
+    }
+
+    if ev.kind != EV_KEY {
+        return (false, .Stay)
+    }
+
+    if ev.a == KEY_ESCAPE {
+        return (true, state.press_escape())
+    }
+    if ev.a == KEY_ENTER {
+        return (true, state.press_enter())
+    }
+    if ev.a == KEY_UP {
+        state.move_selection(-1)
+        return (true, .Stay)
+    }
+    if ev.a == KEY_DOWN || ev.a == KEY_TAB {
+        state.move_selection(1)
+        return (true, .Stay)
+    }
+    if ev.a == KEY_BACKSPACE {
+        if primary {
+            state.backspace_word()
+        } else {
+            state.backspace()
+        }
+        return (true, .Stay)
+    }
+
+    // Ctrl chords (mapped to MOD_PRIMARY on Linux)
+    if primary && !super_mod {
+        if ev.a == 107 { // 'k' -> toggle Ctrl+K contextual actions
+            if state.actions_open {
+                state.close_actions()
+            } else {
+                state.open_actions()
+            }
+            return (true, .Stay)
+        }
+        if ev.a == 117 { // 'u' -> clear query
+            state.clear_active_query()
+            return (true, .Stay)
+        }
+        if ev.a == 110 { // 'n' -> next row
+            state.move_selection(1)
+            return (true, .Stay)
+        }
+        if ev.a == 112 { // 'p' -> previous row
+            state.move_selection(-1)
+            return (true, .Stay)
+        }
+        if ev.a == 118 { // 'v' -> paste from Wayland clipboard
+            if clipboard is .Some(text) {
+                state.append_text(text)
+            }
+            return (true, .Stay)
+        }
+    }
+
+    (false, .Stay)
+}
+
+fn on_msg(mut s: PaletteState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    let _ = update_palette(mut s, move msg)
+    cmds
+}
+
+fn sleep_ms_poll_ipc(
+    listener: std.os.Fd,
+    mut state: PaletteState,
+    mut stats: Stats,
+    mut should_show: bool,
+    mut should_hide: bool,
+    mut should_quit: bool,
+    visible: bool,
+) needs { std.sys.Unix, std.sys.Net, std.sys.Clock } {
+    // Low-CPU idle wait when no surface exists (recreate mode while hidden).
+    drain_ipc_with_reply(listener, mut state, mut stats, mut should_show, mut should_hide, mut should_quit, visible)
+    if !should_show && !should_quit {
+        std.sys.Clock.sleep(std.time.millis(8))
+    }
+}
+
+fn render_once(mut win: ui.Window, mut scene: ui.Scene<Msg>, state: PaletteState) -> u64 needs { ui.WindowHost } {
+    scene.invalidate()
+    let kind = scene.step_host_with(state, mut win, draw_palette)
+    let active = scene.wants_frame()
+    if !(kind is ui.engine.FrameKind.Idle) || win.has_pending_submit() || win.needs_active_disarm(active) {
+        return win.present(mut scene, kind, active)
+    }
+    0u64
+}
+
+pub fn run_daemon(cfg: RunConfig) -> u8 needs { ui.WindowHost, ui.WaylandHost, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Clock, std.sys.Stdio } {
+    let opt_listener = ipc_listen(cfg.socket_path)
+    let .Some(listener) = opt_listener else { return 1u8 }
+    defer {
+        std.sys.Net.close_quiet(move listener)
+        let _ = std.sys.Fs.remove(cfg.socket_path) catch { std.sys.IoError { .. } => () }
+    }
+
+    let state = PaletteState.new(cfg.surface_mode)
+    let stats = Stats.new(cfg.surface_mode)
+    let evs: [ui.engine.HostEvent; 64] = [ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 }; 64]
+    let raw_fd = listener.borrow().raw_fd()
+
+    // In Hide mode we open once and keep the surface warm across open/hide cycles.
+    // In Recreate mode we open on demand and close on dismiss.
+    let win_opt: Option<ui.Window> = .None
+    let wake_opt: Option<ui.FdWake> = .None
+    let scene = ui.Scene.open<Msg>(1024u64, PANEL_W, PANEL_H)
+    let visible = !cfg.start_hidden
+
+    if cfg.surface_mode == .Hide || !cfg.start_hidden {
+        let t0 = std.sys.Clock.now()
+        let (opened, rc) = open_palette_window(cfg.allow_toplevel, cfg.start_hidden)
+        let .Some(w) = opened else { return rc }
+        let ls = w.uses_layer_shell()
+        state.layer_shell = ls
+        stats.layer_shell = ls
+        if !cfg.start_hidden {
+            let _ = render_once(mut w, mut scene, state)
+            let dt = std.sys.Clock.now() - t0
+            stats.record_open(dt)
+            stats.visible = true
+            visible = true
+        } else {
+            stats.visible = false
+            visible = false
+        }
+        wake_opt = w.watch_fd(raw_fd, EV_IPC_WAKE)
+        win_opt = .Some(move w)
+    }
+
+    std.sys.Stdio.eprintln("ready: socket=${cfg.socket_path} mode=${cfg.surface_mode.label()} visible=${if visible { "true" } else { "false" }}")
+
+    let running = true
+    while running {
+        let should_show = false
+        let should_hide = false
+        let should_quit = false
+
+        // Always drain any pending IPC command immediately.
+        drain_ipc_with_reply(listener, mut state, mut stats, mut should_show, mut should_hide, mut should_quit, visible)
+        if should_quit {
+            running = false
+            break
+        }
+
+        if win_opt is .Some(w) {
+            if !w.is_open() {
+                win_opt = .None
+                wake_opt = .None
+                visible = false
+                stats.visible = false
+            }
+        }
+
+        if should_show && !visible {
+            let t0 = std.sys.Clock.now()
+            state.reset_for_open()
+            state.last_status = ""
+            if cfg.surface_mode == .Hide {
+                let existing = std.mem.replace(mut win_opt, .None)
+                if existing is .Some(w) {
+                    w.set_visible(true)
+                    let _ = render_once(mut w, mut scene, state)
+                    let dt = std.sys.Clock.now() - t0
+                    stats.record_open(dt)
+                    win_opt = .Some(move w)
+                    visible = true
+                    stats.visible = true
+                } else {
+                    let (opened, rc) = open_palette_window(cfg.allow_toplevel, false)
+                    let .Some(w) = opened else { return rc }
+                    state.layer_shell = w.uses_layer_shell()
+                    stats.layer_shell = state.layer_shell
+                    let _ = render_once(mut w, mut scene, state)
+                    let dt = std.sys.Clock.now() - t0
+                    stats.record_open(dt)
+                    wake_opt = w.watch_fd(raw_fd, EV_IPC_WAKE)
+                    win_opt = .Some(move w)
+                    visible = true
+                    stats.visible = true
+                }
+            } else {
+                let (opened, rc) = open_palette_window(cfg.allow_toplevel, false)
+                let .Some(w) = opened else { return rc }
+                state.layer_shell = w.uses_layer_shell()
+                stats.layer_shell = state.layer_shell
+                let _ = render_once(mut w, mut scene, state)
+                let dt = std.sys.Clock.now() - t0
+                stats.record_open(dt)
+                wake_opt = w.watch_fd(raw_fd, EV_IPC_WAKE)
+                win_opt = .Some(move w)
+                visible = true
+                stats.visible = true
+            }
+        }
+
+        if should_hide && visible {
+            visible = false
+            stats.visible = false
+            if cfg.surface_mode == .Hide {
+                let existing = std.mem.replace(mut win_opt, .None)
+                if existing is .Some(w) {
+                    w.set_visible(false)
+                    stats.hide_count += 1u64
+                    win_opt = .Some(move w)
+                }
+            } else {
+                let old_wk = std.mem.replace(mut wake_opt, .None)
+                if old_wk is .Some(wk) {
+                    wk.close()
+                }
+                let old_w = std.mem.replace(mut win_opt, .None)
+                if old_w is .Some(w) {
+                    w.close()
+                    stats.close_count += 1u64
+                }
+            }
+        }
+
+        let active_win = std.mem.replace(mut win_opt, .None)
+        if active_win is .Some(w) {
+            let wait_ms = if visible { 250u64 } else { 5000u64 }
+            let n = w.poll(wait_ms, mut evs)
+            let dirty = false
+            let dismiss_now = false
+            let quit_now = false
+
+            for i in 0..n {
+                let ev = evs[i]
+                if ev.kind == EV_IPC_WAKE {
+                    if wake_opt is .Some(wk) {
+                        let _ = wk.rearm()
+                    }
+                    continue
+                }
+                if ev.kind == EV_QUIT {
+                    quit_now = true
+                    break
+                }
+                if ev.kind == EV_BLUR && cfg.dismiss_on_blur && visible {
+                    dismiss_now = true
+                    continue
+                }
+                if ev.kind == EV_KEY || ev.kind == EV_TEXT {
+                    if !visible { continue }
+                    let clip: Option<str> = if ev.kind == EV_KEY && ev.a == 118 && (ev.mods & MOD_PRIMARY) != 0u32 {
+                        w.clipboard_read()
+                    } else {
+                        .None
+                    }
+                    let (handled, outcome) = handle_key_event(mut state, ev, clip)
+                    if handled {
+                        dirty = true
+                        if outcome == .Dismiss || outcome == .Executed {
+                            dismiss_now = true
+                            if outcome == .Executed {
+                                std.sys.Stdio.eprintln("action: ${state.last_outcome_label}")
+                            }
+                        } else {
+                            let t_start = ev.t_ns
+                            let _ = render_once(mut w, mut scene, state)
+                            let t_end = std.sys.Clock.now()
+                            if t_end >= t_start && t_start > 0u64 {
+                                let dt = t_end - t_start
+                                state.key_latency_us = dt / 1000u64
+                                stats.record_key(dt)
+                            }
+                            dirty = false
+                        }
+                        continue
+                    }
+                }
+                if visible {
+                    let _ = w.route_event_with(ev, mut scene, mut state, draw_palette, on_msg)
+                    if !state.last_outcome_label.is_empty() && ev.kind == 5u32 {
+                        // Pointer click activated an entry
+                        std.sys.Stdio.eprintln("action: ${state.last_outcome_label}")
+                        dismiss_now = true
+                        state.last_outcome_label = ""
+                    }
+                    dirty = true
+                }
+            }
+
+            if quit_now {
+                win_opt = .Some(move w)
+                running = false
+            } else if dismiss_now && visible {
+                visible = false
+                stats.visible = false
+                if cfg.surface_mode == .Hide {
+                    w.set_visible(false)
+                    stats.hide_count += 1u64
+                    win_opt = .Some(move w)
+                } else {
+                    let old_wk = std.mem.replace(mut wake_opt, .None)
+                    if old_wk is .Some(wk) {
+                        wk.close()
+                    }
+                    w.close()
+                    stats.close_count += 1u64
+                }
+            } else {
+                if dirty && visible {
+                    let _ = render_once(mut w, mut scene, state)
+                }
+                win_opt = .Some(move w)
+            }
+        } else {
+            sleep_ms_poll_ipc(listener, mut state, mut stats, mut should_show, mut should_hide, mut should_quit, visible)
+            if should_quit {
+                running = false
+            } else if should_show && !visible {
+                let t0 = std.sys.Clock.now()
+                state.reset_for_open()
+                state.last_status = ""
+                let (opened, rc) = open_palette_window(cfg.allow_toplevel, false)
+                let .Some(w) = opened else { return rc }
+                state.layer_shell = w.uses_layer_shell()
+                stats.layer_shell = state.layer_shell
+                let _ = render_once(mut w, mut scene, state)
+                let dt = std.sys.Clock.now() - t0
+                stats.record_open(dt)
+                wake_opt = w.watch_fd(raw_fd, EV_IPC_WAKE)
+                win_opt = .Some(move w)
+                visible = true
+                stats.visible = true
+            }
+        }
+    }
+
+    let final_wk = std.mem.replace(mut wake_opt, .None)
+    if final_wk is .Some(wk) {
+        wk.close()
+    }
+    let final_w = std.mem.replace(mut win_opt, .None)
+    if final_w is .Some(w) {
+        w.close()
+    }
+    std.sys.Stdio.eprintln("stats: ${stats.format()}")
+    0u8
+}

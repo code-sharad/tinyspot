@@ -1,0 +1,84 @@
+# Performance and search quality
+
+[Project guide](../README.md) · [Roadmap](ROADMAP.md) · [Blood UI](BLOOD-WAYLAND.md)
+
+The ambition is to be among the fastest Linux launchers in everyday use. **The numbers below are proposed engineering targets. No launcher benchmark has been run yet.** The early [window probe](BLOOD-WAYLAND.md#what-we-verified) only checked layer-shell startup.
+
+## Initial targets
+
+Use the 95th percentile (p95) for interactive latency. That means at least 95% of measured attempts should meet the target on the declared reference setup.
+
+| Metric | Target | Measurement boundary |
+| --- | --- | --- |
+| Warm open | < 30 ms p95 | Shortcut event to first presented frame with a ready input field and usable suggestions |
+| Local matching | < 5 ms p95 | Search service receiving the query to producing the top 10 apps, windows and projects |
+| Typing response | < 25 ms p95 | Key event to presentation of the updated local result list |
+| Idle CPU | < 0.1% of one core on average | Five quiet minutes with the panel closed and indexing complete |
+| Idle memory | < 40 MiB combined PSS | UI, service and shipped helpers on the everyday dataset, panel closed after warm use |
+| Large index | 1 million filenames | Complete indexing, retrieve known matches and keep app and window search responsive |
+| Input and focus | Zero lost keys or stuck grabs | 100 rapid open, type and dismiss cycles on the target desktop |
+
+Record cold startup, time to first relevant filename, full index size, graphics memory, peak memory and energy use separately. Set budgets for these after getting a baseline. A million-file index and a warm GPU renderer may challenge the memory target. Publish results for both workloads. Do not hide a miss by excluding a helper process.
+
+## Test cases
+
+Use synthetic data with a fixed generation seed and a versioned expected answer set. Publish the fixture generator and exact commands with the first results.
+
+1. **Panel only.** Eight fixed results and no search service. Toggle, immediately type `atl`, navigate and dismiss. Repeat with a focused terminal and a fullscreen client.
+2. **Everyday desktop.** 250 applications, 40 windows, 20 projects and 50,000 filenames. Include two Atlas worktrees, duplicate basenames, non-Latin names, different keyboard layouts and queries with no matches.
+3. **Large workspace.** One million filenames across nested folders. Run queries during a full rebuild, incremental file changes and a warm index. Verify that an excluded directory contributes no results.
+4. **Stress.** Type and erase rapidly. Deliver earlier results out of order. Delay an optional provider by two seconds, disconnect the compositor adapter and close the selected target just before Enter.
+5. **Complete tasks.** Focus a browser, find a recent PDF, switch to a specific branch and reach its terminal. Measure shortcut to correct target focus, count keystrokes and record wrong targets, duplicates and abandoned attempts.
+
+## Measurement method
+
+- Record the revision, release build flags, Blood and renderer versions, hardware, power profile, compositor, display refresh rate, scaling, active sources and index state. Start with the Omarchy development machine and repeat on a lower-end integrated GPU.
+- Separate a fresh process, a warm resident process and first use after login. Keep filesystem cache state documented. Report fresh index creation separately.
+- For warm runs, use 20 untimed warmups and at least 200 measured attempts per scenario. Report sample size, median, p95, p99 and failures. Keep failed attempts visible alongside timing statistics.
+- Use a monotonic clock for internal events. Measure visible response using compositor presentation feedback where available or a calibrated high-speed recording with an input marker. Label timing that ends at buffer submission as a proxy. Validate focus with an immediate typed character.
+- At 60 Hz each frame is about 16.7 ms. Report visible frame counts and refresh rates alongside milliseconds. A sub-5 ms match can still feel slow after a missed frame.
+- Sample process PSS from Linux `smaps_rollup` and CPU time over the same interval. Report GPU allocations separately where measurable. Record measurements for the visible, hidden and fully closed panel states.
+- Keep a labeled set of short prefixes, typos and ambiguous names. Report the fraction with the intended result first and in the top three. Track incorrect actions separately. A fast wrong selection fails the task.
+
+## Comparisons and release decisions
+
+Compare equivalent tasks on the stock Omarchy menu, Omarchy Spotlight, Walker and Vicinae where supported. Use the same machine, data, warm state, enabled sources and display settings. Describe configuration differences and mark unavailable tasks as unsupported. Alternate run order. Publish anonymized raw samples and scripts with any public speed claim.
+
+Investigate any new input loss, wrong-window activation, stuck focus or crash before release. Recheck repeatable latency or memory regressions against the last comparable build. If a target proves unrealistic, record the measurements and user impact before changing it.
+
+## M0 toolkit benchmark and Hyprland baseline
+
+### Head-to-head toolkit comparison (headless Sway, 2026-12-28)
+
+Matching `680×492` `zwlr_layer_shell_v1` overlay palettes (`set_keyboard_interactivity(1)`, 8 sample rows, search bar, footer hints, Unix socket IPC), run under isolated headless Sway (`WLR_RENDERER=gles2`, 1280×720) on Intel Iris Xe (`0x8086:0x46a6`, i5-12500H); 20 warmups + 200 measured show/hide cycles + 5 s idle wait.
+
+| Toolkit | Binary | Cold ready | Cold 1st show/frame | Warm open (med / p95) | PSS / PrivDirty / RSS | Threads | Idle CPU | Pixman fallback |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| **Qt Quick (software)** | 42.6 KiB | **59.8 ms** | 4.5 ms | **0.32 / 0.55 ms** | 34.6 / 11.9 / 65.4 MiB | **5** | 0.000% | **PASS** |
+| **Qt Quick (GPU)** | 42.6 KiB | 96.8 ms | 51.0 ms | 0.75 / 1.36 ms | 62.3 / 36.5 / 122.2 MiB | 12 | 0.000% | **PASS** |
+| Blood 0.0.24 (wgpu) | 1,633.7 KiB* | 215.8 ms | 3.95 ms | 0.34 / 1.38 ms† | 38.0 / 26.9 / 82.8 MiB | 10 | 0.000% | FAIL (no adapter) |
+| GTK4 (default GPU) | 31.4 KiB | 109.1 ms | 273.2 ms | 2.77 / 11.04 ms | 59.7 / 44.8 / 94.3 MiB | 11 | 0.000% | **PASS** |
+| GTK4 (cairo) | 31.4 KiB | 69.0 ms | — | 3.35 / 11.24 ms | **22.6 / 11.0** / 49.5 MiB | 6 | 0.000% | **PASS** |
+
+*\*Plus external `libwgpu_native.so` and GPU VRAM outside PSS. †Blood measured `set_visible(true)` + submit; GTK4 measured `after-paint`; Qt6 measured `frameSwapped` (stricter, includes render completion).*
+
+### Live Hyprland check (real `omarchy-launcher` Qt Quick binary)
+
+Measured on 2026-12-28 on `eDP-1` (`1920×1080@60`, `1.25×` fractional scale, logical `1536×864`), 10 warmup show/hide cycles + measured show to `frameSwapped`, layer verified via `hyprctl layers` at `428, 198, 680×492`, `namespace: omarchy-launcher`.
+
+| Build and host | Backend | Cold 1st frame | Warm `frameSwapped` med | PSS (hidden/warm) | Pixman Sway probe |
+| --- | --- | ---: | ---: | ---: | --- |
+| Qt Quick 6.12.1 + `layer-shell-qt` 6.8.3 (215 KiB Release) | **`software` (default)** | **9.18 ms** | **1.32 ms** (1,316 µs) | **37.8 MiB** (38,734 KiB) | **PASS** (exit 0) |
+| Qt Quick 6.12.1 + `layer-shell-qt` 6.8.3 (215 KiB Release) | `gpu` | 45.78 ms | **0.83 ms** (828 µs) | 62.8 MiB (64,262 KiB) | — |
+
+*(Earlier archived Blood `0.0.24` 100-cycle Sway baseline: `hide` mode 0.54 ms med / 0.82 ms p95 / 36.7 MiB PSS vs `recreate` mode 63.20 ms med / 72.55 ms p95 / 32.8 MiB PSS. Source kept in `experiments/blood-m0/`.)*
+
+**Decision:** Default to **Qt Quick + `layer-shell-qt` with `QT_QUICK_BACKEND=software`**, keeping `--backend gpu` selectable if future in-panel effects ever warrant it. Hyprland compositor layer rules can provide blur/shadows/rounding even in software mode.
+
+## Results template
+
+Copy this table for each run and link the raw samples. Leave unknown measurements blank.
+
+| Build and host | Workload | Metric | Attempts | Median | p95 | p99 | Failures | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| | | | | | | | | |

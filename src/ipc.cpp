@@ -1,0 +1,97 @@
+#include "ipc.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QLocalSocket>
+#include <QTextStream>
+#include <sys/stat.h>
+
+IpcServer::IpcServer(const QString &socketPath, Handler handler, QObject *parent)
+    : QObject(parent)
+    , m_socketPath(socketPath)
+    , m_handler(std::move(handler)) {
+    m_server.setSocketOptions(QLocalServer::UserAccessOption);
+    connect(&m_server, &QLocalServer::newConnection, this, &IpcServer::onNewConnection);
+}
+
+IpcServer::~IpcServer() {
+    if (m_server.isListening()) {
+        m_server.close();
+        QFile::remove(m_socketPath);
+    }
+}
+
+QString IpcServer::defaultSocketPath() {
+    const QString runtimeDir = qEnvironmentVariable("XDG_RUNTIME_DIR");
+    if (!runtimeDir.isEmpty())
+        return runtimeDir + QStringLiteral("/omarchy-launcher.sock");
+    return QDir::tempPath() + QStringLiteral("/omarchy-launcher.sock");
+}
+
+bool IpcServer::start(QString *errorOut) {
+    if (QFileInfo::exists(m_socketPath)) {
+        // Refuse to clobber a live instance; remove only a stale socket.
+        QLocalSocket probe;
+        probe.connectToServer(m_socketPath);
+        if (probe.waitForConnected(150)) {
+            probe.disconnectFromServer();
+            if (errorOut)
+                *errorOut = QStringLiteral("another omarchy-launcher instance is already listening on %1").arg(m_socketPath);
+            return false;
+        }
+        QLocalServer::removeServer(m_socketPath);
+    }
+
+    if (!m_server.listen(m_socketPath)) {
+        if (errorOut)
+            *errorOut = QStringLiteral("failed to bind Unix socket %1: %2").arg(m_socketPath, m_server.errorString());
+        return false;
+    }
+
+    // Ensure owner-only permissions even if umask is permissive.
+    ::chmod(m_socketPath.toLocal8Bit().constData(), 0600);
+    return true;
+}
+
+void IpcServer::onNewConnection() {
+    while (QLocalSocket *sock = m_server.nextPendingConnection()) {
+        connect(sock, &QLocalSocket::readyRead, sock, [this, sock]() {
+            const QByteArray data = sock->readAll();
+            const qsizetype nl = data.indexOf('\n');
+            const QByteArray line = (nl >= 0 ? data.left(nl) : data).trimmed();
+            const QString cmd = QString::fromUtf8(line);
+            const QString reply = m_handler ? m_handler(cmd) : QStringLiteral("error no_handler");
+            sock->write(reply.toUtf8());
+            sock->write("\n");
+            sock->flush();
+            sock->disconnectFromServer();
+        });
+        connect(sock, &QLocalSocket::disconnected, sock, &QObject::deleteLater);
+    }
+}
+
+int IpcServer::sendCommand(const QString &socketPath, const QString &cmd) {
+    QLocalSocket sock;
+    sock.connectToServer(socketPath);
+    if (!sock.waitForConnected(1000)) {
+        QTextStream(stderr) << "error: could not connect to launcher socket at " << socketPath << '\n';
+        return 1;
+    }
+    sock.write(cmd.toUtf8());
+    sock.write("\n");
+    sock.flush();
+    if (sock.bytesToWrite() > 0 && !sock.waitForBytesWritten(1000)) {
+        QTextStream(stderr) << "error: failed to send command to " << socketPath << '\n';
+        return 1;
+    }
+    QByteArray reply;
+    while (sock.waitForReadyRead(1000)) {
+        reply.append(sock.readAll());
+        if (reply.contains('\n'))
+            break;
+    }
+    if (!reply.isEmpty())
+        QTextStream(stdout) << QString::fromUtf8(reply);
+    return 0;
+}
