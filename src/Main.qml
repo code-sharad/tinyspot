@@ -243,7 +243,6 @@ Window {
     readonly property int actionRowHeight: 46
     readonly property int actionRowGap: 2
     readonly property int actionPaddingY: 8
-    readonly property int actionHintBarHeight: 32
     readonly property int actionMenuListBody: {
         const actions = backend.currentActions || []
         const n = actions.length
@@ -260,8 +259,8 @@ Window {
     }
     readonly property int actionMenuHeaderHeight: 0
     readonly property int actionMenuHeight: {
-        const maxAvail = Math.max(120, root.height - root.headerExtent - 54)
-        return Math.min(maxAvail, actionMenuListBody + actionPaddingY * 2 + 1 + actionHintBarHeight)
+        const maxAvail = Math.max(120, root.height - root.headerExtent - 16)
+        return Math.min(maxAvail, actionMenuListBody + actionPaddingY * 2)
     }
 
     // ── Helper functions ───────────────────────────────────────────────────
@@ -2825,7 +2824,7 @@ Window {
                 anchors.right: parent.right
                 anchors.top: parent.top
                 anchors.topMargin: root.actionPaddingY
-                anchors.bottom: actionHintSeparator.top
+                anchors.bottom: parent.bottom
                 anchors.leftMargin: 8
                 anchors.rightMargin: actionScrollThumb.visible ? 12 : 8
                 anchors.bottomMargin: root.actionPaddingY
@@ -3013,95 +3012,6 @@ Window {
                 color: theme.uiTextTertiary
                 font.family: theme.uiFontFamily
                 font.pixelSize: 13
-            }
-
-            Rectangle {
-                id: actionHintSeparator
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: actionHintBar.top
-                height: 1
-                color: theme.uiSeparator
-            }
-
-            // Compact keyboard hint strip at the bottom of the drop sheet.
-            Item {
-                id: actionHintBar
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                height: root.actionHintBarHeight
-
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 14
-                    anchors.rightMargin: 14
-                    spacing: 8
-
-                    Row {
-                        spacing: 4
-                        Layout.alignment: Qt.AlignVCenter
-
-                        KeyCap { label: "\u2191"; anchors.verticalCenter: parent.verticalCenter }
-                        KeyCap { label: "\u2193"; anchors.verticalCenter: parent.verticalCenter }
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            leftPadding: 2
-                            rightPadding: 6
-                            text: "Move"
-                            textFormat: Text.PlainText
-                            color: theme.uiTextSecondary
-                            font.family: theme.uiFontFamily
-                            font.pixelSize: 10
-                        }
-
-                        Rectangle {
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: 1
-                            height: 11
-                            color: theme.uiSeparator
-                        }
-
-                        Item { width: 4; height: 1 }
-
-                        KeyCap { label: "Alt"; anchors.verticalCenter: parent.verticalCenter }
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: "+"
-                            textFormat: Text.PlainText
-                            color: theme.uiTextTertiary
-                            font.family: theme.uiFontFamily
-                            font.pixelSize: 10
-                        }
-                        KeyCap { label: "Key"; anchors.verticalCenter: parent.verticalCenter }
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            leftPadding: 2
-                            text: "Quick run"
-                            textFormat: Text.PlainText
-                            color: theme.uiTextSecondary
-                            font.family: theme.uiFontFamily
-                            font.pixelSize: 10
-                        }
-                    }
-
-                    Item { Layout.fillWidth: true }
-
-                    Row {
-                        spacing: 5
-                        Layout.alignment: Qt.AlignVCenter
-
-                        KeyCap { label: "\u21B5"; anchors.verticalCenter: parent.verticalCenter }
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: "Run"
-                            textFormat: Text.PlainText
-                            color: theme.uiTextSecondary
-                            font.family: theme.uiFontFamily
-                            font.pixelSize: 10
-                        }
-                    }
-                }
             }
         }
     }
