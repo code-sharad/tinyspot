@@ -557,16 +557,22 @@ private slots:
         QTRY_VERIFY(emojiMenuInput->hasActiveFocus());
         auto *emojiMenuList = win->findChild<QQuickItem *>(QStringLiteral("emojiMenuList"));
         QVERIFY(emojiMenuList != nullptr);
-        for (int i = 0; i < 6; ++i)
+        auto *popover = win->findChild<QQuickItem *>(QStringLiteral("emojiMenuPopover"));
+        QVERIFY(popover != nullptr);
+        QCOMPARE(popover->property("color").value<QColor>().alpha(), 255);
+        auto *seventh = findDelegateByIndex(win->contentItem(), QStringLiteral("emojiCategoryRow"), 6);
+        QVERIFY(seventh != nullptr);
+        QCOMPARE(seventh->y() + seventh->height(), emojiMenuList->height());
+        for (int i = 0; i < 7; ++i)
             QTest::keyClick(win, Qt::Key_Down);
-        QTRY_COMPARE(win->property("emojiMenuSelected").toInt(), 6);
+        QTRY_COMPARE(win->property("emojiMenuSelected").toInt(), 7);
         QTRY_VERIFY(emojiMenuList->property("contentY").toReal() > 0.0);
         QTest::keyClick(win, Qt::Key_P, Qt::ControlModifier);
-        QTRY_COMPARE(win->property("emojiMenuSelected").toInt(), 5);
-        QTest::keyClick(win, Qt::Key_Tab);
         QTRY_COMPARE(win->property("emojiMenuSelected").toInt(), 6);
+        QTest::keyClick(win, Qt::Key_Tab);
+        QTRY_COMPARE(win->property("emojiMenuSelected").toInt(), 7);
         QTest::keyClick(win, Qt::Key_Backtab);
-        QTRY_COMPARE(win->property("emojiMenuSelected").toInt(), 5);
+        QTRY_COMPARE(win->property("emojiMenuSelected").toInt(), 6);
         QTest::keyClick(win, Qt::Key_Escape);
         QTRY_VERIFY(!win->property("emojiMenuOpen").toBool());
 

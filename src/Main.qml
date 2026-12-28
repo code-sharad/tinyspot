@@ -165,11 +165,11 @@ Window {
     readonly property var emojiMenuItems: {
         const out = []
         if (backend.frequentEmojis.length > 0)
-            out.push({ id: "Frequent", title: "Frequently used", iconName: "clock", count: backend.frequentEmojis.length })
+            out.push({ id: "Frequent", title: "Frequently used", glyph: "🕘" })
         const cats = backend.emojiCategories
         for (let i = 0; i < cats.length; ++i) {
             const c = cats[i]
-            out.push({ id: c.id, title: c.title, iconName: root.emojiCategoryIcon(c.id), count: c.count })
+            out.push({ id: c.id, title: c.title, glyph: root.emojiCategoryGlyph(c.id) })
         }
         return out
     }
@@ -186,11 +186,14 @@ Window {
         return out
     }
 
+    readonly property int emojiMenuRowHeight: 29
+    readonly property int emojiMenuDivider: filteredEmojiMenuItems.length > 1
+            && filteredEmojiMenuItems[0].id === "Frequent" ? 8 : 0
     readonly property int emojiMenuListBody: {
-        const n = Math.max(1, filteredEmojiMenuItems.length)
-        return Math.min(n * menuRowHeight + Math.max(0, n - 1), 204)
+        const n = Math.min(7, Math.max(1, filteredEmojiMenuItems.length))
+        return n * emojiMenuRowHeight + n - 1 + emojiMenuDivider
     }
-    readonly property int emojiMenuHeight: 1 + 38 + (emojiMenuListBody + 16)
+    readonly property int emojiMenuHeight: 8 + 30 + 8 + emojiMenuListBody + 8
 
     readonly property int actionMenuListBody: {
         const n = Math.max(1, backend.actionCount)
@@ -271,18 +274,16 @@ Window {
         return modelData.accessibleDetail || modelData.detail || ""
     }
 
-    function emojiCategoryIcon(id) {
+    function emojiCategoryGlyph(id) {
         switch (id) {
-        case "Frequent": return "clock"
-        case "Smileys": return "face"
-        case "Gestures": return "hand"
-        case "Nature": return "leaf"
-        case "Food": return "cup"
-        case "Travel": return "plane"
-        case "Tech": return "laptop"
-        case "Hearts": return "heart"
-        case "Symbols": return "shapes"
-        default: return "shapes"
+        case "Smileys": return "😊"
+        case "Gestures": return "👋"
+        case "Nature": return "🌿"
+        case "Food": return "☕"
+        case "Travel": return "✈️"
+        case "Tech": return "💻"
+        case "Hearts": return "❤️"
+        default: return "🔣"
         }
     }
 
@@ -2769,19 +2770,34 @@ Window {
             width: 220
             height: root.emojiMenuHeight
 
-            Item {
+            color: Qt.alpha(theme.uiPopoverBackground, 1)
+
+            Rectangle {
                 id: emojiSearchField
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
-                height: 38
+                anchors.margins: 8
+                height: 30
+                radius: 8
+                color: theme.uiPanelFill
+                border.color: theme.uiCardStroke
+
+                IconView {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "search"
+                    color: theme.uiTextSecondary
+                    size: 15
+                }
 
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.left: parent.left
-                    anchors.leftMargin: 18
+                    anchors.leftMargin: 30
                     visible: emojiMenuInput.text.length === 0
-                    text: "Search\u2026"
+                    text: "Search categories\u2026"
                     textFormat: Text.PlainText
                     color: theme.uiTextTertiary
                     font.family: theme.uiFontFamily
@@ -2794,8 +2810,8 @@ Window {
                     Accessible.name: "Search emoji categories"
                     anchors.left: parent.left
                     anchors.right: parent.right
-                    anchors.leftMargin: 18
-                    anchors.rightMargin: 18
+                    anchors.leftMargin: 30
+                    anchors.rightMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
                     color: theme.uiTextPrimary
                     selectionColor: theme.uiControlHover
@@ -2834,25 +2850,16 @@ Window {
                 }
             }
 
-            Rectangle {
-                id: emojiSearchSeparator
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: emojiSearchField.bottom
-                height: 1
-                color: theme.uiSeparator
-            }
-
             ListView {
                 id: emojiMenuList
                 objectName: "emojiMenuList"
                 anchors.left: parent.left
                 anchors.right: parent.right
-                anchors.top: emojiSearchSeparator.bottom
+                anchors.top: emojiSearchField.bottom
                 anchors.bottom: parent.bottom
                 anchors.leftMargin: 8
                 anchors.rightMargin: 8
-                anchors.topMargin: 0
+                anchors.topMargin: 8
                 anchors.bottomMargin: 8
                 clip: true
                 spacing: 1
@@ -2868,7 +2875,7 @@ Window {
                         positionViewAtIndex(currentIndex, ListView.Contain)
                 }
 
-                delegate: Rectangle {
+                delegate: Item {
                     id: emojiCatRow
                     objectName: "emojiCategoryRow"
                     required property int index
@@ -2877,10 +2884,34 @@ Window {
                     readonly property bool isCurrent: backend.emojiCategory === modelData.id
 
                     width: emojiMenuList.width
-                    height: root.menuRowHeight
-                    radius: 10
-                    color: isSelected ? theme.uiMenuHover
-                                      : (catRowHover.hovered ? theme.uiRowHover : "transparent")
+                    readonly property int gap: index === 0 ? root.emojiMenuDivider : 0
+                    height: root.emojiMenuRowHeight + gap
+
+                    Rectangle {
+                        width: parent.width
+                        height: root.emojiMenuRowHeight
+                        radius: 7
+                        color: emojiCatRow.isSelected ? theme.uiMenuHover
+                              : (catRowHover.hovered ? theme.uiRowHover : "transparent")
+
+                        HoverHandler {
+                            id: catRowHover
+                            cursorShape: Qt.PointingHandCursor
+                        }
+                        TapHandler {
+                            gesturePolicy: TapHandler.WithinBounds
+                            onTapped: root.selectEmojiMenuIndex(emojiCatRow.index)
+                        }
+                    }
+                    Rectangle {
+                        visible: emojiCatRow.gap > 0
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: 3
+                        x: 8
+                        width: parent.width - 16
+                        height: 1
+                        color: theme.uiSeparator
+                    }
 
                     Accessible.role: Accessible.ListItem
                     Accessible.name: emojiCatRow.modelData.title
@@ -2888,32 +2919,19 @@ Window {
                     Accessible.selected: emojiCatRow.isCurrent
                     Accessible.onPressAction: root.selectEmojiMenuIndex(emojiCatRow.index)
 
-                    HoverHandler {
-                        id: catRowHover
-                        cursorShape: Qt.PointingHandCursor
-                    }
-                    TapHandler {
-                        gesturePolicy: TapHandler.WithinBounds
-                        onTapped: root.selectEmojiMenuIndex(emojiCatRow.index)
-                    }
-
                     RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: 8
-                        anchors.rightMargin: 8
+                        width: parent.width - 16
+                        x: 8
+                        height: root.emojiMenuRowHeight
                         spacing: 8
 
-                        Item {
-                            Layout.preferredWidth: root.menuIconSize
-                            Layout.preferredHeight: root.menuIconSize
-
-                            IconView {
-                                anchors.centerIn: parent
-                                name: emojiCatRow.modelData.iconName || "face"
-                                color: theme.uiMenuSymbol
-                                size: 16
-                                strokeWidth: 1.7
-                            }
+                        Text {
+                            Layout.preferredWidth: 16
+                            horizontalAlignment: Text.AlignHCenter
+                            text: emojiCatRow.modelData.glyph
+                            font.family: "Noto Color Emoji"
+                            font.pixelSize: 15
+                            Accessible.ignored: true
                         }
                         Text {
                             Layout.fillWidth: true
