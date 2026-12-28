@@ -1,4 +1,4 @@
-namespace omarchy_launcher
+namespace tinyspot
 
 test "sample dataset has eight entries and atlas worktrees" {
     let st = PaletteState.new(.Hide)

@@ -35,7 +35,7 @@ struct LauncherSettings {
     QString googleSearchPrefix = QStringLiteral("gg");
     bool googleSuggestionsEnabled = true;
 
-    // Adaptive ranking (opaque IDs + frecency in $XDG_STATE_HOME/omarchy-launcher/usage.json)
+    // Adaptive ranking (opaque IDs + frecency in $XDG_STATE_HOME/tinyspot/usage.json)
     bool adaptiveRankingEnabled = true;
 
     // Appearance & Theme

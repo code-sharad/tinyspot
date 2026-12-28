@@ -7,7 +7,7 @@ Window {
     height: 520
     visible: false
     color: "transparent"
-    title: "Omarchy Launcher"
+    title: "TinySpot"
     flags: Qt.FramelessWindowHint | Qt.Window
 
     // Every theme uses the T3 Code layout/geometry profile; themes only swap the

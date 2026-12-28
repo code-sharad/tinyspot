@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WGPU_LIB="${WGPU_DIR:-$HOME/.local/blood/wgpu}/lib"
-BIN="$ROOT/omarchy-launcher"
+BIN="$ROOT/tinyspot"
 
 if [[ ! -x "$BIN" ]]; then
     "$ROOT/scripts/build.sh"

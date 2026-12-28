@@ -1,7 +1,7 @@
 # ReUI Design System
 
 **Source:** [reui.io](https://reui.io/) — homepage, component gallery, and compiled `style-nova` CSS, inspected in Chromium at 1440×1000 on 2026-12-28.
-**Purpose:** Record the visual system precisely enough to reproduce it in Omarchy Launcher, and document the built-in **ReUI Light** / **ReUI Dark** launcher themes that apply it.
+**Purpose:** Record the visual system precisely enough to reproduce it in TinySpot, and document the built-in **ReUI Light** / **ReUI Dark** launcher themes that apply it.
 
 Values below come from the live CSS custom properties, computed styles, and measured element boxes. The compiled site defines the same colors twice (hex fallbacks and `lab()` values); sRGB hex values are listed here.
 
@@ -418,7 +418,7 @@ centered column, gap 8–12px
 
 ---
 
-## 8. Applied to Omarchy Launcher
+## 8. Applied to TinySpot
 
 ### 8.1 Built-in themes
 
@@ -523,18 +523,18 @@ Reproduce any capture:
 # Light main
 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
   OMARCHY_LOOK_THEME=reui OMARCHY_LOOK_SCREENSHOT=/tmp/reui-light.png \
-  ./build/omarchy-launcher --sample serve
+  ./build/tinyspot --sample serve
 
 # Dark, Appearance tab
 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
   OMARCHY_LOOK_THEME=reui-dark OMARCHY_LOOK_SETTINGS=1 OMARCHY_LOOK_TAB=1 \
   OMARCHY_LOOK_SCREENSHOT=/tmp/reui-dark-appearance.png \
-  ./build/omarchy-launcher --sample serve
+  ./build/tinyspot --sample serve
 ```
 
 ### 8.6 Using the theme
 
-Open the launcher, press `Ctrl+,`, go to **Appearance → Theme**, and select **ReUI Light** or **ReUI Dark** (or set `"themeId": "reui"` / `"reui-dark"` in `~/.config/omarchy-launcher/settings.json`). All themes now share the same T3 Code layout/geometry and frosted-glass alpha ladder; the theme choice changes only the palette colors. Auto corner radius follows the effective `Theme::radius` (Hyprland `decoration:rounding`); choosing `0/4/8/12/16` overrides the card radius and derives the inner radii from it.
+Open the launcher, press `Ctrl+,`, go to **Appearance → Theme**, and select **ReUI Light** or **ReUI Dark** (or set `"themeId": "reui"` / `"reui-dark"` in `~/.config/tinyspot/settings.json`). All themes now share the same T3 Code layout/geometry and frosted-glass alpha ladder; the theme choice changes only the palette colors. Auto corner radius follows the effective `Theme::radius` (Hyprland `decoration:rounding`); choosing `0/4/8/12/16` overrides the card radius and derives the inner radii from it.
 
 ---
 

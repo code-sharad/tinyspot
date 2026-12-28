@@ -288,7 +288,7 @@ bool isIgnoredConfigDir(const QString &name) {
         QStringLiteral("rustup"), QStringLiteral("cargo"), QStringLiteral("fontconfig"),
         QStringLiteral("gtk-3.0"), QStringLiteral("gtk-4.0"), QStringLiteral("qt5ct"),
         QStringLiteral("qt6ct"), QStringLiteral("hypr"), QStringLiteral("omarchy"),
-        QStringLiteral("omarchy-launcher"), QStringLiteral("systemd"), QStringLiteral("pulse"),
+        QStringLiteral("tinyspot"), QStringLiteral("systemd"), QStringLiteral("pulse"),
         QStringLiteral("pipewire"), QStringLiteral("dconf"), QStringLiteral("yay"),
         QStringLiteral("nvim"), QStringLiteral("fish"), QStringLiteral("ghostty"),
         QStringLiteral("kitty"), QStringLiteral("alacritty"), QStringLiteral("foot"),

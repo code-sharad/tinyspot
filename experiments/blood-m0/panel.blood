@@ -1,4 +1,4 @@
-namespace omarchy_launcher
+namespace tinyspot
 
 const EV_KEY: u32 = 7u32
 const EV_TEXT: u32 = 8u32
@@ -37,17 +37,17 @@ pub struct RunConfig {
 pub fn default_socket_path() -> str needs { std.sys.Env } {
     if std.sys.Env.var("XDG_RUNTIME_DIR") is .Some(dir) {
         if !dir.is_empty() {
-            return "$dir/omarchy-launcher.sock"
+            return "$dir/tinyspot.sock"
         }
     }
-    "/tmp/omarchy-launcher.sock"
+    "/tmp/tinyspot.sock"
 }
 
 fn open_palette_window(allow_toplevel: bool, start_hidden: bool) -> (Option<ui.Window>, u8) needs { ui.WindowHost, ui.WaylandHost, std.sys.Stdio } {
     let win = ui.Window.open_layer(
         PANEL_W,
         PANEL_H,
-        "Omarchy Launcher",
+        "TinySpot",
         .Dark,
         .FloatingPanel { start_hidden, focus: .Activating },
         ui.WaylandOptions {
@@ -130,7 +130,7 @@ fn ipc_listen(socket_path: str) -> Option<std.os.Fd> needs { std.sys.Fs, std.sys
             }
         }
         std.sys.Net.close_quiet(move probe)
-        std.sys.Stdio.eprintln("error: another omarchy-launcher instance is already listening on $socket_path")
+        std.sys.Stdio.eprintln("error: another tinyspot instance is already listening on $socket_path")
         return .None
     }
     open_listener(socket_path)

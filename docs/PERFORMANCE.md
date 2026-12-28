@@ -62,9 +62,9 @@ Matching `680×492` `zwlr_layer_shell_v1` overlay palettes (`set_keyboard_intera
 
 *\*Plus external `libwgpu_native.so` and GPU VRAM outside PSS. †Blood measured `set_visible(true)` + submit; GTK4 measured `after-paint`; Qt6 measured `frameSwapped` (stricter, includes render completion).*
 
-### Live Hyprland check (real `omarchy-launcher` Qt Quick binary)
+### Live Hyprland check (real `tinyspot` Qt Quick binary)
 
-Measured on 2026-12-28 on `eDP-1` (`1920×1080@60`, `1.25×` fractional scale, logical `1536×864`), 10 warmup show/hide cycles + measured show to `frameSwapped`, layer verified via `hyprctl layers` at `428, 198, 680×492`, `namespace: omarchy-launcher`.
+Measured on 2026-12-28 on `eDP-1` (`1920×1080@60`, `1.25×` fractional scale, logical `1536×864`), 10 warmup show/hide cycles + measured show to `frameSwapped`, layer verified via `hyprctl layers` at `428, 198, 680×492`, `namespace: tinyspot`.
 
 | Build and host | Backend | Cold 1st frame | Warm `frameSwapped` med | PSS (hidden/warm) | Pixman Sway probe |
 | --- | --- | ---: | ---: | ---: | --- |

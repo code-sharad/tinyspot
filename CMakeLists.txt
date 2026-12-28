@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(omarchy-launcher VERSION 0.1.0 LANGUAGES CXX)
+project(tinyspot VERSION 0.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -13,12 +13,12 @@ find_package(SQLite3 REQUIRED)
 file(GLOB LIB_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")
 list(REMOVE_ITEM LIB_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp")
 
-add_library(omarchy_launcher_lib STATIC
+add_library(tinyspot_lib STATIC
     ${LIB_SOURCES}
 )
-target_include_directories(omarchy_launcher_lib PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
-target_compile_options(omarchy_launcher_lib PRIVATE -Wall -Wextra -Wpedantic)
-target_link_libraries(omarchy_launcher_lib PUBLIC
+target_include_directories(tinyspot_lib PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_compile_options(tinyspot_lib PRIVATE -Wall -Wextra -Wpedantic)
+target_link_libraries(tinyspot_lib PUBLIC
     Qt6::Core
     Qt6::Gui
     Qt6::Network
@@ -29,51 +29,51 @@ target_link_libraries(omarchy_launcher_lib PUBLIC
     LayerShellQt::Interface
 )
 
-add_executable(omarchy-launcher
+add_executable(tinyspot
     src/main.cpp
     src/resources.qrc
 )
-target_compile_options(omarchy-launcher PRIVATE -Wall -Wextra -Wpedantic)
-target_link_libraries(omarchy-launcher PRIVATE omarchy_launcher_lib)
+target_compile_options(tinyspot PRIVATE -Wall -Wextra -Wpedantic)
+target_link_libraries(tinyspot PRIVATE tinyspot_lib)
 
 enable_testing()
 
-add_executable(omarchy_launcher_tests
+add_executable(tinyspot_tests
     tests/launcher_tests.cpp
     src/resources.qrc
 )
-target_compile_options(omarchy_launcher_tests PRIVATE -Wall -Wextra -Wpedantic)
-target_link_libraries(omarchy_launcher_tests PRIVATE omarchy_launcher_lib Qt6::Test)
-add_test(NAME omarchy_launcher_tests COMMAND omarchy_launcher_tests)
+target_compile_options(tinyspot_tests PRIVATE -Wall -Wextra -Wpedantic)
+target_link_libraries(tinyspot_tests PRIVATE tinyspot_lib Qt6::Test)
+add_test(NAME tinyspot_tests COMMAND tinyspot_tests)
 
-add_executable(omarchy_launcher_m1_tests
+add_executable(tinyspot_m1_tests
     tests/m1_tests.cpp
 )
-target_compile_options(omarchy_launcher_m1_tests PRIVATE -Wall -Wextra -Wpedantic)
-target_link_libraries(omarchy_launcher_m1_tests PRIVATE omarchy_launcher_lib Qt6::Test)
-add_test(NAME omarchy_launcher_m1_tests COMMAND omarchy_launcher_m1_tests)
+target_compile_options(tinyspot_m1_tests PRIVATE -Wall -Wextra -Wpedantic)
+target_link_libraries(tinyspot_m1_tests PRIVATE tinyspot_lib Qt6::Test)
+add_test(NAME tinyspot_m1_tests COMMAND tinyspot_m1_tests)
 
-add_executable(omarchy_launcher_bookmarks_settings_tests
+add_executable(tinyspot_bookmarks_settings_tests
     tests/bookmarks_settings_tests.cpp
     src/resources.qrc
 )
-target_compile_options(omarchy_launcher_bookmarks_settings_tests PRIVATE -Wall -Wextra -Wpedantic)
-target_link_libraries(omarchy_launcher_bookmarks_settings_tests PRIVATE omarchy_launcher_lib Qt6::Test SQLite3::SQLite3)
-add_test(NAME omarchy_launcher_bookmarks_settings_tests COMMAND omarchy_launcher_bookmarks_settings_tests)
+target_compile_options(tinyspot_bookmarks_settings_tests PRIVATE -Wall -Wextra -Wpedantic)
+target_link_libraries(tinyspot_bookmarks_settings_tests PRIVATE tinyspot_lib Qt6::Test SQLite3::SQLite3)
+add_test(NAME tinyspot_bookmarks_settings_tests COMMAND tinyspot_bookmarks_settings_tests)
 
-add_executable(omarchy_launcher_features_tests
+add_executable(tinyspot_features_tests
     tests/features_tests.cpp
 )
-target_compile_options(omarchy_launcher_features_tests PRIVATE -Wall -Wextra -Wpedantic)
-target_link_libraries(omarchy_launcher_features_tests PRIVATE omarchy_launcher_lib Qt6::Test)
-add_test(NAME omarchy_launcher_features_tests COMMAND omarchy_launcher_features_tests)
+target_compile_options(tinyspot_features_tests PRIVATE -Wall -Wextra -Wpedantic)
+target_link_libraries(tinyspot_features_tests PRIVATE tinyspot_lib Qt6::Test)
+add_test(NAME tinyspot_features_tests COMMAND tinyspot_features_tests)
 
-add_executable(omarchy_launcher_polish_tests
+add_executable(tinyspot_polish_tests
     tests/polish_tests.cpp
     src/resources.qrc
 )
-target_compile_options(omarchy_launcher_polish_tests PRIVATE -Wall -Wextra -Wpedantic)
-target_link_libraries(omarchy_launcher_polish_tests PRIVATE omarchy_launcher_lib Qt6::Test)
-add_test(NAME omarchy_launcher_polish_tests COMMAND omarchy_launcher_polish_tests)
+target_compile_options(tinyspot_polish_tests PRIVATE -Wall -Wextra -Wpedantic)
+target_link_libraries(tinyspot_polish_tests PRIVATE tinyspot_lib Qt6::Test)
+add_test(NAME tinyspot_polish_tests COMMAND tinyspot_polish_tests)
 
-install(TARGETS omarchy-launcher RUNTIME DESTINATION bin)
+install(TARGETS tinyspot RUNTIME DESTINATION bin)

@@ -1,6 +1,6 @@
 # Phase Changelogs
 
-Chronological context log of every completed milestone, feature batch, and desktop-integration phase in `omarchy-launcher`. Add a new Markdown file here whenever a phase or significant change lands so decisions, files touched, verification results, and open follow-ups stay easy to review.
+Chronological context log of every completed milestone, feature batch, and desktop-integration phase in `tinyspot`. Add a new Markdown file here whenever a phase or significant change lands so decisions, files touched, verification results, and open follow-ups stay easy to review.
 
 **Latest verification (2026-12-28):** `./bin/test` 5/5 suites pass (zero compiler warnings), `qmllint` clean, hidden idle live daemon PSS 29.7 MiB (< 40 MiB target), offscreen sample warm `frameSwapped` proxy 0.12 ms med / 0.19 ms p95.
 

@@ -9,7 +9,7 @@ From the project root, build the launcher and start an isolated software-mode in
 ```bash
 ./bin/build
 test_dir=$(mktemp -d "${XDG_RUNTIME_DIR:?}/launcher-check.XXXXXX")
-launcher=./build/omarchy-launcher
+launcher=./build/tinyspot
 "$launcher" serve --sample --backend software --start-hidden --socket "$test_dir/control.sock" &
 launcher_pid=$!
 ```

@@ -41,8 +41,8 @@ void IpcServer::stop() {
 QString IpcServer::defaultSocketPath() {
     const QString runtimeDir = qEnvironmentVariable("XDG_RUNTIME_DIR");
     if (!runtimeDir.isEmpty())
-        return runtimeDir + QStringLiteral("/omarchy-launcher.sock");
-    return QDir::tempPath() + QStringLiteral("/omarchy-launcher.sock");
+        return runtimeDir + QStringLiteral("/tinyspot.sock");
+    return QDir::tempPath() + QStringLiteral("/tinyspot.sock");
 }
 
 bool IpcServer::start(QString *errorOut) {
@@ -53,7 +53,7 @@ bool IpcServer::start(QString *errorOut) {
         if (probe.waitForConnected(150)) {
             probe.disconnectFromServer();
             if (errorOut)
-                *errorOut = QStringLiteral("another omarchy-launcher instance is already listening on %1").arg(m_socketPath);
+                *errorOut = QStringLiteral("another tinyspot instance is already listening on %1").arg(m_socketPath);
             return false;
         }
         QLocalServer::removeServer(m_socketPath);

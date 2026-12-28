@@ -55,7 +55,7 @@ QString WorktreeStore::defaultConfigPath() {
     const QString base = xdgConfig.isEmpty()
                              ? (QDir::homePath() + QStringLiteral("/.config"))
                              : xdgConfig;
-    return QDir::cleanPath(base + QStringLiteral("/omarchy-launcher/worktrees.json"));
+    return QDir::cleanPath(base + QStringLiteral("/tinyspot/worktrees.json"));
 }
 
 QString WorktreeStore::canonicalizePath(const QString &path) {

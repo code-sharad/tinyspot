@@ -274,8 +274,8 @@ QVector<Entry> Backend::sampleEntries() const {
             QStringLiteral("terminal:ghostty-launcher"),
             QStringLiteral("TERMINAL"),
             QStringLiteral("TERM"),
-            QStringLiteral("Ghostty · omarchy-launcher"),
-            QStringLiteral("workspace 3 · zsh · ~/Work/omarchy-launcher"),
+            QStringLiteral("Ghostty · tinyspot"),
+            QStringLiteral("workspace 3 · zsh · ~/Work/tinyspot"),
             QStringLiteral("Focus"),
             QStringLiteral("ghostty terminal shell zsh launcher ws3"),
             {},
@@ -288,7 +288,7 @@ QVector<Entry> Backend::sampleEntries() const {
             {
                 {QStringLiteral("focus-term"), QStringLiteral("Focus terminal"), QStringLiteral("workspace 3"), QStringLiteral("Enter"), {}, {}},
                 {QStringLiteral("new-term"), QStringLiteral("Open new terminal"), QStringLiteral("Same working directory"), QStringLiteral("Alt+N"), {}, {}},
-                {QStringLiteral("copy-cwd"), QStringLiteral("Copy working directory"), QStringLiteral("~/Work/omarchy-launcher"), QStringLiteral("Alt+C"), {}, {}},
+                {QStringLiteral("copy-cwd"), QStringLiteral("Copy working directory"), QStringLiteral("~/Work/tinyspot"), QStringLiteral("Alt+C"), {}, {}},
             },
         },
         {
@@ -1975,7 +1975,7 @@ void Backend::rebuildEntries(bool preserveSelection) {
 
     // 2. Open Hyprland windows (always distinguish focus from launch/new-window).
     if (allowWindows) for (const HyprlandWindow &w : windows) {
-        if (w.windowClass.compare(QStringLiteral("omarchy-launcher"), Qt::CaseInsensitive) == 0)
+        if (w.windowClass.compare(QStringLiteral("tinyspot"), Qt::CaseInsensitive) == 0)
             continue;
 
         const DesktopApp *matchedApp = nullptr;

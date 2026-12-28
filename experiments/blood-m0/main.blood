@@ -1,17 +1,17 @@
-namespace omarchy_launcher
+namespace tinyspot
 
 fn print_usage() needs { std.sys.Stdio } {
-    std.sys.Stdio.eprintln("omarchy-launcher — M0 native Wayland palette (Blood 0.0.24)")
+    std.sys.Stdio.eprintln("tinyspot — M0 native Wayland palette (Blood 0.0.24)")
     std.sys.Stdio.eprintln("")
     std.sys.Stdio.eprintln("Usage:")
-    std.sys.Stdio.eprintln("  omarchy-launcher [serve] [options]   Run the warm launcher daemon")
-    std.sys.Stdio.eprintln("  omarchy-launcher toggle [options]    Toggle visibility of running daemon")
-    std.sys.Stdio.eprintln("  omarchy-launcher show [options]      Show the palette")
-    std.sys.Stdio.eprintln("  omarchy-launcher hide [options]      Hide the palette")
-    std.sys.Stdio.eprintln("  omarchy-launcher status [options]    Print daemon visibility and state")
-    std.sys.Stdio.eprintln("  omarchy-launcher stats [options]     Print open/key latency stats")
-    std.sys.Stdio.eprintln("  omarchy-launcher quit [options]      Stop the running daemon")
-    std.sys.Stdio.eprintln("  omarchy-launcher probe               Test Wayland layer-shell open/close")
+    std.sys.Stdio.eprintln("  tinyspot [serve] [options]   Run the warm launcher daemon")
+    std.sys.Stdio.eprintln("  tinyspot toggle [options]    Toggle visibility of running daemon")
+    std.sys.Stdio.eprintln("  tinyspot show [options]      Show the palette")
+    std.sys.Stdio.eprintln("  tinyspot hide [options]      Hide the palette")
+    std.sys.Stdio.eprintln("  tinyspot status [options]    Print daemon visibility and state")
+    std.sys.Stdio.eprintln("  tinyspot stats [options]     Print open/key latency stats")
+    std.sys.Stdio.eprintln("  tinyspot quit [options]      Stop the running daemon")
+    std.sys.Stdio.eprintln("  tinyspot probe               Test Wayland layer-shell open/close")
     std.sys.Stdio.eprintln("")
     std.sys.Stdio.eprintln("Options:")
     std.sys.Stdio.eprintln("  --socket PATH                Override Unix control socket path")

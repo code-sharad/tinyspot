@@ -39,7 +39,7 @@
 
 ### `df053cf` — system tray icon
 - Lightweight `org.kde.StatusNotifierItem` + `com.canonical.dbusmenu` tray icon using `Qt6::DBus` (no Qt Widgets): open/hide launcher, Settings, Refresh Index, Restart, Quit; re-registers if the watcher restarts; `--no-tray` opt-out.
-- Restart uses `systemctl --user restart omarchy-launcher.service` when running under the transient systemd unit, otherwise respawns standalone with preserved flags and exits cleanly.
+- Restart uses `systemctl --user restart tinyspot.service` when running under the transient systemd unit, otherwise respawns standalone with preserved flags and exits cleanly.
 - Unit test `trayIconMenuPixmapAndSignals`.
 
 ### `3af62a9` — remaining hardening
@@ -51,7 +51,7 @@
 ## Verification
 - `./bin/test`: **5/5 suites passed** (Release, zero compiler warnings); `qmllint --unqualified disable src/Main.qml src/SettingsView.qml` clean (exit 0).
 - Independent probes verified: launch cwd/terminal forwarding, single-click Settings switches, `settings` IPC focus, stale status clearing, resetSettings rescan, removing all file roots, Stay Awake subtitle updates, lock clearing/dismissal, calculator grouping/function args, bookmark URL port/query, clipboard preview boundary, worktree validation/rollback/sample no-write, and IPC error exit codes/fragmented writes.
-- Fresh hidden-idle live daemon measurement (`build/omarchy-launcher serve --start-hidden`, real data, default tray, temp socket, 3 s settle): PSS `30,380 kB` (~29.7 MiB), RSS `71,620 kB` — under the `< 40 MiB` idle budget. Offscreen sample warm show/hide proxy (20 warmups + 60 measured): `frameSwapped` median `0.12 ms`, p95 `0.19 ms`.
+- Fresh hidden-idle live daemon measurement (`build/tinyspot serve --start-hidden`, real data, default tray, temp socket, 3 s settle): PSS `30,380 kB` (~29.7 MiB), RSS `71,620 kB` — under the `< 40 MiB` idle budget. Offscreen sample warm show/hide proxy (20 warmups + 60 measured): `frameSwapped` median `0.12 ms`, p95 `0.19 ms`.
 - See [Performance](../PERFORMANCE.md) for methodology and caveats.
 
 ## Known follow-ups / intentional decisions

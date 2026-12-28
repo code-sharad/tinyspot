@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-BIN="$ROOT/omarchy-launcher"
+BIN="$ROOT/tinyspot"
 WGPU_LIB="${WGPU_DIR:-$HOME/.local/blood/wgpu}/lib"
 MODE="${1:-hide}"      # hide or recreate
 CYCLES="${2:-100}"
@@ -12,7 +12,7 @@ if [[ ! -x "$BIN" ]]; then
     "$ROOT/scripts/build.sh"
 fi
 
-TMP="$(mktemp -d /tmp/omarchy-launcher-bench.XXXXXXXX)"
+TMP="$(mktemp -d /tmp/tinyspot-bench.XXXXXXXX)"
 SWAY_PID=""
 DAEMON_PID=""
 cleanup() {

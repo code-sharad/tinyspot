@@ -13,7 +13,7 @@ Work in milestone order. Advance when the exit checks pass. Dates depend on the 
 - [x] Scaffold the CMake + C++ / Qt Quick package (`CMakeLists.txt`, `bin/build`, `bin/test`), following Omarchy's live `colors.toml` theme and Hyprland `decoration:rounding`.
 - [x] Draw the search field and eight sample rows (`src/Main.qml`, `src/backend.{h,cpp}`). Implement filtering, arrow selection, Enter, `Ctrl+K` action drawer, `Ctrl+Backspace`, `Ctrl+U`, `Ctrl+V`, and `Escape` step-back/dismiss, covered by `qmllint` and 8 passing unit + offscreen QML tests (`tests/launcher_tests.cpp`).
 - [x] Add a toggle command over a user-private (`0600`) Unix socket (`serve`/`toggle`/`show`/`hide`/`status`/`stats`/`quit`/`probe`). Keep `SUPER + SPACE` (Omarchy menu) and `ALT + SPACE` (Spotlight) untouched.
-- [x] Verify `omarchy-launcher` layer mapping (`428, 198, 680×492`, `layer-shell=true`) on live Hyprland (`eDP-1` @ `1.25×`) in both `software` and `gpu` modes, plus `probe` pass under Sway Pixman. [Results in Performance](PERFORMANCE.md#m0-toolkit-benchmark-and-hyprland-baseline)
+- [x] Verify `tinyspot` layer mapping (`428, 198, 680×492`, `layer-shell=true`) on live Hyprland (`eDP-1` @ `1.25×`) in both `software` and `gpu` modes, plus `probe` pass under Sway Pixman. [Results in Performance](PERFORMANCE.md#m0-toolkit-benchmark-and-hyprland-baseline)
 - [x] User confirmed `software` mode feels snappier than `gpu` on the target Hyprland machine; keep `--backend software` as the default.
 
 **Exit check** — M0 signed off for M1 kickoff with `--backend software` default (`1.32 ms` med warm `frameSwapped`, `37.8 MiB` idle PSS). Re-run full 100-cycle interactive desktop matrix (lock/unlock, fullscreen, mixed scaling, display removal) during M1 live verification.

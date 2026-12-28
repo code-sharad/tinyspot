@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-BIN="$ROOT/omarchy-launcher"
+BIN="$ROOT/tinyspot"
 WGPU_LIB="${WGPU_DIR:-$HOME/.local/blood/wgpu}/lib"
 RENDERER="${1:-gles2}" # gles2 or pixman
 DRM_DEV="${WLR_RENDER_DRM_DEVICE:-/dev/dri/renderD128}"
@@ -11,7 +11,7 @@ if [[ ! -x "$BIN" ]]; then
     "$ROOT/scripts/build.sh"
 fi
 
-TMP="$(mktemp -d /tmp/omarchy-launcher-sway.XXXXXXXX)"
+TMP="$(mktemp -d /tmp/tinyspot-sway.XXXXXXXX)"
 SWAY_PID=""
 cleanup() {
     if [[ -n "$SWAY_PID" ]]; then

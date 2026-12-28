@@ -126,8 +126,8 @@ public:
         , m_owner(owner) {}
 
     QString category() const { return QStringLiteral("ApplicationStatus"); }
-    QString id() const { return QStringLiteral("omarchy-launcher"); }
-    QString title() const { return QStringLiteral("Omarchy Launcher"); }
+    QString id() const { return QStringLiteral("tinyspot"); }
+    QString title() const { return QStringLiteral("TinySpot"); }
     QString status() const { return QStringLiteral("Active"); }
     int windowId() const { return 0; }
     QString iconName() const { return {}; }
@@ -138,7 +138,7 @@ public:
         return TrayToolTip{
             {},
             {},
-            QStringLiteral("Omarchy Launcher"),
+            QStringLiteral("TinySpot"),
             m_owner->m_panelVisible ? QStringLiteral("Click to hide launcher")
                                     : QStringLiteral("Click to open launcher"),
         };

@@ -34,7 +34,7 @@ QString UsageStore::defaultStatePath() {
     const QString base = xdgState.isEmpty()
                              ? (QDir::homePath() + QStringLiteral("/.local/state"))
                              : xdgState;
-    return QDir::cleanPath(base + QStringLiteral("/omarchy-launcher/usage.json"));
+    return QDir::cleanPath(base + QStringLiteral("/tinyspot/usage.json"));
 }
 
 bool UsageStore::isSafeOpaqueId(const QString &id) {

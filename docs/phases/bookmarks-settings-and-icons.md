@@ -14,7 +14,7 @@
 
 ### `9d3c430` — Multi-browser bookmarks, theme picker, and settings page
 - `src/bookmarks.{h,cpp}`: Added Chromium JSON and Gecko `places.sqlite` bookmark parsing with safe `http`/`https` URL validation, browser source discovery, and safe URL launching (`xdg-open` or verified browser binary).
-- `src/settings_store.{h,cpp}`: Added atomic `0600` JSON settings persistence at `$XDG_CONFIG_HOME/omarchy-launcher/settings.json`.
+- `src/settings_store.{h,cpp}`: Added atomic `0600` JSON settings persistence at `$XDG_CONFIG_HOME/tinyspot/settings.json`.
 - `src/theme.{h,cpp}`: Added built-in presets (`system`, `dark`, `light`), installed Omarchy theme discovery (`omarchy:<slug>`), corner radius override (`-1` for Hyprland auto or `0..16`), and allowlisted `omarchy-theme-set` desktop application (`applyThemeToSystem`).
 - `src/SettingsView.qml`, `src/resources.qrc`, `src/Main.qml`: Added four-tab Settings view (**Bookmarks**, **Appearance**, **General**, **Shortcuts**) toggled via `Ctrl+,` and the `settings` IPC command (`src/main.cpp`), plus `Escape` return to search.
 - `src/main.cpp`: Increased panel height from `492` to `520` (`680×520`) and added `settings` IPC command.
@@ -26,7 +26,7 @@
 ## `a179c4a` — Async auto-discovered bookmarks, opt-out schema, dedup, frecency, and lazy settings
 
 1. **Dynamic `libsqlite3` loading (`CMakeLists.txt`, `src/bookmarks.cpp`)**
-   - Removed compile-time `SQLite3::SQLite3` link from `omarchy_launcher_lib` / `omarchy-launcher` (retained only for `omarchy_launcher_bookmarks_settings_tests` to synthesize test DBs).
+   - Removed compile-time `SQLite3::SQLite3` link from `tinyspot_lib` / `tinyspot` (retained only for `tinyspot_bookmarks_settings_tests` to synthesize test DBs).
    - Resolved the minimal SQLite3 C ABI dynamically via `QLibrary` only when scanning Gecko `places.sqlite` read-only snapshots, keeping `libsqlite3` out of memory when unused.
 
 2. **Broader browser auto-discovery & custom paths (`src/bookmarks.{h,cpp}`, `src/models.h`, `src/settings_store.{h,cpp}`, `src/SettingsView.qml`)**

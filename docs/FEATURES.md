@@ -66,7 +66,7 @@ Prefer exact matches, user pins, then strong contextual matches and recent succe
 
 ## Desktop integration and tray
 
-The daemon can also run with a lightweight StatusNotifierItem tray icon (via `Qt6::DBus`, no Qt Widgets): left-click toggles the launcher and the right-click menu offers **Open/Hide Launcher**, **Settings**, **Refresh Index**, **Restart**, and **Quit**. Restart cleanly restarts the transient `omarchy-launcher.service` when systemd-supervised, otherwise respawns standalone with preserved flags. Use `--no-tray` to opt out.
+The daemon can also run with a lightweight StatusNotifierItem tray icon (via `Qt6::DBus`, no Qt Widgets): left-click toggles the launcher and the right-click menu offers **Open/Hide Launcher**, **Settings**, **Refresh Index**, **Restart**, and **Quit**. Restart cleanly restarts the transient `tinyspot.service` when systemd-supervised, otherwise respawns standalone with preserved flags. Use `--no-tray` to opt out.
 
 ## Later experiments
 

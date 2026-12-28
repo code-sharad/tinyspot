@@ -38,7 +38,7 @@ Implemented in parallel using `flash` subagents (substituting for `deepseek-v4.1
   - Logs no window titles or queries.
 - `src/worktree_store.cpp`
   - Zero-subprocess git branch detection reading `.git/HEAD` or worktree `.git` `gitdir:` pointer files (including relative paths and `detached@<7-chars>`).
-  - Atomic `QSaveFile` JSON persistence at `$XDG_CONFIG_HOME/omarchy-launcher/worktrees.json` with `0600` permissions — stores **only** canonical path, name, and repo label (never live window IDs or branches; ignores any injected window IDs on load).
+  - Atomic `QSaveFile` JSON persistence at `$XDG_CONFIG_HOME/tinyspot/worktrees.json` with `0600` permissions — stores **only** canonical path, name, and repo label (never live window IDs or branches; ignores any injected window IDs on load).
   - Session-only `editor`/`terminal` window links with `pruneStaleLinks()` emitting human-readable closed-window notices.
 - `src/omarchy_controls.cpp`
   - Explicit allowlist wrapper for `omarchy-toggle-nightlight` (`/usr/share/omarchy/bin/omarchy-toggle-nightlight`, `/usr/bin/omarchy-toggle-nightlight`, or `PATH`).
@@ -52,12 +52,12 @@ Implemented in parallel using `flash` subagents (substituting for `deepseek-v4.1
   - Shows worktrees with branch, workspace, canonical path, explicit link/unlink actions, and open-folder/copy-path actions.
   - Closed/stale targets fail gracefully with a status banner, prune stale links, keep the palette open, and never auto-relaunch.
   - Added `applyQueryIfCurrent(q, generation)` for stale query-generation rejection.
-  - Added `setWorktreeConfigPathForTest(path)` so unit tests never touch real `~/.config/omarchy-launcher/worktrees.json`.
+  - Added `setWorktreeConfigPathForTest(path)` so unit tests never touch real `~/.config/tinyspot/worktrees.json`.
   - **Bug fixed during testing:** `recomputeFilter()` originally preserved `prevId` whenever `!q.isEmpty()`, which kept `app:beta` selected even after typing `beta win`. Fixed to preserve `prevId` only when `preserveSelection` is true (manual selection movement or background live refreshes), so typing naturally promotes the highest-ranked match.
 - `src/ipc.cpp` — Bounded incoming IPC messages to `4096` bytes; removed redundant single-packet buffer property write.
 - `src/main.cpp` — Defaulted daemon to `Mode::Live`, started Hyprland event stream, added `--sample`, `refresh`, `register-worktree`, `link-worktree`, and `unlink-worktree` IPC subcommands.
 - `src/Main.qml` — Added `APP` badge color (`#a6e3a1`), status/warning banner bound to `backend.statusBanner`, `backend.emptyMessage` (`"Window search unavailable"` / `"No matching windows"`), and dynamic `M1`/`M0` footer tag.
-- `CMakeLists.txt` — Registered `omarchy_launcher_m1_tests`.
+- `CMakeLists.txt` — Registered `tinyspot_m1_tests`.
 
 ### Tests
 - `tests/m1_tests.cpp` — 9 QtTest cases covering:
@@ -72,11 +72,11 @@ Implemented in parallel using `flash` subagents (substituting for `deepseek-v4.1
 ## Verification
 
 - `./bin/test` (Release, `-Wall -Wextra -Wpedantic`, zero compiler warnings):
-  - `omarchy_launcher_tests` — **PASS** (`0.11 s`)
-  - `omarchy_launcher_m1_tests` — **PASS** (`9 passed, 0 failed`, `0.09 s`; minor pre-existing stderr line `QFSFileEngine::open: No file name specified` noted during run)
+  - `tinyspot_tests` — **PASS** (`0.11 s`)
+  - `tinyspot_m1_tests` — **PASS** (`9 passed, 0 failed`, `0.09 s`; minor pre-existing stderr line `QFSFileEngine::open: No file name specified` noted during run)
 - `/usr/lib/qt6/bin/qmllint src/Main.qml` — exit `0` (only pre-existing `unqualified` warnings on C++ context properties `theme` and `backend`).
-- Release binary size: `build/omarchy-launcher` **530 KiB**.
-- `./build/omarchy-launcher --help` verified.
+- Release binary size: `build/tinyspot` **530 KiB**.
+- `./build/tinyspot --help` verified.
 - Note: `AGENTS.md` and `docs/AGENT-WORKFLOW.md` already had external changes on disk during this phase and were left untouched at that step.
 
 ## Bug fixes during live Hyprland testing (2026-12-28)
@@ -95,7 +95,7 @@ Implemented in parallel using `flash` subagents (substituting for `deepseek-v4.1
 
 Hyprland IPC sockets are unreachable inside the sandbox, so live verification still needs to be run on the host:
 
-1. Start daemon (`./build/omarchy-launcher serve --start-hidden &`), register two real Atlas worktrees, link editor/terminal addresses from `hyprctl clients -j`, and test bidirectional switching plus closed/ambiguous targets.
+1. Start daemon (`./build/tinyspot serve --start-hidden &`), register two real Atlas worktrees, link editor/terminal addresses from `hyprctl clients -j`, and test bidirectional switching plus closed/ambiguous targets.
 2. Measure warm hidden idle PSS (`/proc/<pid>/smaps_rollup`) against the `< 40 MiB` budget and compare `stats` (`frameSwapped` proxy) against the M0 baseline (`37.8 MiB`, `1.32 ms` med).
 3. Save a baseline comparison of the same tasks using current desktop tools.
 4. Run the M0-carried 100-cycle interactive desktop matrix (lock/unlock, fullscreen, mixed scaling, display removal).

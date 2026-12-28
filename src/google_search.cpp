@@ -157,7 +157,7 @@ void GoogleSearchClient::dispatch() {
         m_network = new QNetworkAccessManager(this);
 
     QNetworkRequest req(suggestUrl(query, m_endpoint));
-    req.setHeader(QNetworkRequest::UserAgentHeader, QByteArrayLiteral("omarchy-launcher/0.1"));
+    req.setHeader(QNetworkRequest::UserAgentHeader, QByteArrayLiteral("tinyspot/0.1"));
     req.setTransferTimeout(kTimeoutMs);
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                      QNetworkRequest::ManualRedirectPolicy);

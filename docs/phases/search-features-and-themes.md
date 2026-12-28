@@ -26,7 +26,7 @@
 
 ### `fdedf9b`, `6a4ce40`, `2aba3e2`, `31c41f2`, `aa6d193` — ReUI/T3 themes and frosted glass
 - Added built-in `reui` (ReUI Light), `reui-dark`, and `t3-dark` (T3 Code Dark) palettes plus installed Omarchy theme discovery.
-- Unified every palette onto the T3 Code layout/geometry profile (palette-only themes), added shared frosted-glass alpha tokens (`applyGlassTokens`), borderless T3 search header/pills, and compositor-side Hyprland blur rule matching namespace `omarchy-launcher`.
+- Unified every palette onto the T3 Code layout/geometry profile (palette-only themes), added shared frosted-glass alpha tokens (`applyGlassTokens`), borderless T3 search header/pills, and compositor-side Hyprland blur rule matching namespace `tinyspot`.
 - Settings Appearance exposes theme tiles, corner radius override/Auto (follows effective Hyprland/theme radius), compact rows, icons, section headers, and footer hints.
 
 ## Verification

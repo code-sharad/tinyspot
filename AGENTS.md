@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Rules for every coding session in `omarchy-launcher` (C++20 / Qt Quick + `layer-shell-qt`, `QT_QUICK_BACKEND=software` default).
+Rules for every coding session in `tinyspot` (C++20 / Qt Quick + `layer-shell-qt`, `QT_QUICK_BACKEND=software` default).
 
 ## Context pointers
 
@@ -27,7 +27,7 @@ Every completed change satisfies every applicable check below:
   - Keep the IPC socket user-private (`0600`) under `$XDG_RUNTIME_DIR` with bounded messages/results.
   - Use opaque action IDs and structured arguments; pass query text strictly as data (no shell interpolation).
   - Restrict Omarchy actions to explicit allowlists.
-  - Leave the stock Omarchy menu shortcut (`SUPER + SPACE`) untouched (`ALT + SPACE` is assigned to `omarchy-launcher`).
+  - Leave the stock Omarchy menu shortcut (`SUPER + SPACE`) untouched (`ALT + SPACE` is assigned to `tinyspot`).
 - **Input & focus safety:** Preserve query-generation cancellation, stable selected identity across updates, and prior-window focus restoration on cancel. Run the [live Hyprland checklist](docs/HYPRLAND-CHECKLIST.md) before closing changes to panel input, focus, or visibility.
 - **Diff hygiene:** Inspect `git diff` across all touched files before finishing; keep changes scoped to the task and remove scratch artifacts.
 - **Feature commits:** After completing a feature and passing its applicable verification checks, create a Git commit with a descriptive message. Stage only the changes that belong to that feature.

@@ -227,7 +227,7 @@ QString SettingsStore::defaultConfigPath() {
     const QString base = xdgConfig.isEmpty()
                              ? (QDir::homePath() + QStringLiteral("/.config"))
                              : xdgConfig;
-    return QDir::cleanPath(base + QStringLiteral("/omarchy-launcher/settings.json"));
+    return QDir::cleanPath(base + QStringLiteral("/tinyspot/settings.json"));
 }
 
 bool SettingsStore::load(QString *errorOut) {

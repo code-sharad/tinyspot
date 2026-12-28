@@ -40,7 +40,7 @@ Determine whether a native Wayland layer-shell palette can appear on the intende
 
 ## Verification
 
-- **Live Hyprland layer mapping (`eDP-1`, `1920×1080@60`, `1.25×` scale):** verified at `428, 198, 680×492`, `namespace: omarchy-launcher`.
+- **Live Hyprland layer mapping (`eDP-1`, `1920×1080@60`, `1.25×` scale):** verified at `428, 198, 680×492`, `namespace: tinyspot`.
   - `software` (default): **9.18 ms** cold 1st frame, **1.32 ms** med warm `frameSwapped`, **37.8 MiB** idle PSS (hidden/warm), Pixman Sway probe **PASS**.
   - `gpu`: **45.78 ms** cold 1st frame, **0.83 ms** med warm `frameSwapped`, **62.8 MiB** idle PSS (hidden/warm).
 - **Offscreen tests & lint:** `tests/launcher_tests.cpp` passed with zero warnings and zero QML runtime warnings.

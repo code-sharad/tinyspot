@@ -1,4 +1,4 @@
-namespace omarchy_launcher
+namespace tinyspot
 
 /// Lifecycle strategy being compared in M0.
 @derive(Copy, Eq)
@@ -175,15 +175,15 @@ pub fn sample_entries() -> Vec<Entry> {
     items.push(Entry {
         id: "terminal:ghostty-launcher"
         kind: "TERMINAL"
-        title: "Ghostty · omarchy-launcher"
-        subtitle: "workspace 3 · zsh · ~/Work/omarchy-launcher"
+        title: "Ghostty · tinyspot"
+        subtitle: "workspace 3 · zsh · ~/Work/tinyspot"
         verb: "Focus"
         badge: "TERM"
         keywords: "ghostty terminal shell zsh launcher ws3"
         actions: [
             ItemAction { id: "focus-term", title: "Focus terminal", detail: "workspace 3", shortcut: "Enter" }
             ItemAction { id: "new-term", title: "Open new terminal", detail: "Same working directory", shortcut: "N" }
-            ItemAction { id: "copy-cwd", title: "Copy working directory", detail: "~/Work/omarchy-launcher", shortcut: "C" }
+            ItemAction { id: "copy-cwd", title: "Copy working directory", detail: "~/Work/tinyspot", shortcut: "C" }
         ]
     })
     items.push(Entry {

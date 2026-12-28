@@ -1,4 +1,4 @@
-# T3 Code UI/UX Checklist — Applied to Omarchy Launcher
+# T3 Code UI/UX Checklist — Applied to TinySpot
 
 **Source:** T3 Code (`pingdotgg/t3code`) UI principles from its web UI docs (`docs/internals/10_web-ui.md`), UI-consistency review rules (`.macroscope/check-run-agents/ui-consistency.md`), the UI overhaul (PR #24865), and the design-system discussion (#27634).
 
@@ -55,7 +55,7 @@ Visual checks (offscreen, software renderer):
 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
   OMARCHY_LOOK_THEME=reui OMARCHY_LOOK_SETTINGS=1 OMARCHY_LOOK_TAB=1 \
   OMARCHY_LOOK_SCREENSHOT=/tmp/reui-light-appearance.png \
-  ./build/omarchy-launcher --sample serve
+  ./build/tinyspot --sample serve
 ```
 
 For live focus/visibility checks, run `docs/HYPRLAND-CHECKLIST.md`; memory/latency claims follow `docs/PERFORMANCE.md`.
@@ -91,7 +91,7 @@ Profile behavior (applied identically to every theme; only token colors differ):
 - Navigation labels are sentence case, 12px medium, no wide tracking.
 - Settings sidebar uses `theme.frame` with a `theme.border` divider; cards use `theme.surface` with `theme.border` hairlines; inputs use `theme.surfaceElevated`; checked switches and active chips use `theme.accent`.
 - Selected theme tiles use `theme.accentSoft` plus a check mark in `theme.accent`.
-- **Frosted glass:** `applyGlassTokens()` makes canvas, sidebar, cards, keycaps and inputs translucent on every theme (dark: 84% / 68% / 78% / 75%; light: 86% / 63% / 80% / 76%); selection/hover are white overlays (dark 10% / 5.5%) or ink overlays (light 7% / 3.5%). Blur is done by the compositor, not by Qt: the Hyprland config matches the layer namespace `omarchy-launcher` with `blur = true, ignore_alpha = 0.25` (layer rule `omarchy-launcher-blur`). Blur intensity uses the desktop's frosted-glass `decoration.blur` (size 10, 3 passes); the 680×520 surface is blurred only while mapped, the app still renders with the `software` backend and has no in-app blur pass. Latest measured hidden idle memory is **29.7 MiB PSS** (`30,380 kB`) on the live desktop (fresh hidden daemon, real data, default tray); offscreen sample warm show/hide `frameSwapped` proxy is **0.12 ms median / 0.19 ms p95** (20 warmups + 60 measured). See [PERFORMANCE.md](PERFORMANCE.md#post-m0-live-check-2026-12-28) for method and caveats.
+- **Frosted glass:** `applyGlassTokens()` makes canvas, sidebar, cards, keycaps and inputs translucent on every theme (dark: 84% / 68% / 78% / 75%; light: 86% / 63% / 80% / 76%); selection/hover are white overlays (dark 10% / 5.5%) or ink overlays (light 7% / 3.5%). Blur is done by the compositor, not by Qt: the Hyprland config matches the layer namespace `tinyspot` with `blur = true, ignore_alpha = 0.25` (layer rule `tinyspot-blur`). Blur intensity uses the desktop's frosted-glass `decoration.blur` (size 10, 3 passes); the 680×520 surface is blurred only while mapped, the app still renders with the `software` backend and has no in-app blur pass. Latest measured hidden idle memory is **29.7 MiB PSS** (`30,380 kB`) on the live desktop (fresh hidden daemon, real data, default tray); offscreen sample warm show/hide `frameSwapped` proxy is **0.12 ms median / 0.19 ms p95** (20 warmups + 60 measured). See [PERFORMANCE.md](PERFORMANCE.md#post-m0-live-check-2026-12-28) for method and caveats.
 
 ReUI Light/Dark, Graphite Dark, Paper Light, Follow Omarchy and installed Omarchy themes remain available; they now share this same T3 layout and frosted glass, with only their palette colors changing.
 

@@ -35,18 +35,18 @@ qint64 monotonicNs() {
 
 void printUsage() {
     QTextStream err(stderr);
-    err << "omarchy-launcher — M1 native Wayland palette (Qt Quick + layer-shell-qt)\n\n"
+    err << "tinyspot — M1 native Wayland palette (Qt Quick + layer-shell-qt)\n\n"
         << "Usage:\n"
-        << "  omarchy-launcher [serve] [options]   Run the warm launcher daemon\n"
-        << "  omarchy-launcher toggle [options]    Toggle visibility of running daemon\n"
-        << "  omarchy-launcher show [options]      Show the palette\n"
-        << "  omarchy-launcher hide [options]      Hide the palette\n"
-        << "  omarchy-launcher settings [options]  Show the palette on the Settings page\n"
-        << "  omarchy-launcher refresh [options]   Refresh apps, windows, bookmarks, and controls\n"
-        << "  omarchy-launcher status [options]    Print daemon visibility and state\n"
-        << "  omarchy-launcher stats [options]     Print open/key frameSwapped latency stats\n"
-        << "  omarchy-launcher quit [options]      Stop the running daemon\n"
-        << "  omarchy-launcher probe               Test Wayland layer-shell open/close\n\n"
+        << "  tinyspot [serve] [options]      Run the warm launcher daemon\n"
+        << "  tinyspot toggle [options]       Toggle visibility of running daemon\n"
+        << "  tinyspot show [options]         Show the palette\n"
+        << "  tinyspot hide [options]         Hide the palette\n"
+        << "  tinyspot settings [options]     Show the palette on the Settings page\n"
+        << "  tinyspot refresh [options]      Refresh apps, windows, bookmarks, and controls\n"
+        << "  tinyspot status [options]       Print daemon visibility and state\n"
+        << "  tinyspot stats [options]        Print open/key frameSwapped latency stats\n"
+        << "  tinyspot quit [options]         Stop the running daemon\n"
+        << "  tinyspot probe                  Test Wayland layer-shell open/close\n\n"
         << "Worktree IPC commands (tab-separated or space-separated args):\n"
         << "  register-worktree <path> [name]\n"
         << "  link-worktree <path> <editor|terminal> <0xaddr>\n"
@@ -137,7 +137,7 @@ bool configureLayerShell(QQuickWindow *win) {
     auto *ls = LayerShellQt::Window::get(win);
     if (!ls)
         return false;
-    ls->setScope(QStringLiteral("omarchy-launcher"));
+    ls->setScope(QStringLiteral("tinyspot"));
     ls->setLayer(LayerShellQt::Window::LayerOverlay);
     ls->setAnchors(LayerShellQt::Window::AnchorNone);
     ls->setExclusiveZone(0);
@@ -182,8 +182,8 @@ int main(int argc, char *argv[]) {
     }
 
     QGuiApplication app(argc, argv);
-    app.setApplicationName(QStringLiteral("omarchy-launcher"));
-    app.setDesktopFileName(QStringLiteral("omarchy-launcher"));
+    app.setApplicationName(QStringLiteral("tinyspot"));
+    app.setDesktopFileName(QStringLiteral("tinyspot"));
     app.setQuitOnLastWindowClosed(false);
 
     std::signal(SIGINT, [](int) { QCoreApplication::quit(); });
@@ -424,13 +424,13 @@ int main(int argc, char *argv[]) {
             check.start(QStringLiteral("systemctl"),
                         {QStringLiteral("--user"), QStringLiteral("show"),
                          QStringLiteral("-p"), QStringLiteral("MainPID"),
-                         QStringLiteral("--value"), QStringLiteral("omarchy-launcher.service")});
+                         QStringLiteral("--value"), QStringLiteral("tinyspot.service")});
             if (check.waitForFinished(1500) && check.exitStatus() == QProcess::NormalExit && check.exitCode() == 0) {
                 const qint64 unitPid = QString::fromUtf8(check.readAllStandardOutput()).trimmed().toLongLong();
                 if (unitPid == QCoreApplication::applicationPid()) {
                     QProcess::startDetached(QStringLiteral("systemctl"),
                                             {QStringLiteral("--user"), QStringLiteral("restart"),
-                                             QStringLiteral("omarchy-launcher.service")},
+                                             QStringLiteral("tinyspot.service")},
                                             QDir::homePath());
                     return;
                 }
@@ -458,7 +458,7 @@ int main(int argc, char *argv[]) {
         if (QProcess::startDetached(QCoreApplication::applicationFilePath(), restartArgs, QDir::homePath())) {
             QTimer::singleShot(0, &app, &QCoreApplication::quit);
         } else {
-            QTextStream(stderr) << "error: failed to restart omarchy-launcher\n";
+            QTextStream(stderr) << "error: failed to restart tinyspot\n";
             server.start();
             if (!opts.noTray)
                 tray.start();
