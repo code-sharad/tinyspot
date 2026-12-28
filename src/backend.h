@@ -1,9 +1,12 @@
 #pragma once
 
 #include "models.h"
+#include "settings_store.h"
 
+#include <QHash>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QVariantList>
 #include <QVector>
 #include <cstdint>
@@ -17,6 +20,30 @@ class Backend : public QObject {
     Q_PROPERTY(QString query READ query WRITE setQuery NOTIFY queryChanged)
     Q_PROPERTY(QString actionQuery READ actionQuery WRITE setActionQuery NOTIFY actionQueryChanged)
     Q_PROPERTY(bool actionsOpen READ actionsOpen NOTIFY actionsOpenChanged)
+    Q_PROPERTY(bool settingsOpen READ settingsOpen NOTIFY settingsOpenChanged)
+    Q_PROPERTY(bool bookmarkMode READ bookmarkMode NOTIFY resultsChanged)
+    Q_PROPERTY(int bookmarkCount READ bookmarkCount NOTIFY bookmarksChanged)
+    Q_PROPERTY(QVariantList bookmarkSources READ bookmarkSources NOTIFY bookmarksChanged)
+    Q_PROPERTY(QString settingsConfigPath READ settingsConfigPath CONSTANT)
+
+    Q_PROPERTY(bool bookmarksEnabled READ bookmarksEnabled WRITE setBookmarksEnabled NOTIFY settingsChanged)
+    Q_PROPERTY(QString bookmarkPrefix READ bookmarkPrefix WRITE setBookmarkPrefix NOTIFY settingsChanged)
+    Q_PROPERTY(bool includeBookmarksInGlobalSearch READ includeBookmarksInGlobalSearch WRITE setIncludeBookmarksInGlobalSearch NOTIFY settingsChanged)
+    Q_PROPERTY(bool openBookmarksInSourceBrowser READ openBookmarksInSourceBrowser WRITE setOpenBookmarksInSourceBrowser NOTIFY settingsChanged)
+    Q_PROPERTY(QString themeId READ themeId WRITE setThemeId NOTIFY settingsChanged)
+    Q_PROPERTY(int cornerRadiusOverride READ cornerRadiusOverride WRITE setCornerRadiusOverride NOTIFY settingsChanged)
+    Q_PROPERTY(bool compactRows READ compactRows WRITE setCompactRows NOTIFY settingsChanged)
+    Q_PROPERTY(bool showIcons READ showIcons WRITE setShowIcons NOTIFY settingsChanged)
+    Q_PROPERTY(bool showSectionHeaders READ showSectionHeaders WRITE setShowSectionHeaders NOTIFY settingsChanged)
+    Q_PROPERTY(bool showFooterHints READ showFooterHints WRITE setShowFooterHints NOTIFY settingsChanged)
+    Q_PROPERTY(bool showApps READ showApps WRITE setShowApps NOTIFY settingsChanged)
+    Q_PROPERTY(bool showWindows READ showWindows WRITE setShowWindows NOTIFY settingsChanged)
+    Q_PROPERTY(bool showSystemControls READ showSystemControls WRITE setShowSystemControls NOTIFY settingsChanged)
+    Q_PROPERTY(int maxVisibleResults READ maxVisibleResults WRITE setMaxVisibleResults NOTIFY settingsChanged)
+    Q_PROPERTY(bool closeOnBlur READ closeOnBlur WRITE setCloseOnBlur NOTIFY settingsChanged)
+    Q_PROPERTY(bool clearQueryOnOpen READ clearQueryOnOpen WRITE setClearQueryOnOpen NOTIFY settingsChanged)
+    Q_PROPERTY(bool restoreFocusOnCancel READ restoreFocusOnCancel WRITE setRestoreFocusOnCancel NOTIFY settingsChanged)
+
     Q_PROPERTY(int selectedIndex READ selectedIndex WRITE setSelectedIndex NOTIFY selectionChanged)
     Q_PROPERTY(int actionSelectedIndex READ actionSelectedIndex WRITE setActionSelectedIndex NOTIFY selectionChanged)
     Q_PROPERTY(QVariantList results READ results NOTIFY resultsChanged)
@@ -63,6 +90,47 @@ public:
     void setActionQuery(const QString &q);
 
     bool actionsOpen() const { return m_actionsOpen; }
+    bool settingsOpen() const { return m_settingsOpen; }
+    bool bookmarkMode() const { return m_bookmarkMode; }
+    int bookmarkCount() const { return static_cast<int>(m_bookmarks.size()); }
+    QVariantList bookmarkSources() const { return m_bookmarkSourcesVariant; }
+    QString settingsConfigPath() const;
+
+    bool bookmarksEnabled() const { return m_settings->settings().bookmarksEnabled; }
+    void setBookmarksEnabled(bool on);
+    QString bookmarkPrefix() const { return m_settings->settings().bookmarkPrefix; }
+    void setBookmarkPrefix(const QString &prefix);
+    bool includeBookmarksInGlobalSearch() const { return m_settings->settings().includeBookmarksInGlobalSearch; }
+    void setIncludeBookmarksInGlobalSearch(bool on);
+    bool openBookmarksInSourceBrowser() const { return m_settings->settings().openBookmarksInSourceBrowser; }
+    void setOpenBookmarksInSourceBrowser(bool on);
+    QString themeId() const { return m_settings->settings().themeId; }
+    void setThemeId(const QString &id);
+    int cornerRadiusOverride() const { return m_settings->settings().cornerRadiusOverride; }
+    void setCornerRadiusOverride(int r);
+    bool compactRows() const { return m_settings->settings().compactRows; }
+    void setCompactRows(bool on);
+    bool showIcons() const { return m_settings->settings().showIcons; }
+    void setShowIcons(bool on);
+    bool showSectionHeaders() const { return m_settings->settings().showSectionHeaders; }
+    void setShowSectionHeaders(bool on);
+    bool showFooterHints() const { return m_settings->settings().showFooterHints; }
+    void setShowFooterHints(bool on);
+    bool showApps() const { return m_settings->settings().showApps; }
+    void setShowApps(bool on);
+    bool showWindows() const { return m_settings->settings().showWindows; }
+    void setShowWindows(bool on);
+    bool showSystemControls() const { return m_settings->settings().showSystemControls; }
+    void setShowSystemControls(bool on);
+    int maxVisibleResults() const { return m_settings->settings().maxVisibleResults; }
+    void setMaxVisibleResults(int n);
+    bool closeOnBlur() const { return m_settings->settings().closeOnBlur; }
+    void setCloseOnBlur(bool on);
+    bool clearQueryOnOpen() const { return m_settings->settings().clearQueryOnOpen; }
+    void setClearQueryOnOpen(bool on);
+    bool restoreFocusOnCancel() const { return m_settings->settings().restoreFocusOnCancel; }
+    void setRestoreFocusOnCancel(bool on);
+
     int selectedIndex() const { return m_selected; }
     void setSelectedIndex(int idx);
     int actionSelectedIndex() const { return m_actionSelected; }
@@ -103,6 +171,11 @@ public:
     void rebuildEntries(bool preserveSelection = true);
     void setLaunchDisabledForTest(bool disabled) { m_launchDisabledForTest = disabled; }
     void setWorktreeConfigPathForTest(const QString &path);
+    void setSettingsConfigPathForTest(const QString &path);
+    void setBookmarkSearchRootsForTest(const QHash<QString, QStringList> &roots);
+    void setOpenUrlDisabledForTest(bool disabled) { m_openUrlDisabledForTest = disabled; }
+    QString lastOpenedUrl() const { return m_lastOpenedUrl; }
+    QString lastOpenedBrowserId() const { return m_lastOpenedBrowserId; }
     int launchedAppCount() const { return m_launchedAppCount; }
     QString lastLaunchedAppId() const { return m_lastLaunchedAppId; }
 
@@ -123,6 +196,13 @@ public:
     Q_INVOKABLE void openActions();
     Q_INVOKABLE void closeActions();
     Q_INVOKABLE void toggleActions();
+    Q_INVOKABLE void openSettings();
+    Q_INVOKABLE void closeSettings();
+    Q_INVOKABLE void toggleSettings();
+    Q_INVOKABLE void setBrowserEnabled(const QString &browserId, bool enabled);
+    Q_INVOKABLE void rescanBookmarks();
+    Q_INVOKABLE void resetSettings();
+    Q_INVOKABLE void enterBookmarkMode();
     Q_INVOKABLE void clearActiveQuery();
     Q_INVOKABLE void backspaceWord();
     Q_INVOKABLE void appendNormalizedText(const QString &text);
@@ -141,6 +221,12 @@ signals:
     void queryChanged();
     void actionQueryChanged();
     void actionsOpenChanged();
+    void settingsOpenChanged();
+    void settingsChanged();
+    void bookmarksChanged();
+    void themeSettingChanged(const QString &themeId);
+    void cornerRadiusSettingChanged(int r);
+    void closeOnBlurChanged(bool enabled);
     void selectionChanged();
     void resultsChanged();
     void actionsChanged();
@@ -164,6 +250,12 @@ private:
 
     void recomputeFilter(bool preserveSelection = false, const QString &prevIdOverride = {});
     void recomputeActions();
+    const Entry *entryAt(int idx) const;
+    int totalEntryCount() const;
+    void rebuildBookmarkSourcesVariant();
+    bool extractBookmarkQuery(const QString &queryLower, QString *subQueryOut) const;
+    Entry makeBookmarkEntry(const BookmarkEntry &bm) const;
+    void saveAndNotifySettings(bool rebuild = false, bool rescan = false);
     void toggleSampleNightLight();
     bool executeAction(const Entry &entry, const ItemAction &action, bool isPrimary);
     bool launchDesktopAppById(const QString &appId, QString *errorOut);
@@ -174,7 +266,14 @@ private:
     HyprlandAdapter *m_hyprland = nullptr;
     WorktreeStore *m_worktrees = nullptr;
     OmarchyControls *m_controls = nullptr;
+    SettingsStore *m_settings = nullptr;
     QVector<DesktopApp> m_apps;
+    QVector<BrowserBookmarkSource> m_bookmarkSources;
+    QVariantList m_bookmarkSourcesVariant;
+    QVector<BookmarkEntry> m_bookmarks;
+    QVector<Entry> m_bookmarkEntries;
+    QHash<QString, QStringList> m_bookmarkRootsOverride;
+    bool m_bookmarkMode = false;
 
     QVector<Entry> m_entries;
     QVector<int> m_filtered;
@@ -187,6 +286,7 @@ private:
     quint64 m_queryGen = 0;
     bool m_userMovedSelection = false;
     bool m_actionsOpen = false;
+    bool m_settingsOpen = false;
     int m_selected = 0;
     int m_actionSelected = 0;
     QString m_lastStatus;
@@ -198,6 +298,9 @@ private:
     bool m_panelVisible = false;
 
     bool m_launchDisabledForTest = false;
+    bool m_openUrlDisabledForTest = false;
+    QString m_lastOpenedUrl;
+    QString m_lastOpenedBrowserId;
     int m_launchedAppCount = 0;
     QString m_lastLaunchedAppId;
 

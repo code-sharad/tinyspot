@@ -7,10 +7,34 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QSet>
+#include <QStandardPaths>
 #include <algorithm>
 #include <cmath>
 
 namespace {
+
+QStringList defaultThemeSearchDirs() {
+    const QString home = QDir::homePath();
+    return {
+        home + QStringLiteral("/.config/omarchy/themes"),
+        QStringLiteral("/usr/share/omarchy/themes"),
+    };
+}
+
+bool isValidThemeSlug(const QString &slug) {
+    if (slug.isEmpty() || slug.size() > 80 || slug.startsWith(QLatin1Char('.')))
+        return false;
+    for (QChar ch : slug) {
+        const bool ok = (ch >= QLatin1Char('a') && ch <= QLatin1Char('z')) ||
+                        (ch >= QLatin1Char('A') && ch <= QLatin1Char('Z')) ||
+                        (ch >= QLatin1Char('0') && ch <= QLatin1Char('9')) ||
+                        ch == QLatin1Char('-') || ch == QLatin1Char('_') || ch == QLatin1Char('.');
+        if (!ok)
+            return false;
+    }
+    return true;
+}
 
 QString defaultThemePath() {
     const QString home = QDir::homePath();
@@ -44,16 +68,20 @@ QString pickUiFontFamily() {
 Theme::Theme(const QString &themeFileOverride, QObject *parent)
     : QObject(parent)
     , m_themeFile(themeFileOverride.isEmpty() ? defaultThemePath() : themeFileOverride)
+    , m_themeSearchDirs(themeFileOverride.isEmpty() ? defaultThemeSearchDirs() : QStringList{})
     , m_uiFontFamily(pickUiFontFamily()) {
     connect(&m_watcher, &QFileSystemWatcher::fileChanged, this, [this](const QString &) {
-        reloadColors();
+        if (m_activeThemeId == QLatin1String("system"))
+            reloadColors();
         rearmWatcher();
     });
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this](const QString &) {
-        reloadColors();
+        if (m_activeThemeId == QLatin1String("system"))
+            reloadColors();
         rearmWatcher();
     });
 
+    refreshAvailableThemes();
     applyDerivedDefaults();
     reloadColors();
     rearmWatcher();
@@ -71,6 +99,194 @@ void Theme::setRadiusForPreview(int r) {
         return;
     m_radius = clamped;
     emit changed();
+}
+
+void Theme::setRadiusOverride(int r) {
+    const int normalized = (r < 0) ? -1 : std::clamp(r, 0, 16);
+    const int nextRadius = (normalized < 0) ? m_hyprlandRadius : normalized;
+    if (m_radiusOverride == normalized && m_radius == nextRadius)
+        return;
+    m_radiusOverride = normalized;
+    m_radius = nextRadius;
+    emit changed();
+}
+
+void Theme::setThemeSearchDirsForTest(const QStringList &dirs) {
+    m_themeSearchDirs = dirs;
+    refreshAvailableThemes();
+    reloadColors();
+}
+
+QString Theme::formatThemeDisplayName(const QString &slug) {
+    const QStringList parts = slug.split(QRegularExpression(QStringLiteral("[-_]+")), Qt::SkipEmptyParts);
+    QStringList titled;
+    titled.reserve(parts.size());
+    for (const QString &p : parts) {
+        if (p.isEmpty())
+            continue;
+        QString word = p.toLower();
+        word[0] = word[0].toUpper();
+        titled.push_back(word);
+    }
+    return titled.isEmpty() ? slug : titled.join(QLatin1Char(' '));
+}
+
+void Theme::refreshAvailableThemes() {
+    QVector<ThemeOption> opts;
+
+    auto readPreview = [&](const QString &path, QColor *bg, QColor *fg, QColor *accent, bool *light) -> bool {
+        QFile f(path);
+        if (!f.open(QIODevice::ReadOnly | QIODevice::Text) || f.size() > 64 * 1024)
+            return false;
+        const QVariantMap parsed = parseColorsToml(QString::fromUtf8(f.readAll()));
+        auto pick = [&](const QString &k, const QColor &fb) {
+            const QColor c(parsed.value(k).toString());
+            return c.isValid() ? c : fb;
+        };
+        *bg = pick(QStringLiteral("background"), QColor(QStringLiteral("#14151b")));
+        *fg = pick(QStringLiteral("foreground"), QColor(QStringLiteral("#c8cedf")));
+        *accent = pick(QStringLiteral("accent"), QColor(QStringLiteral("#7aa2f7")));
+        const QString mode = parsed.value(QStringLiteral("mode")).toString().toLower();
+        *light = (mode == QLatin1String("light")) || (mode.isEmpty() && relativeLuminance(*bg) > 0.5);
+        return true;
+    };
+
+    // Built-in core choices
+    QColor sysBg(QStringLiteral("#363336"));
+    QColor sysFg(QStringLiteral("#e2dde0"));
+    QColor sysAccent(QStringLiteral("#e2dde0"));
+    bool sysLight = false;
+    readPreview(m_themeFile, &sysBg, &sysFg, &sysAccent, &sysLight);
+    opts.push_back({QStringLiteral("system"), {}, QStringLiteral("Follow Omarchy"), m_themeFile, sysBg, sysFg, sysAccent, sysLight, false});
+    opts.push_back({QStringLiteral("dark"), {}, QStringLiteral("Graphite Dark"), {}, QColor(QStringLiteral("#1c1c1e")), QColor(QStringLiteral("#e4e4e7")), QColor(QStringLiteral("#a1a1aa")), false, false});
+    opts.push_back({QStringLiteral("light"), {}, QStringLiteral("Paper Light"), {}, QColor(QStringLiteral("#f5f5f7")), QColor(QStringLiteral("#1d1d1f")), QColor(QStringLiteral("#3f3f46")), true, false});
+
+    // Installed Omarchy themes (user dir takes precedence over system dir).
+    QSet<QString> seenSlugs;
+    QVector<ThemeOption> omarchyOpts;
+    for (const QString &baseDir : m_themeSearchDirs) {
+        const QDir dir(baseDir);
+        if (!dir.exists())
+            continue;
+        const QFileInfoList subdirs = dir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+        for (const QFileInfo &sub : subdirs) {
+            const QString slug = sub.fileName();
+            if (!isValidThemeSlug(slug) || seenSlugs.contains(slug))
+                continue;
+            const QString colorsPath = QDir(sub.absoluteFilePath()).filePath(QStringLiteral("colors.toml"));
+            if (!QFileInfo::exists(colorsPath))
+                continue;
+            QColor bg, fg, accent;
+            bool isLight = false;
+            if (!readPreview(colorsPath, &bg, &fg, &accent, &isLight))
+                continue;
+            seenSlugs.insert(slug);
+            omarchyOpts.push_back({
+                QStringLiteral("omarchy:%1").arg(slug),
+                slug,
+                formatThemeDisplayName(slug),
+                colorsPath,
+                bg,
+                fg,
+                accent,
+                isLight,
+                true,
+            });
+        }
+    }
+    std::sort(omarchyOpts.begin(), omarchyOpts.end(), [](const ThemeOption &a, const ThemeOption &b) {
+        return a.name.compare(b.name, Qt::CaseInsensitive) < 0;
+    });
+    opts.append(omarchyOpts);
+
+    m_themeOptions = std::move(opts);
+    m_availableThemesVariant.clear();
+    m_availableThemesVariant.reserve(m_themeOptions.size());
+    for (const ThemeOption &o : m_themeOptions) {
+        m_availableThemesVariant.push_back(QVariantMap{
+            {QStringLiteral("id"), o.id},
+            {QStringLiteral("slug"), o.slug},
+            {QStringLiteral("name"), o.name},
+            {QStringLiteral("bg"), o.bg.name()},
+            {QStringLiteral("fg"), o.fg.name()},
+            {QStringLiteral("accent"), o.accent.name()},
+            {QStringLiteral("light"), o.light},
+            {QStringLiteral("isOmarchy"), o.isOmarchy},
+        });
+    }
+    emit availableThemesChanged();
+}
+
+void Theme::setThemeSelection(const QString &themeId) {
+    const QString cleaned = themeId.trimmed();
+    QString nextId = QStringLiteral("system");
+    QString nextName = QStringLiteral("Follow Omarchy");
+
+    if (cleaned == QLatin1String("dark")) {
+        nextId = QStringLiteral("dark");
+        nextName = QStringLiteral("Graphite Dark");
+    } else if (cleaned == QLatin1String("light")) {
+        nextId = QStringLiteral("light");
+        nextName = QStringLiteral("Paper Light");
+    } else if (cleaned.startsWith(QLatin1String("omarchy:"))) {
+        bool found = false;
+        for (const ThemeOption &o : m_themeOptions) {
+            if (o.id == cleaned) {
+                nextId = o.id;
+                nextName = o.name;
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            nextId = QStringLiteral("system");
+            nextName = QStringLiteral("Follow Omarchy");
+        }
+    }
+
+    if (m_activeThemeId == nextId && m_activeThemeName == nextName)
+        return;
+    m_activeThemeId = nextId;
+    m_activeThemeName = nextName;
+    reloadColors();
+}
+
+bool Theme::applyThemeToSystem(const QString &themeId) {
+    constexpr QLatin1String kPrefix("omarchy:");
+    if (!themeId.startsWith(kPrefix))
+        return false;
+    const QString slug = themeId.mid(kPrefix.size());
+    if (!isValidThemeSlug(slug))
+        return false;
+
+    bool found = false;
+    for (const ThemeOption &o : m_themeOptions) {
+        if (o.isOmarchy && o.slug == slug) {
+            found = true;
+            break;
+        }
+    }
+    if (!found)
+        return false;
+
+    QString exe;
+    const QStringList candidates = {
+        QStringLiteral("/usr/share/omarchy/bin/omarchy-theme-set"),
+        QStringLiteral("/usr/bin/omarchy-theme-set"),
+    };
+    for (const QString &c : candidates) {
+        const QFileInfo fi(c);
+        if (fi.exists() && fi.isFile() && fi.isExecutable()) {
+            exe = c;
+            break;
+        }
+    }
+    if (exe.isEmpty())
+        exe = QStandardPaths::findExecutable(QStringLiteral("omarchy-theme-set"));
+    if (exe.isEmpty())
+        return false;
+
+    return QProcess::startDetached(exe, {slug});
 }
 
 QVariantMap Theme::parseColorsToml(const QString &content) {
@@ -145,7 +361,43 @@ void Theme::applyDerivedDefaults() {
 }
 
 void Theme::reloadColors() {
-    QFile file(m_themeFile);
+    if (m_activeThemeId == QLatin1String("dark")) {
+        QVariantMap parsed;
+        parsed.insert(QStringLiteral("mode"), QStringLiteral("dark"));
+        parsed.insert(QStringLiteral("background"), QStringLiteral("#1c1c1e"));
+        parsed.insert(QStringLiteral("darker_background"), QStringLiteral("#141416"));
+        parsed.insert(QStringLiteral("foreground"), QStringLiteral("#e4e4e7"));
+        parsed.insert(QStringLiteral("bright_foreground"), QStringLiteral("#f7f7f8"));
+        parsed.insert(QStringLiteral("accent"), QStringLiteral("#d4d4d8"));
+        parsed.insert(QStringLiteral("selection"), QStringLiteral("#2c2c30"));
+        applyPalette(parsed, QColor(QStringLiteral("#1c1c1e")), QColor(QStringLiteral("#e4e4e7")), QColor(QStringLiteral("#d4d4d8")), true, false);
+        return;
+    }
+
+    if (m_activeThemeId == QLatin1String("light")) {
+        QVariantMap parsed;
+        parsed.insert(QStringLiteral("mode"), QStringLiteral("light"));
+        parsed.insert(QStringLiteral("background"), QStringLiteral("#f5f5f7"));
+        parsed.insert(QStringLiteral("darker_background"), QStringLiteral("#e8e8ed"));
+        parsed.insert(QStringLiteral("foreground"), QStringLiteral("#1d1d1f"));
+        parsed.insert(QStringLiteral("bright_foreground"), QStringLiteral("#0a0a0c"));
+        parsed.insert(QStringLiteral("accent"), QStringLiteral("#2c2c30"));
+        parsed.insert(QStringLiteral("selection"), QStringLiteral("#e2e2e8"));
+        applyPalette(parsed, QColor(QStringLiteral("#f5f5f7")), QColor(QStringLiteral("#1d1d1f")), QColor(QStringLiteral("#2c2c30")), true, true);
+        return;
+    }
+
+    QString targetFile = m_themeFile;
+    if (m_activeThemeId.startsWith(QLatin1String("omarchy:"))) {
+        for (const ThemeOption &o : m_themeOptions) {
+            if (o.id == m_activeThemeId && !o.colorsPath.isEmpty()) {
+                targetFile = o.colorsPath;
+                break;
+            }
+        }
+    }
+
+    QFile file(targetFile);
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
         applyDerivedDefaults();
         emit changed();
@@ -153,6 +405,15 @@ void Theme::reloadColors() {
     }
 
     const QVariantMap parsed = parseColorsToml(QString::fromUtf8(file.readAll()));
+    applyPalette(parsed, QColor(QStringLiteral("#14151b")), QColor(QStringLiteral("#c8cedf")), QColor(QStringLiteral("#7aa2f7")));
+}
+
+void Theme::applyPalette(const QVariantMap &parsed,
+                         const QColor &fallbackBg,
+                         const QColor &fallbackFg,
+                         const QColor &fallbackAccent,
+                         bool forceLightValid,
+                         bool forceLight) {
     auto readColor = [&](const QString &key, const QColor &fallback) -> QColor {
         const QString s = parsed.value(key).toString();
         if (s.isEmpty())
@@ -161,11 +422,13 @@ void Theme::reloadColors() {
         return c.isValid() ? c : fallback;
     };
 
-    const QColor bg = readColor(QStringLiteral("background"), QColor(QStringLiteral("#14151b")));
-    const QColor fg = readColor(QStringLiteral("foreground"), QColor(QStringLiteral("#c8cedf")));
-    const QColor accent = readColor(QStringLiteral("accent"), QColor(QStringLiteral("#7aa2f7")));
+    const QColor bg = readColor(QStringLiteral("background"), fallbackBg);
+    const QColor fg = readColor(QStringLiteral("foreground"), fallbackFg);
+    const QColor accent = readColor(QStringLiteral("accent"), fallbackAccent);
     const QString mode = parsed.value(QStringLiteral("mode")).toString().toLower();
-    const bool isLight = (mode == QStringLiteral("light")) || (mode.isEmpty() && relativeLuminance(bg) > 0.5);
+    const bool isLight = forceLightValid
+        ? forceLight
+        : ((mode == QStringLiteral("light")) || (mode.isEmpty() && relativeLuminance(bg) > 0.5));
 
     const QColor rawBrightFg = readColor(
         QStringLiteral("bright_foreground"),
@@ -321,10 +584,13 @@ void Theme::refreshHyprlandRounding() {
             const QJsonDocument doc = QJsonDocument::fromJson(m_hyprProc->readAllStandardOutput());
             if (!doc.isObject())
                 return;
-            const int r = doc.object().value(QStringLiteral("int")).toInt(m_radius);
-            if (r >= 0 && r <= 24 && r != m_radius) {
-                m_radius = r;
-                emit changed();
+            const int r = doc.object().value(QStringLiteral("int")).toInt(m_hyprlandRadius);
+            if (r >= 0 && r <= 24 && r != m_hyprlandRadius) {
+                m_hyprlandRadius = r;
+                if (m_radiusOverride < 0 && m_radius != r) {
+                    m_radius = r;
+                    emit changed();
+                }
             }
         });
     }

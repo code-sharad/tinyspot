@@ -1,0 +1,1001 @@
+import QtQuick
+import QtQuick.Layouts
+
+Item {
+    id: settingsRoot
+    objectName: "settingsView"
+
+    property int activeTab: 0
+    property int cardRadius: 12
+    property int rowRadius: 8
+    property int pillRadius: 6
+    property int keyRadius: 6
+    property string systemApplyNote: ""
+
+    signal closeRequested()
+
+    // Inline toggle switch matching the calm monochrome palette
+    component ToggleSwitch: Item {
+        id: swRoot
+        property bool checked: false
+        signal toggled(bool next)
+
+        implicitWidth: 34
+        implicitHeight: 20
+
+        Rectangle {
+            id: swTrack
+            anchors.fill: parent
+            radius: 10
+            color: swRoot.checked ? theme.accent : theme.keycap
+            border.color: swRoot.checked ? theme.accent : theme.border
+            border.width: 1
+
+            Rectangle {
+                width: 14
+                height: 14
+                radius: 7
+                y: 3
+                x: swRoot.checked ? swTrack.width - width - 3 : 3
+                color: swRoot.checked ? theme.accentForeground : theme.muted
+            }
+        }
+
+        HoverHandler {
+            cursorShape: Qt.PointingHandCursor
+        }
+        TapHandler {
+            onTapped: swRoot.toggled(!swRoot.checked)
+        }
+    }
+
+    component SettingRow: Rectangle {
+        id: sRow
+        property string title: ""
+        property string description: ""
+        property bool checked: false
+        property bool interactiveToggle: true
+        signal toggled(bool next)
+
+        Layout.fillWidth: true
+        implicitHeight: description.length > 0 ? 52 : 40
+        radius: settingsRoot.rowRadius
+        color: rowHover.hovered ? theme.selectionHover : theme.surface
+        border.color: theme.borderSubtle
+        border.width: 1
+
+        HoverHandler {
+            id: rowHover
+            cursorShape: sRow.interactiveToggle ? Qt.PointingHandCursor : Qt.ArrowCursor
+        }
+        TapHandler {
+            enabled: sRow.interactiveToggle
+            onTapped: sRow.toggled(!sRow.checked)
+        }
+
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 12
+            anchors.rightMargin: 12
+            spacing: 12
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                spacing: 2
+
+                Text {
+                    Layout.fillWidth: true
+                    text: sRow.title
+                    textFormat: Text.PlainText
+                    color: theme.foregroundBright
+                    font.family: theme.uiFontFamily
+                    font.pixelSize: 12
+                    font.weight: Font.Medium
+                    elide: Text.ElideRight
+                }
+
+                Text {
+                    visible: sRow.description.length > 0
+                    Layout.fillWidth: true
+                    text: sRow.description
+                    textFormat: Text.PlainText
+                    color: theme.dim
+                    font.family: theme.uiFontFamily
+                    font.pixelSize: 11
+                    elide: Text.ElideRight
+                }
+            }
+
+            ToggleSwitch {
+                visible: sRow.interactiveToggle
+                checked: sRow.checked
+                onToggled: function(next) { sRow.toggled(next) }
+            }
+        }
+    }
+
+    component SectionLabel: Text {
+        property string label: ""
+        text: label
+        textFormat: Text.PlainText
+        color: theme.dim
+        font.family: theme.uiFontFamily
+        font.pixelSize: 10
+        font.weight: Font.Medium
+        font.letterSpacing: 0.7
+        Layout.topMargin: 6
+        Layout.bottomMargin: 2
+    }
+
+    component ActionChip: Rectangle {
+        id: chipRoot
+        property string label: ""
+        property bool active: false
+        signal clicked()
+
+        implicitWidth: Math.max(32, chipTxt.implicitWidth + 16)
+        implicitHeight: 24
+        radius: settingsRoot.pillRadius
+        color: chipRoot.active ? theme.accent : (chipHover.hovered ? theme.pill : theme.keycap)
+        border.color: chipRoot.active ? theme.accent : (chipHover.hovered ? theme.pillBorder : theme.keycapBorder)
+        border.width: 1
+
+        HoverHandler {
+            id: chipHover
+            cursorShape: Qt.PointingHandCursor
+        }
+        TapHandler {
+            onTapped: chipRoot.clicked()
+        }
+
+        Text {
+            id: chipTxt
+            anchors.centerIn: parent
+            text: chipRoot.label
+            textFormat: Text.PlainText
+            color: chipRoot.active ? theme.accentForeground : (chipHover.hovered ? theme.foregroundBright : theme.muted)
+            font.family: theme.monoFontFamily
+            font.pixelSize: 11
+            font.weight: Font.Medium
+        }
+    }
+
+    component NavItem: Rectangle {
+        id: navRoot
+        property int tabIndex: 0
+        property string iconGlyph: ""
+        property string label: ""
+        readonly property bool isCurrent: settingsRoot.activeTab === tabIndex
+
+        Layout.fillWidth: true
+        implicitHeight: 34
+        radius: settingsRoot.rowRadius
+        color: navRoot.isCurrent ? theme.selection : (navHover.hovered ? theme.selectionHover : "transparent")
+        border.color: navRoot.isCurrent ? theme.borderSubtle : "transparent"
+        border.width: navRoot.isCurrent ? 1 : 0
+
+        HoverHandler {
+            id: navHover
+            cursorShape: Qt.PointingHandCursor
+        }
+        TapHandler {
+            onTapped: {
+                settingsRoot.activeTab = navRoot.tabIndex
+                settingsRoot.systemApplyNote = ""
+            }
+        }
+
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 10
+            anchors.rightMargin: 10
+            spacing: 9
+
+            Text {
+                text: navRoot.iconGlyph
+                textFormat: Text.PlainText
+                color: navRoot.isCurrent ? theme.foregroundBright : theme.muted
+                font.family: theme.monoFontFamily
+                font.pixelSize: 14
+            }
+
+            Text {
+                Layout.fillWidth: true
+                text: navRoot.label
+                textFormat: Text.PlainText
+                color: navRoot.isCurrent ? theme.foregroundBright : theme.foreground
+                font.family: theme.uiFontFamily
+                font.pixelSize: 12
+                font.weight: navRoot.isCurrent ? Font.Medium : Font.Normal
+                elide: Text.ElideRight
+            }
+        }
+    }
+
+    component SmallKeyCap: Rectangle {
+        property string label: ""
+        implicitWidth: Math.max(22, skTxt.implicitWidth + 10)
+        implicitHeight: 21
+        radius: settingsRoot.keyRadius
+        color: theme.keycap
+        border.color: theme.keycapBorder
+        border.width: 1
+
+        Text {
+            id: skTxt
+            anchors.centerIn: parent
+            text: parent.label
+            textFormat: Text.PlainText
+            color: theme.muted
+            font.family: theme.monoFontFamily
+            font.pixelSize: 10
+            font.weight: Font.Medium
+        }
+    }
+
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: 0
+
+        // ── Settings Header ──
+        Item {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 50
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 14
+                anchors.rightMargin: 14
+                spacing: 10
+
+                Rectangle {
+                    Layout.preferredWidth: 28
+                    Layout.preferredHeight: 28
+                    radius: settingsRoot.keyRadius
+                    color: backHover.hovered ? theme.selection : "transparent"
+                    border.color: backHover.hovered ? theme.borderSubtle : "transparent"
+                    border.width: 1
+
+                    HoverHandler {
+                        id: backHover
+                        cursorShape: Qt.PointingHandCursor
+                    }
+                    TapHandler {
+                        onTapped: settingsRoot.closeRequested()
+                    }
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: "\u{F004D}"
+                        textFormat: Text.PlainText
+                        color: backHover.hovered ? theme.foregroundBright : theme.muted
+                        font.family: theme.monoFontFamily
+                        font.pixelSize: 15
+                    }
+                }
+
+                Text {
+                    text: "Settings"
+                    textFormat: Text.PlainText
+                    color: theme.foregroundBright
+                    font.family: theme.uiFontFamily
+                    font.pixelSize: 15
+                    font.weight: Font.Medium
+                }
+
+                Item { Layout.fillWidth: true }
+
+                Text {
+                    text: backend.bookmarkCount + " bookmarks"
+                    textFormat: Text.PlainText
+                    color: theme.dim
+                    font.family: theme.monoFontFamily
+                    font.pixelSize: 11
+                }
+
+                Rectangle {
+                    Layout.preferredWidth: Math.max(36, escTxt.implicitWidth + 12)
+                    Layout.preferredHeight: 24
+                    radius: settingsRoot.keyRadius
+                    color: escHover.hovered ? theme.pill : theme.surfaceElevated
+                    border.color: theme.pillBorder
+                    border.width: 1
+
+                    HoverHandler {
+                        id: escHover
+                        cursorShape: Qt.PointingHandCursor
+                    }
+                    TapHandler {
+                        onTapped: settingsRoot.closeRequested()
+                    }
+
+                    Text {
+                        id: escTxt
+                        anchors.centerIn: parent
+                        text: "esc"
+                        textFormat: Text.PlainText
+                        color: escHover.hovered ? theme.foregroundBright : theme.muted
+                        font.family: theme.monoFontFamily
+                        font.pixelSize: 10
+                        font.weight: Font.Medium
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 1
+            color: theme.borderSubtle
+        }
+
+        // ── Split Body: Sidebar + Scrollable Content ──
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: 0
+
+            // Left Sidebar
+            Item {
+                Layout.preferredWidth: 154
+                Layout.fillHeight: true
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: 10
+                    spacing: 4
+
+                    NavItem { tabIndex: 0; iconGlyph: "\u{F00C0}"; label: "Bookmarks" }
+                    NavItem { tabIndex: 1; iconGlyph: "\u{F03D8}"; label: "Appearance" }
+                    NavItem { tabIndex: 2; iconGlyph: "\u{F0493}"; label: "General" }
+                    NavItem { tabIndex: 3; iconGlyph: "\u{F030C}"; label: "Shortcuts" }
+
+                    Item { Layout.fillHeight: true }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 30
+                        radius: settingsRoot.rowRadius
+                        color: resetHover.hovered ? theme.selectionHover : "transparent"
+
+                        HoverHandler {
+                            id: resetHover
+                            cursorShape: Qt.PointingHandCursor
+                        }
+                        TapHandler {
+                            onTapped: {
+                                backend.resetSettings()
+                                settingsRoot.systemApplyNote = "Defaults restored"
+                            }
+                        }
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 10
+                            anchors.rightMargin: 8
+                            spacing: 7
+
+                            Text {
+                                text: "\u{F0453}"
+                                textFormat: Text.PlainText
+                                color: resetHover.hovered ? theme.foregroundBright : theme.dim
+                                font.family: theme.monoFontFamily
+                                font.pixelSize: 13
+                            }
+
+                            Text {
+                                text: "Reset defaults"
+                                textFormat: Text.PlainText
+                                color: resetHover.hovered ? theme.foregroundBright : theme.dim
+                                font.family: theme.uiFontFamily
+                                font.pixelSize: 11
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                Layout.preferredWidth: 1
+                Layout.fillHeight: true
+                color: theme.borderSubtle
+            }
+
+            // Right Scrollable Pane
+            Item {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+
+                Flickable {
+                    id: paneScroll
+                    anchors.fill: parent
+                    contentWidth: width
+                    contentHeight: paneCol.implicitHeight + 28
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+
+                    ColumnLayout {
+                        id: paneCol
+                        x: 16
+                        y: 12
+                        width: paneScroll.width - 32
+                        spacing: 8
+
+                        // ── TAB 0: BOOKMARKS ──
+                        ColumnLayout {
+                            visible: settingsRoot.activeTab === 0
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            SectionLabel { label: "BOOKMARK SEARCH" }
+
+                            SettingRow {
+                                title: "Enable browser bookmarks"
+                                description: "Search imported bookmarks from selected browsers"
+                                checked: backend.bookmarksEnabled
+                                onToggled: function(next) { backend.bookmarksEnabled = next }
+                            }
+
+                            // Trigger prefix card
+                            Rectangle {
+                                Layout.fillWidth: true
+                                implicitHeight: prefixCol.implicitHeight + 20
+                                radius: settingsRoot.rowRadius
+                                color: theme.surface
+                                border.color: theme.borderSubtle
+                                border.width: 1
+
+                                ColumnLayout {
+                                    id: prefixCol
+                                    anchors.fill: parent
+                                    anchors.margins: 10
+                                    spacing: 8
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 10
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 2
+
+                                            Text {
+                                                text: "Shortcut prefix"
+                                                textFormat: Text.PlainText
+                                                color: theme.foregroundBright
+                                                font.family: theme.uiFontFamily
+                                                font.pixelSize: 12
+                                                font.weight: Font.Medium
+                                            }
+
+                                            Text {
+                                                text: "Type \"" + backend.bookmarkPrefix + "\" or \"" + backend.bookmarkPrefix + " docs\" to browse bookmarks"
+                                                textFormat: Text.PlainText
+                                                color: theme.dim
+                                                font.family: theme.uiFontFamily
+                                                font.pixelSize: 11
+                                                elide: Text.ElideRight
+                                                Layout.fillWidth: true
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            Layout.preferredWidth: 70
+                                            Layout.preferredHeight: 28
+                                            radius: settingsRoot.pillRadius
+                                            color: theme.keycap
+                                            border.color: prefixInput.activeFocus ? theme.accent : theme.keycapBorder
+                                            border.width: 1
+
+                                            TextInput {
+                                                id: prefixInput
+                                                objectName: "bookmarkPrefixInput"
+                                                anchors.fill: parent
+                                                anchors.leftMargin: 8
+                                                anchors.rightMargin: 8
+                                                verticalAlignment: TextInput.AlignVCenter
+                                                horizontalAlignment: TextInput.AlignHCenter
+                                                maximumLength: 6
+                                                text: backend.bookmarkPrefix
+                                                color: theme.foregroundBright
+                                                selectionColor: theme.pill
+                                                selectedTextColor: theme.foregroundBright
+                                                font.family: theme.monoFontFamily
+                                                font.pixelSize: 12
+                                                onEditingFinished: {
+                                                    if (text.trim().length > 0)
+                                                        backend.bookmarkPrefix = text
+                                                    else
+                                                        text = backend.bookmarkPrefix
+                                                }
+                                            }
+
+                                            Connections {
+                                                target: backend
+                                                function onSettingsChanged() {
+                                                    if (!prefixInput.activeFocus && prefixInput.text !== backend.bookmarkPrefix)
+                                                        prefixInput.text = backend.bookmarkPrefix
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    RowLayout {
+                                        spacing: 6
+                                        Text {
+                                            text: "Presets:"
+                                            textFormat: Text.PlainText
+                                            color: theme.dim
+                                            font.family: theme.uiFontFamily
+                                            font.pixelSize: 11
+                                        }
+                                        ActionChip { label: "br"; active: backend.bookmarkPrefix === "br"; onClicked: backend.bookmarkPrefix = "br" }
+                                        ActionChip { label: "b"; active: backend.bookmarkPrefix === "b"; onClicked: backend.bookmarkPrefix = "b" }
+                                        ActionChip { label: "bm"; active: backend.bookmarkPrefix === "bm"; onClicked: backend.bookmarkPrefix = "bm" }
+                                        ActionChip { label: "k"; active: backend.bookmarkPrefix === "k"; onClicked: backend.bookmarkPrefix = "k" }
+                                    }
+                                }
+                            }
+
+                            SettingRow {
+                                title: "Include in global search"
+                                description: "Show matching bookmarks even without typing the prefix"
+                                checked: backend.includeBookmarksInGlobalSearch
+                                onToggled: function(next) { backend.includeBookmarksInGlobalSearch = next }
+                            }
+
+                            SettingRow {
+                                title: "Open in source browser"
+                                description: "Launch bookmarks in the browser they came from when installed"
+                                checked: backend.openBookmarksInSourceBrowser
+                                onToggled: function(next) { backend.openBookmarksInSourceBrowser = next }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Layout.topMargin: 6
+
+                                SectionLabel {
+                                    label: "BROWSERS TO IMPORT"
+                                    Layout.topMargin: 0
+                                    Layout.bottomMargin: 0
+                                }
+
+                                Item { Layout.fillWidth: true }
+
+                                ActionChip {
+                                    label: "Rescan"
+                                    onClicked: {
+                                        backend.rescanBookmarks()
+                                        settingsRoot.systemApplyNote = "Scanned " + backend.bookmarkCount + " bookmarks"
+                                    }
+                                }
+                            }
+
+                            Repeater {
+                                model: backend.bookmarkSources
+
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    Layout.fillWidth: true
+                                    implicitHeight: 50
+                                    radius: settingsRoot.rowRadius
+                                    color: bHover.hovered ? theme.selectionHover : theme.surface
+                                    border.color: theme.borderSubtle
+                                    border.width: 1
+
+                                    HoverHandler {
+                                        id: bHover
+                                        cursorShape: Qt.PointingHandCursor
+                                    }
+                                    TapHandler {
+                                        onTapped: backend.setBrowserEnabled(modelData.id, !modelData.enabled)
+                                    }
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 12
+                                        anchors.rightMargin: 12
+                                        spacing: 10
+
+                                        Text {
+                                            text: "\u{F059F}"
+                                            textFormat: Text.PlainText
+                                            color: modelData.enabled && modelData.detected ? theme.foregroundBright : theme.dim
+                                            font.family: theme.monoFontFamily
+                                            font.pixelSize: 15
+                                        }
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: 0
+                                            spacing: 1
+
+                                            Text {
+                                                text: modelData.displayName
+                                                textFormat: Text.PlainText
+                                                color: theme.foregroundBright
+                                                font.family: theme.uiFontFamily
+                                                font.pixelSize: 12
+                                                font.weight: Font.Medium
+                                            }
+
+                                            Text {
+                                                Layout.fillWidth: true
+                                                text: {
+                                                    if (modelData.lastError && modelData.lastError.length > 0)
+                                                        return modelData.lastError
+                                                    if (!modelData.detected)
+                                                        return "No local bookmarks profile detected"
+                                                    if (!modelData.enabled)
+                                                        return "Detected (" + modelData.profileCount + " profile" + (modelData.profileCount === 1 ? "" : "s") + ") · disabled"
+                                                    return modelData.bookmarkCount + " bookmarks · " + modelData.profileCount + " profile" + (modelData.profileCount === 1 ? "" : "s")
+                                                }
+                                                textFormat: Text.PlainText
+                                                color: (modelData.lastError && modelData.lastError.length > 0) ? theme.warning : theme.dim
+                                                font.family: theme.uiFontFamily
+                                                font.pixelSize: 11
+                                                elide: Text.ElideRight
+                                            }
+                                        }
+
+                                        ToggleSwitch {
+                                            checked: modelData.enabled === true
+                                            onToggled: function(next) { backend.setBrowserEnabled(modelData.id, next) }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // ── TAB 1: APPEARANCE ──
+                        ColumnLayout {
+                            visible: settingsRoot.activeTab === 1
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            RowLayout {
+                                Layout.fillWidth: true
+
+                                SectionLabel {
+                                    label: "THEME"
+                                    Layout.topMargin: 0
+                                    Layout.bottomMargin: 0
+                                }
+
+                                Item { Layout.fillWidth: true }
+
+                                Text {
+                                    visible: theme.activeThemeId.startsWith("omarchy:")
+                                    text: "Apply to desktop"
+                                    textFormat: Text.PlainText
+                                    color: applyDeskHover.hovered ? theme.foregroundBright : theme.muted
+                                    font.family: theme.uiFontFamily
+                                    font.pixelSize: 11
+
+                                    HoverHandler {
+                                        id: applyDeskHover
+                                        cursorShape: Qt.PointingHandCursor
+                                    }
+                                    TapHandler {
+                                        onTapped: {
+                                            const ok = theme.applyThemeToSystem(theme.activeThemeId)
+                                            settingsRoot.systemApplyNote = ok ? "Applied to Omarchy" : "omarchy-theme-set unavailable"
+                                        }
+                                    }
+                                }
+                            }
+
+                            GridLayout {
+                                Layout.fillWidth: true
+                                columns: 2
+                                columnSpacing: 8
+                                rowSpacing: 8
+
+                                Repeater {
+                                    model: theme.availableThemes
+
+                                    delegate: Rectangle {
+                                        required property var modelData
+                                        readonly property bool selected: theme.activeThemeId === modelData.id
+
+                                        Layout.fillWidth: true
+                                        implicitHeight: 38
+                                        radius: settingsRoot.rowRadius
+                                        color: selected ? theme.selection : (tHover.hovered ? theme.selectionHover : theme.surface)
+                                        border.color: selected ? theme.accent : theme.borderSubtle
+                                        border.width: 1
+
+                                        HoverHandler {
+                                            id: tHover
+                                            cursorShape: Qt.PointingHandCursor
+                                        }
+                                        TapHandler {
+                                            onTapped: {
+                                                backend.themeId = modelData.id
+                                                settingsRoot.systemApplyNote = ""
+                                            }
+                                        }
+
+                                        RowLayout {
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 10
+                                            anchors.rightMargin: 10
+                                            spacing: 8
+
+                                            // Compact 3-swatch color preview
+                                            Row {
+                                                spacing: 2
+                                                Rectangle { width: 10; height: 10; radius: 5; color: modelData.bg; border.color: theme.border; border.width: 1 }
+                                                Rectangle { width: 10; height: 10; radius: 5; color: modelData.accent }
+                                                Rectangle { width: 10; height: 10; radius: 5; color: modelData.fg }
+                                            }
+
+                                            Text {
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 0
+                                                text: modelData.name
+                                                textFormat: Text.PlainText
+                                                color: selected ? theme.foregroundBright : theme.foreground
+                                                font.family: theme.uiFontFamily
+                                                font.pixelSize: 11
+                                                font.weight: selected ? Font.Medium : Font.Normal
+                                                elide: Text.ElideRight
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            SectionLabel { label: "CORNER RADIUS" }
+
+                            RowLayout {
+                                spacing: 6
+                                ActionChip { label: "Auto"; active: backend.cornerRadiusOverride < 0; onClicked: backend.cornerRadiusOverride = -1 }
+                                ActionChip { label: "0"; active: backend.cornerRadiusOverride === 0; onClicked: backend.cornerRadiusOverride = 0 }
+                                ActionChip { label: "4"; active: backend.cornerRadiusOverride === 4; onClicked: backend.cornerRadiusOverride = 4 }
+                                ActionChip { label: "8"; active: backend.cornerRadiusOverride === 8; onClicked: backend.cornerRadiusOverride = 8 }
+                                ActionChip { label: "12"; active: backend.cornerRadiusOverride === 12; onClicked: backend.cornerRadiusOverride = 12 }
+                                ActionChip { label: "16"; active: backend.cornerRadiusOverride === 16; onClicked: backend.cornerRadiusOverride = 16 }
+                            }
+
+                            SectionLabel { label: "DISPLAY" }
+
+                            SettingRow {
+                                title: "Compact rows"
+                                description: "Tighter row spacing to fit more results at once"
+                                checked: backend.compactRows
+                                onToggled: function(next) { backend.compactRows = next }
+                            }
+
+                            SettingRow {
+                                title: "Show icons"
+                                description: "Display application icons and monochrome glyphs"
+                                checked: backend.showIcons
+                                onToggled: function(next) { backend.showIcons = next }
+                            }
+
+                            SettingRow {
+                                title: "Show section headers"
+                                description: "Group empty-query results into Worktrees, Windows, Apps"
+                                checked: backend.showSectionHeaders
+                                onToggled: function(next) { backend.showSectionHeaders = next }
+                            }
+
+                            SettingRow {
+                                title: "Show footer keycap hints"
+                                description: "Display navigation and shortcut hints at the bottom"
+                                checked: backend.showFooterHints
+                                onToggled: function(next) { backend.showFooterHints = next }
+                            }
+                        }
+
+                        // ── TAB 2: GENERAL ──
+                        ColumnLayout {
+                            visible: settingsRoot.activeTab === 2
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            SectionLabel { label: "ENABLED SOURCES" }
+
+                            SettingRow {
+                                title: "Applications"
+                                description: "Show installed desktop applications"
+                                checked: backend.showApps
+                                onToggled: function(next) { backend.showApps = next }
+                            }
+
+                            SettingRow {
+                                title: "Open windows"
+                                description: "Track and focus live Hyprland windows"
+                                checked: backend.showWindows
+                                onToggled: function(next) { backend.showWindows = next }
+                            }
+
+                            SettingRow {
+                                title: "System controls"
+                                description: "Allowlisted Omarchy controls such as Night Light"
+                                checked: backend.showSystemControls
+                                onToggled: function(next) { backend.showSystemControls = next }
+                            }
+
+                            SectionLabel { label: "BEHAVIOR" }
+
+                            Rectangle {
+                                Layout.fillWidth: true
+                                implicitHeight: 62
+                                radius: settingsRoot.rowRadius
+                                color: theme.surface
+                                border.color: theme.borderSubtle
+                                border.width: 1
+
+                                ColumnLayout {
+                                    anchors.fill: parent
+                                    anchors.margins: 10
+                                    spacing: 6
+
+                                    Text {
+                                        text: "Max default results"
+                                        textFormat: Text.PlainText
+                                        color: theme.foregroundBright
+                                        font.family: theme.uiFontFamily
+                                        font.pixelSize: 12
+                                        font.weight: Font.Medium
+                                    }
+
+                                    RowLayout {
+                                        spacing: 6
+                                        ActionChip { label: "8"; active: backend.maxVisibleResults === 8; onClicked: backend.maxVisibleResults = 8 }
+                                        ActionChip { label: "12"; active: backend.maxVisibleResults === 12; onClicked: backend.maxVisibleResults = 12 }
+                                        ActionChip { label: "20"; active: backend.maxVisibleResults === 20; onClicked: backend.maxVisibleResults = 20 }
+                                        ActionChip { label: "30"; active: backend.maxVisibleResults === 30; onClicked: backend.maxVisibleResults = 30 }
+                                        ActionChip { label: "50"; active: backend.maxVisibleResults === 50; onClicked: backend.maxVisibleResults = 50 }
+                                    }
+                                }
+                            }
+
+                            SettingRow {
+                                title: "Clear query on open"
+                                description: "Start with a fresh search input each time you toggle"
+                                checked: backend.clearQueryOnOpen
+                                onToggled: function(next) { backend.clearQueryOnOpen = next }
+                            }
+
+                            SettingRow {
+                                title: "Restore focus on cancel"
+                                description: "Return focus to your prior window when pressing Esc"
+                                checked: backend.restoreFocusOnCancel
+                                onToggled: function(next) { backend.restoreFocusOnCancel = next }
+                            }
+
+                            SettingRow {
+                                title: "Dismiss on blur"
+                                description: "Hide the palette automatically when keyboard focus leaves"
+                                checked: backend.closeOnBlur
+                                onToggled: function(next) { backend.closeOnBlur = next }
+                            }
+                        }
+
+                        // ── TAB 3: SHORTCUTS & INFO ──
+                        ColumnLayout {
+                            visible: settingsRoot.activeTab === 3
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            SectionLabel { label: "KEYBOARD SHORTCUTS" }
+
+                            Repeater {
+                                model: [
+                                    { keys: "Alt+Space", desc: "Toggle launcher (Super+Space stays Omarchy menu)" },
+                                    { keys: backend.bookmarkPrefix + " <q>", desc: "Search imported browser bookmarks" },
+                                    { keys: "Ctrl+K", desc: "Open actions drawer for selected item" },
+                                    { keys: "Ctrl+,", desc: "Open or close Settings" },
+                                    { keys: "Ctrl+U", desc: "Clear current query" },
+                                    { keys: "Ctrl+Bksp", desc: "Delete preceding word" },
+                                    { keys: "Ctrl+N / P", desc: "Move selection down / up" },
+                                    { keys: "Esc", desc: "Go back or close palette" }
+                                ]
+
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    Layout.fillWidth: true
+                                    implicitHeight: 34
+                                    radius: settingsRoot.rowRadius
+                                    color: theme.surface
+                                    border.color: theme.borderSubtle
+                                    border.width: 1
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 12
+                                        anchors.rightMargin: 12
+                                        spacing: 10
+
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: modelData.desc
+                                            textFormat: Text.PlainText
+                                            color: theme.foreground
+                                            font.family: theme.uiFontFamily
+                                            font.pixelSize: 11
+                                            elide: Text.ElideRight
+                                        }
+
+                                        SmallKeyCap { label: modelData.keys }
+                                    }
+                                }
+                            }
+
+                            SectionLabel { label: "DIAGNOSTICS" }
+
+                            Rectangle {
+                                Layout.fillWidth: true
+                                implicitHeight: diagCol.implicitHeight + 18
+                                radius: settingsRoot.rowRadius
+                                color: theme.surface
+                                border.color: theme.borderSubtle
+                                border.width: 1
+
+                                ColumnLayout {
+                                    id: diagCol
+                                    anchors.fill: parent
+                                    anchors.margins: 10
+                                    spacing: 4
+
+                                    Text {
+                                        text: "Renderer: " + backend.backendName + " · layer-shell: " + (backend.layerShell ? "active" : "inactive")
+                                        textFormat: Text.PlainText
+                                        color: theme.foreground
+                                        font.family: theme.monoFontFamily
+                                        font.pixelSize: 11
+                                    }
+                                    Text {
+                                        text: "Theme: " + theme.activeThemeName + " · radius: " + theme.radius + "px"
+                                        textFormat: Text.PlainText
+                                        color: theme.muted
+                                        font.family: theme.monoFontFamily
+                                        font.pixelSize: 11
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: "Config: " + backend.settingsConfigPath
+                                        textFormat: Text.PlainText
+                                        color: theme.dim
+                                        font.family: theme.monoFontFamily
+                                        font.pixelSize: 10
+                                        elide: Text.ElideMiddle
+                                    }
+                                }
+                            }
+                        }
+
+                        // Quiet transient confirmation note
+                        Text {
+                            visible: settingsRoot.systemApplyNote.length > 0
+                            text: settingsRoot.systemApplyNote
+                            textFormat: Text.PlainText
+                            color: theme.accent
+                            font.family: theme.uiFontFamily
+                            font.pixelSize: 11
+                            Layout.topMargin: 2
+                        }
+                    }
+                }
+
+                // Minimalist 3px scroll thumb
+                Rectangle {
+                    visible: paneScroll.contentHeight > paneScroll.height + 2
+                    anchors.right: parent.right
+                    anchors.rightMargin: 3
+                    y: paneScroll.visibleArea.yPosition * paneScroll.height + 4
+                    width: 3
+                    height: Math.max(24, paneScroll.visibleArea.heightRatio * paneScroll.height - 8)
+                    radius: 2
+                    color: theme.dim
+                    opacity: 0.45
+                }
+            }
+        }
+    }
+}

@@ -1,7 +1,9 @@
 #include "backend.h"
+#include "bookmarks.h"
 #include "desktop_apps.h"
 #include "hyprland.h"
 #include "omarchy_controls.h"
+#include "settings_store.h"
 #include "worktree_store.h"
 
 #include <QClipboard>
@@ -49,11 +51,23 @@ Backend::Backend(const QString &backendName, Mode mode, QObject *parent)
     , m_hyprland(new HyprlandAdapter(this))
     , m_worktrees(new WorktreeStore())
     , m_controls(new OmarchyControls(QString(), this))
+    , m_settings(new SettingsStore())
     , m_backendName(backendName) {
     if (m_mode == Mode::Sample) {
+        // Initialize browser metadata list for Settings UI without reading user profiles in tests.
+        for (const QString &id : LauncherSettings::allowedBrowserIds()) {
+            BrowserBookmarkSource src;
+            src.id = id;
+            src.displayName = BookmarksImporter::browserDisplayName(id);
+            src.shortName = BookmarksImporter::browserShortName(id);
+            src.enabled = m_settings->settings().enabledBrowsers.contains(id);
+            m_bookmarkSources.push_back(std::move(src));
+        }
+        rebuildBookmarkSourcesVariant();
         m_entries = sampleEntries();
         recomputeFilter(false);
     } else {
+        m_settings->load();
         connect(m_hyprland, &HyprlandAdapter::windowsChanged, this, [this]() {
             const QStringList pruned = m_worktrees->pruneStaleLinks(m_hyprland->windows());
             if (!pruned.isEmpty())
@@ -73,6 +87,7 @@ Backend::Backend(const QString &backendName, Mode mode, QObject *parent)
         });
         m_worktrees->load();
         reloadDesktopApps();
+        rescanBookmarks();
         refreshLiveState();
         rebuildEntries(false);
     }
@@ -81,6 +96,8 @@ Backend::Backend(const QString &backendName, Mode mode, QObject *parent)
 Backend::~Backend() {
     delete m_worktrees;
     m_worktrees = nullptr;
+    delete m_settings;
+    m_settings = nullptr;
 }
 
 QVector<Entry> Backend::sampleEntries() {
@@ -285,6 +302,8 @@ QString Backend::entryIcon(const Entry &e) {
         return QStringLiteral("\U000F0493"); // nf-md-cog
     if (e.kind == QStringLiteral("FILE"))
         return QStringLiteral("\U000F09EE"); // nf-md-file_document_outline
+    if (e.kind == QStringLiteral("BOOKMARK"))
+        return QStringLiteral("\U000F00C0"); // nf-md-bookmark_outline
     return QStringLiteral("\U000F0493");
 }
 
@@ -324,6 +343,10 @@ QString Backend::actionIcon(const QString &actionId) {
         return QStringLiteral("\U000F0438"); // pulse
     if (actionId == QStringLiteral("launch-app"))
         return QStringLiteral("\U000F003B"); // apps
+    if (actionId == QStringLiteral("open-bookmark") || actionId == QStringLiteral("open-in-browser"))
+        return QStringLiteral("\U000F03CC"); // open-in-new
+    if (actionId == QStringLiteral("copy-url") || actionId == QStringLiteral("copy-title-url"))
+        return QStringLiteral("\U000F018F"); // copy
     return QStringLiteral("\U000F0142"); // chevron-right
 }
 
@@ -336,6 +359,8 @@ QString Backend::kindDisplayLabel(const QString &kind) {
         return QStringLiteral("Window");
     if (kind == QStringLiteral("APP"))
         return QStringLiteral("App");
+    if (kind == QStringLiteral("BOOKMARK"))
+        return QStringLiteral("Bookmark");
     if (kind == QStringLiteral("OMARCHY"))
         return QStringLiteral("System");
     if (kind == QStringLiteral("FILE"))
@@ -352,6 +377,8 @@ QString Backend::groupDisplayLabel(const QString &kind) {
         return QStringLiteral("OPEN WINDOWS");
     if (kind == QStringLiteral("APP"))
         return QStringLiteral("APPLICATIONS");
+    if (kind == QStringLiteral("BOOKMARK"))
+        return QStringLiteral("BOOKMARKS");
     if (kind == QStringLiteral("OMARCHY"))
         return QStringLiteral("SYSTEM");
     return QStringLiteral("FILES & LAUNCHER");
@@ -391,6 +418,406 @@ void Backend::setWorktreeConfigPathForTest(const QString &path) {
     m_worktrees = new WorktreeStore(path);
     if (m_mode == Mode::Live)
         rebuildEntries(false);
+}
+
+void Backend::setSettingsConfigPathForTest(const QString &path) {
+    delete m_settings;
+    m_settings = new SettingsStore(path);
+    if (m_mode == Mode::Live) {
+        m_settings->load();
+        rescanBookmarks();
+        rebuildEntries(false);
+    }
+    emit settingsChanged();
+}
+
+void Backend::setBookmarkSearchRootsForTest(const QHash<QString, QStringList> &roots) {
+    m_bookmarkRootsOverride = roots;
+    if (m_mode == Mode::Live) {
+        rescanBookmarks();
+        rebuildEntries(false);
+    }
+}
+
+QString Backend::settingsConfigPath() const {
+    return m_settings ? m_settings->configPath() : QString();
+}
+
+const Entry *Backend::entryAt(int idx) const {
+    if (idx < 0)
+        return nullptr;
+    const int baseCount = static_cast<int>(m_entries.size());
+    if (idx < baseCount)
+        return &m_entries.at(idx);
+    const int bmIdx = idx - baseCount;
+    if (bmIdx >= 0 && bmIdx < m_bookmarkEntries.size())
+        return &m_bookmarkEntries.at(bmIdx);
+    return nullptr;
+}
+
+int Backend::totalEntryCount() const {
+    return static_cast<int>(m_entries.size() + m_bookmarkEntries.size());
+}
+
+void Backend::rebuildBookmarkSourcesVariant() {
+    m_bookmarkSourcesVariant.clear();
+    m_bookmarkSourcesVariant.reserve(m_bookmarkSources.size());
+    for (const BrowserBookmarkSource &src : m_bookmarkSources) {
+        m_bookmarkSourcesVariant.push_back(QVariantMap{
+            {QStringLiteral("id"), src.id},
+            {QStringLiteral("displayName"), src.displayName},
+            {QStringLiteral("shortName"), src.shortName},
+            {QStringLiteral("detected"), src.detected},
+            {QStringLiteral("enabled"), src.enabled},
+            {QStringLiteral("profileCount"), src.profileCount},
+            {QStringLiteral("bookmarkCount"), src.bookmarkCount},
+            {QStringLiteral("lastError"), src.lastError},
+        });
+    }
+}
+
+Entry Backend::makeBookmarkEntry(const BookmarkEntry &bm) const {
+    const QString bLabel = bm.browserName.isEmpty() ? bm.browserId : bm.browserName;
+    QStringList subParts;
+    subParts.push_back(bm.displayUrl);
+    if (!bm.folder.isEmpty())
+        subParts.push_back(bm.folder);
+    subParts.push_back(bLabel);
+
+    QVector<ItemAction> actions;
+    const bool openInSource = m_settings && m_settings->settings().openBookmarksInSourceBrowser;
+    actions.push_back({QStringLiteral("open-bookmark"),
+                       openInSource
+                           ? QStringLiteral("Open in %1").arg(bLabel)
+                           : QStringLiteral("Open bookmark"),
+                       bm.displayUrl,
+                       QStringLiteral("Enter"),
+                       {},
+                       {}});
+    actions.push_back({QStringLiteral("open-in-browser"),
+                       QStringLiteral("Open in %1").arg(bLabel),
+                       QStringLiteral("Launch source browser"),
+                       QStringLiteral("Alt+O"),
+                       {},
+                       {}});
+    actions.push_back({QStringLiteral("copy-url"),
+                       QStringLiteral("Copy URL"),
+                       bm.url,
+                       QStringLiteral("Alt+C"),
+                       {},
+                       {}});
+    actions.push_back({QStringLiteral("copy-title-url"),
+                       QStringLiteral("Copy title & URL"),
+                       bm.title,
+                       QStringLiteral("Alt+T"),
+                       {},
+                       {}});
+
+    Entry e;
+    e.id = bm.id;
+    e.kind = QStringLiteral("BOOKMARK");
+    e.badge = QStringLiteral("BM");
+    e.title = bm.title;
+    e.subtitle = subParts.join(QStringLiteral(" · "));
+    e.verb = QStringLiteral("Open");
+    e.keywords = QStringLiteral("%1 %2 %3 %4 bookmark").arg(bm.url, bm.displayUrl, bm.folder, bLabel);
+    e.sourcePriority = 40;
+    e.actions = std::move(actions);
+    e.url = bm.url;
+    e.browserId = bm.browserId;
+    return e;
+}
+
+bool Backend::extractBookmarkQuery(const QString &queryLower, QString *subQueryOut) const {
+    if (!m_settings || !m_settings->settings().bookmarksEnabled)
+        return false;
+    const QString prefix = LauncherSettings::normalizeBookmarkPrefix(m_settings->settings().bookmarkPrefix);
+    if (queryLower == prefix) {
+        if (subQueryOut)
+            subQueryOut->clear();
+        return true;
+    }
+    if (queryLower.startsWith(prefix + QLatin1Char(' '))) {
+        if (subQueryOut)
+            *subQueryOut = queryLower.mid(prefix.size() + 1).trimmed();
+        return true;
+    }
+    return false;
+}
+
+void Backend::saveAndNotifySettings(bool rebuild, bool rescan) {
+    if (m_mode == Mode::Live && m_settings)
+        m_settings->save();
+    if (rescan && m_mode == Mode::Live)
+        rescanBookmarks();
+    if (rebuild && m_mode == Mode::Live)
+        rebuildEntries(true);
+    emit settingsChanged();
+    if (m_mode == Mode::Sample)
+        recomputeFilter(true);
+}
+
+void Backend::setBookmarksEnabled(bool on) {
+    if (!m_settings || m_settings->settings().bookmarksEnabled == on)
+        return;
+    m_settings->settings().bookmarksEnabled = on;
+    saveAndNotifySettings(false, on);
+    recomputeFilter(true);
+}
+
+void Backend::setBookmarkPrefix(const QString &prefix) {
+    if (!m_settings)
+        return;
+    const QString norm = LauncherSettings::normalizeBookmarkPrefix(prefix);
+    if (m_settings->settings().bookmarkPrefix == norm)
+        return;
+    m_settings->settings().bookmarkPrefix = norm;
+    saveAndNotifySettings(false, false);
+    recomputeFilter(true);
+}
+
+void Backend::setIncludeBookmarksInGlobalSearch(bool on) {
+    if (!m_settings || m_settings->settings().includeBookmarksInGlobalSearch == on)
+        return;
+    m_settings->settings().includeBookmarksInGlobalSearch = on;
+    saveAndNotifySettings(false, false);
+    recomputeFilter(true);
+}
+
+void Backend::setOpenBookmarksInSourceBrowser(bool on) {
+    if (!m_settings || m_settings->settings().openBookmarksInSourceBrowser == on)
+        return;
+    m_settings->settings().openBookmarksInSourceBrowser = on;
+    // Rebuild cached bookmark action labels cleanly.
+    m_bookmarkEntries.clear();
+    m_bookmarkEntries.reserve(m_bookmarks.size());
+    for (const BookmarkEntry &bm : m_bookmarks)
+        m_bookmarkEntries.push_back(makeBookmarkEntry(bm));
+    saveAndNotifySettings(false, false);
+    recomputeFilter(true);
+}
+
+void Backend::setThemeId(const QString &id) {
+    if (!m_settings)
+        return;
+    LauncherSettings copy = m_settings->settings();
+    copy.themeId = id;
+    m_settings->setSettings(copy);
+    const QString effective = m_settings->settings().themeId;
+    if (m_mode == Mode::Live)
+        m_settings->save();
+    emit settingsChanged();
+    emit themeSettingChanged(effective);
+}
+
+void Backend::setCornerRadiusOverride(int r) {
+    if (!m_settings)
+        return;
+    const int norm = (r < 0) ? -1 : std::clamp(r, 0, 16);
+    if (m_settings->settings().cornerRadiusOverride == norm)
+        return;
+    m_settings->settings().cornerRadiusOverride = norm;
+    if (m_mode == Mode::Live)
+        m_settings->save();
+    emit settingsChanged();
+    emit cornerRadiusSettingChanged(norm);
+}
+
+void Backend::setCompactRows(bool on) {
+    if (!m_settings || m_settings->settings().compactRows == on)
+        return;
+    m_settings->settings().compactRows = on;
+    saveAndNotifySettings(false, false);
+}
+
+void Backend::setShowIcons(bool on) {
+    if (!m_settings || m_settings->settings().showIcons == on)
+        return;
+    m_settings->settings().showIcons = on;
+    saveAndNotifySettings(false, false);
+}
+
+void Backend::setShowSectionHeaders(bool on) {
+    if (!m_settings || m_settings->settings().showSectionHeaders == on)
+        return;
+    m_settings->settings().showSectionHeaders = on;
+    saveAndNotifySettings(false, false);
+}
+
+void Backend::setShowFooterHints(bool on) {
+    if (!m_settings || m_settings->settings().showFooterHints == on)
+        return;
+    m_settings->settings().showFooterHints = on;
+    saveAndNotifySettings(false, false);
+}
+
+void Backend::setShowApps(bool on) {
+    if (!m_settings || m_settings->settings().showApps == on)
+        return;
+    m_settings->settings().showApps = on;
+    saveAndNotifySettings(true, false);
+}
+
+void Backend::setShowWindows(bool on) {
+    if (!m_settings || m_settings->settings().showWindows == on)
+        return;
+    m_settings->settings().showWindows = on;
+    saveAndNotifySettings(true, false);
+}
+
+void Backend::setShowSystemControls(bool on) {
+    if (!m_settings || m_settings->settings().showSystemControls == on)
+        return;
+    m_settings->settings().showSystemControls = on;
+    saveAndNotifySettings(true, false);
+}
+
+void Backend::setMaxVisibleResults(int n) {
+    if (!m_settings)
+        return;
+    const int clamped = std::clamp(n, 5, 50);
+    if (m_settings->settings().maxVisibleResults == clamped)
+        return;
+    m_settings->settings().maxVisibleResults = clamped;
+    saveAndNotifySettings(false, false);
+    recomputeFilter(true);
+}
+
+void Backend::setCloseOnBlur(bool on) {
+    if (!m_settings || m_settings->settings().closeOnBlur == on)
+        return;
+    m_settings->settings().closeOnBlur = on;
+    if (m_mode == Mode::Live)
+        m_settings->save();
+    emit settingsChanged();
+    emit closeOnBlurChanged(on);
+}
+
+void Backend::setClearQueryOnOpen(bool on) {
+    if (!m_settings || m_settings->settings().clearQueryOnOpen == on)
+        return;
+    m_settings->settings().clearQueryOnOpen = on;
+    saveAndNotifySettings(false, false);
+}
+
+void Backend::setRestoreFocusOnCancel(bool on) {
+    if (!m_settings || m_settings->settings().restoreFocusOnCancel == on)
+        return;
+    m_settings->settings().restoreFocusOnCancel = on;
+    saveAndNotifySettings(false, false);
+}
+
+void Backend::setBrowserEnabled(const QString &browserId, bool enabled) {
+    if (!m_settings)
+        return;
+    const QString id = browserId.trimmed().toLower();
+    if (!LauncherSettings::allowedBrowserIds().contains(id))
+        return;
+
+    QStringList list = m_settings->settings().enabledBrowsers;
+    const bool currently = list.contains(id);
+    if (currently == enabled)
+        return;
+    if (enabled)
+        list.push_back(id);
+    else
+        list.removeAll(id);
+    m_settings->settings().enabledBrowsers = list;
+
+    if (m_mode == Mode::Sample) {
+        for (BrowserBookmarkSource &src : m_bookmarkSources) {
+            if (src.id == id)
+                src.enabled = enabled;
+        }
+        rebuildBookmarkSourcesVariant();
+        emit bookmarksChanged();
+        emit settingsChanged();
+        return;
+    }
+
+    saveAndNotifySettings(false, true);
+    recomputeFilter(true);
+}
+
+void Backend::rescanBookmarks() {
+    if (!m_settings)
+        return;
+    if (m_mode == Mode::Sample) {
+        emit bookmarksChanged();
+        return;
+    }
+
+    const QStringList enabled = m_settings->settings().bookmarksEnabled
+        ? m_settings->settings().enabledBrowsers
+        : QStringList{};
+    const BrowserBookmarkResult res = BookmarksImporter::scan(enabled, m_bookmarkRootsOverride);
+    m_bookmarkSources = res.sources;
+    m_bookmarks = res.bookmarks;
+
+    m_bookmarkEntries.clear();
+    m_bookmarkEntries.reserve(m_bookmarks.size());
+    for (const BookmarkEntry &bm : m_bookmarks)
+        m_bookmarkEntries.push_back(makeBookmarkEntry(bm));
+
+    rebuildBookmarkSourcesVariant();
+    emit bookmarksChanged();
+    if (m_bookmarkMode || m_settings->settings().includeBookmarksInGlobalSearch)
+        recomputeFilter(true);
+}
+
+void Backend::resetSettings() {
+    if (!m_settings)
+        return;
+    m_settings->reset();
+    if (m_mode == Mode::Live) {
+        m_settings->save();
+        rescanBookmarks();
+        rebuildEntries(true);
+    } else {
+        for (BrowserBookmarkSource &src : m_bookmarkSources)
+            src.enabled = m_settings->settings().enabledBrowsers.contains(src.id);
+        rebuildBookmarkSourcesVariant();
+        emit bookmarksChanged();
+    }
+    emit settingsChanged();
+    emit themeSettingChanged(m_settings->settings().themeId);
+    emit cornerRadiusSettingChanged(m_settings->settings().cornerRadiusOverride);
+    emit closeOnBlurChanged(m_settings->settings().closeOnBlur);
+    m_lastStatus = QStringLiteral("Settings reset to defaults");
+    emit statusChanged();
+}
+
+void Backend::openSettings() {
+    if (m_settingsOpen)
+        return;
+    if (m_actionsOpen)
+        closeActions();
+    m_settingsOpen = true;
+    emit settingsOpenChanged();
+}
+
+void Backend::closeSettings() {
+    if (!m_settingsOpen)
+        return;
+    m_settingsOpen = false;
+    emit settingsOpenChanged();
+}
+
+void Backend::toggleSettings() {
+    if (m_settingsOpen)
+        closeSettings();
+    else
+        openSettings();
+}
+
+void Backend::enterBookmarkMode() {
+    if (!m_settings)
+        return;
+    const QString prefix = LauncherSettings::normalizeBookmarkPrefix(m_settings->settings().bookmarkPrefix);
+    closeSettings();
+    closeActions();
+    m_userMovedSelection = false;
+    setQuery(prefix + QLatin1Char(' '));
 }
 
 void Backend::setDesktopApps(const QVector<DesktopApp> &apps) {
@@ -541,8 +968,12 @@ void Backend::rebuildEntries(bool preserveSelection) {
         });
     }
 
+    const bool allowWindows = !m_settings || m_settings->settings().showWindows;
+    const bool allowApps = !m_settings || m_settings->settings().showApps;
+    const bool allowSystem = !m_settings || m_settings->settings().showSystemControls;
+
     // 2. Open Hyprland windows (always distinguish focus from launch/new-window).
-    for (const HyprlandWindow &w : windows) {
+    if (allowWindows) for (const HyprlandWindow &w : windows) {
         if (w.windowClass.compare(QStringLiteral("omarchy-launcher"), Qt::CaseInsensitive) == 0)
             continue;
 
@@ -633,7 +1064,7 @@ void Backend::rebuildEntries(bool preserveSelection) {
     }
 
     // 3. Installed desktop applications (focus if 1 running, choose if ambiguous, launch if none).
-    for (const DesktopApp &app : m_apps) {
+    if (allowApps) for (const DesktopApp &app : m_apps) {
         QVector<HyprlandWindow> matches;
         for (const HyprlandWindow &w : windows) {
             if (DesktopApps::matchesWindowClass(app, w))
@@ -725,7 +1156,7 @@ void Backend::rebuildEntries(bool preserveSelection) {
     }
 
     // 4. Explicit allowlisted Omarchy control: Night Light (hidden if unavailable).
-    if (nl.available) {
+    if (allowSystem && nl.available) {
         QString stateText = nl.enabled ? QStringLiteral("currently on") : QStringLiteral("currently off");
         if (nl.temperature > 0)
             stateText += QStringLiteral(" · %1K").arg(nl.temperature);
@@ -750,6 +1181,33 @@ void Backend::rebuildEntries(bool preserveSelection) {
             {
                 {QStringLiteral("toggle-night-light"), QStringLiteral("Toggle Night Light"), stateText, QStringLiteral("Enter"), {}, {}},
                 {QStringLiteral("refresh-night-light"), QStringLiteral("Refresh status"), QStringLiteral("Query hyprsunset temperature"), QStringLiteral("Alt+R"), {}, {}},
+            },
+        });
+    }
+
+    // 5. Built-in Settings entry (always accessible from palette, Ctrl+,, or header icon).
+    {
+        const QString bmPrefix = m_settings
+            ? LauncherSettings::normalizeBookmarkPrefix(m_settings->settings().bookmarkPrefix)
+            : QStringLiteral("br");
+        entries.push_back({
+            QStringLiteral("launcher:settings"),
+            QStringLiteral("LAUNCHER"),
+            QStringLiteral("CFG"),
+            QStringLiteral("Settings"),
+            QStringLiteral("bookmarks (%1), theme, sources & shortcuts").arg(bmPrefix),
+            QStringLiteral("Open"),
+            QStringLiteral("settings config preferences bookmarks theme browsers appearance shortcut diagnostics"),
+            {},
+            {},
+            {},
+            0,
+            false,
+            false,
+            30,
+            {
+                {QStringLiteral("open-settings"), QStringLiteral("Open settings"), QStringLiteral("Configure bookmarks, theme & sources"), QStringLiteral("Enter"), {}, {}},
+                {QStringLiteral("rescan-bookmarks"), QStringLiteral("Rescan browser bookmarks"), QStringLiteral("Reload enabled browser profiles"), QStringLiteral("Alt+R"), {}, {}},
             },
         });
     }
@@ -908,65 +1366,52 @@ void Backend::setActionSelectedIndex(int idx) {
 QString Backend::selectedEntryId() const {
     if (m_filtered.isEmpty() || m_selected < 0 || m_selected >= m_filtered.size())
         return {};
-    const int entryIdx = m_filtered.at(m_selected);
-    if (entryIdx < 0 || entryIdx >= m_entries.size())
-        return {};
-    return m_entries.at(entryIdx).id;
+    const Entry *e = entryAt(m_filtered.at(m_selected));
+    return e ? e->id : QString();
 }
 
 QString Backend::selectedEntryTitle() const {
     if (m_filtered.isEmpty() || m_selected < 0 || m_selected >= m_filtered.size())
         return {};
-    const int entryIdx = m_filtered.at(m_selected);
-    if (entryIdx < 0 || entryIdx >= m_entries.size())
-        return {};
-    return m_entries.at(entryIdx).title;
+    const Entry *e = entryAt(m_filtered.at(m_selected));
+    return e ? e->title : QString();
 }
 
 QString Backend::selectedEntryKind() const {
     if (m_filtered.isEmpty() || m_selected < 0 || m_selected >= m_filtered.size())
         return {};
-    const int entryIdx = m_filtered.at(m_selected);
-    if (entryIdx < 0 || entryIdx >= m_entries.size())
-        return {};
-    return m_entries.at(entryIdx).kind;
+    const Entry *e = entryAt(m_filtered.at(m_selected));
+    return e ? e->kind : QString();
 }
 
 QString Backend::selectedEntryVerb() const {
     if (m_filtered.isEmpty() || m_selected < 0 || m_selected >= m_filtered.size())
         return {};
-    const int entryIdx = m_filtered.at(m_selected);
-    if (entryIdx < 0 || entryIdx >= m_entries.size())
-        return {};
-    return m_entries.at(entryIdx).verb;
+    const Entry *e = entryAt(m_filtered.at(m_selected));
+    return e ? e->verb : QString();
 }
 
 QString Backend::selectedEntryIcon() const {
     if (m_filtered.isEmpty() || m_selected < 0 || m_selected >= m_filtered.size())
         return {};
-    const int entryIdx = m_filtered.at(m_selected);
-    if (entryIdx < 0 || entryIdx >= m_entries.size())
-        return {};
-    return entryIcon(m_entries.at(entryIdx));
+    const Entry *e = entryAt(m_filtered.at(m_selected));
+    return e ? entryIcon(*e) : QString();
 }
 
 QString Backend::selectedEntryIconUrl() const {
     if (m_filtered.isEmpty() || m_selected < 0 || m_selected >= m_filtered.size())
         return {};
-    const int entryIdx = m_filtered.at(m_selected);
-    if (entryIdx < 0 || entryIdx >= m_entries.size())
-        return {};
-    return m_entries.at(entryIdx).iconUrl;
+    const Entry *e = entryAt(m_filtered.at(m_selected));
+    return e ? e->iconUrl : QString();
 }
 
 QString Backend::selectedEntryWorkspace() const {
     if (m_filtered.isEmpty() || m_selected < 0 || m_selected >= m_filtered.size())
         return {};
-    const int entryIdx = m_filtered.at(m_selected);
-    if (entryIdx < 0 || entryIdx >= m_entries.size())
+    const Entry *e = entryAt(m_filtered.at(m_selected));
+    if (!e)
         return {};
-    const int ws = m_entries.at(entryIdx).workspaceId;
-    return ws > 0 ? QStringLiteral("ws %1").arg(ws) : QString();
+    return e->workspaceId > 0 ? QStringLiteral("ws %1").arg(e->workspaceId) : QString();
 }
 
 bool Backend::windowsAvailable() const {
@@ -976,6 +1421,11 @@ bool Backend::windowsAvailable() const {
 }
 
 QString Backend::emptyMessage() const {
+    if (m_bookmarkMode) {
+        if (m_bookmarkEntries.isEmpty())
+            return QStringLiteral("No bookmarks imported yet");
+        return QStringLiteral("No matching bookmarks");
+    }
     if (m_mode == Mode::Live && !m_hyprland->available())
         return QStringLiteral("Window search unavailable");
     const QString trimmed = m_query.trimmed();
@@ -1033,45 +1483,101 @@ void Backend::recomputeFilter(bool preserveSelection, const QString &prevIdOverr
     const QString prevId = prevIdOverride.isEmpty() ? selectedEntryId() : prevIdOverride;
     const QString q = m_query.trimmed().toLower();
 
+    QString bookmarkSubQuery;
+    const bool bmMode = (m_mode == Mode::Live) && extractBookmarkQuery(q, &bookmarkSubQuery);
+    m_bookmarkMode = bmMode;
+
     struct Scored {
         int index;
         int score;
     };
     QVector<Scored> matches;
-    matches.reserve(m_entries.size());
-    for (int i = 0; i < m_entries.size(); ++i) {
-        const Entry &e = m_entries.at(i);
-        const int sc = (m_mode == Mode::Sample)
-            ? scoreText(e.title, e.subtitle, e.keywords, q)
-            : scoreEntry(e, q);
-        if (sc > 0)
-            matches.push_back({i, sc});
+
+    const int baseCount = static_cast<int>(m_entries.size());
+    if (bmMode) {
+        matches.reserve(m_bookmarkEntries.size());
+        for (int i = 0; i < m_bookmarkEntries.size(); ++i) {
+            const Entry &e = m_bookmarkEntries.at(i);
+            const int sc = bookmarkSubQuery.isEmpty()
+                ? (1000 - std::min(i, 999))
+                : scoreEntry(e, bookmarkSubQuery);
+            if (sc > 0)
+                matches.push_back({baseCount + i, sc});
+        }
+    } else {
+        const bool includeBm = (m_mode == Mode::Live) &&
+                               m_settings &&
+                               m_settings->settings().bookmarksEnabled &&
+                               m_settings->settings().includeBookmarksInGlobalSearch &&
+                               !q.isEmpty();
+        matches.reserve(m_entries.size() + (includeBm ? 32 : 0));
+        for (int i = 0; i < baseCount; ++i) {
+            const Entry &e = m_entries.at(i);
+            const int sc = (m_mode == Mode::Sample)
+                ? scoreText(e.title, e.subtitle, e.keywords, q)
+                : scoreEntry(e, q);
+            if (sc > 0)
+                matches.push_back({i, sc});
+        }
+        if (includeBm) {
+            int bmAdded = 0;
+            constexpr int kMaxGlobalBookmarks = 25;
+            for (int i = 0; i < m_bookmarkEntries.size() && bmAdded < kMaxGlobalBookmarks; ++i) {
+                const Entry &e = m_bookmarkEntries.at(i);
+                const int sc = scoreEntry(e, q);
+                if (sc > 0) {
+                    matches.push_back({baseCount + i, sc});
+                    ++bmAdded;
+                }
+            }
+        }
     }
-    std::stable_sort(matches.begin(), matches.end(), [this](const Scored &a, const Scored &b) {
+
+    std::stable_sort(matches.begin(), matches.end(), [this, bmMode, &bookmarkSubQuery](const Scored &a, const Scored &b) {
         if (a.score != b.score)
             return a.score > b.score;
-        if (m_mode == Mode::Live)
-            return m_entries.at(a.index).id < m_entries.at(b.index).id;
+        if (bmMode && bookmarkSubQuery.isEmpty())
+            return a.index < b.index;
+        const Entry *ea = entryAt(a.index);
+        const Entry *eb = entryAt(b.index);
+        if (m_mode == Mode::Live && ea && eb)
+            return ea->id < eb->id;
         return a.index < b.index;
     });
+
+    // Bound rendered list size so typing and scrolling remain instant.
+    const int maxRows = bmMode
+        ? 200
+        : ((m_mode == Mode::Live && m_settings && q.isEmpty())
+               ? std::max(5, m_settings->settings().maxVisibleResults)
+               : (m_mode == Mode::Live ? 60 : static_cast<int>(matches.size())));
+    if (matches.size() > maxRows)
+        matches.resize(maxRows);
 
     m_filtered.clear();
     m_resultsVariant.clear();
     m_filtered.reserve(matches.size());
     m_resultsVariant.reserve(matches.size());
-    const bool groupHeaders = q.isEmpty();
+    const bool groupHeaders = (q.isEmpty() || bmMode);
     QString prevGroup;
     for (const Scored &m : matches) {
+        const Entry *ep = entryAt(m.index);
+        if (!ep)
+            continue;
+        const Entry &e = *ep;
         m_filtered.push_back(m.index);
-        const Entry &e = m_entries.at(m.index);
         QString primaryTitle;
         QString titleTag;
         splitDisplayTitle(e, &primaryTitle, &titleTag);
-        const QString group = groupDisplayLabel(e.kind);
+        const QString group = bmMode
+            ? QStringLiteral("BOOKMARKS · %1").arg(matches.size())
+            : groupDisplayLabel(e.kind);
         const bool showGroup = groupHeaders && (group != prevGroup);
         if (groupHeaders)
             prevGroup = group;
-        const QString wsLabel = e.workspaceId > 0 ? QStringLiteral("ws %1").arg(e.workspaceId) : QString();
+        const QString wsLabel = e.workspaceId > 0
+            ? QStringLiteral("ws %1").arg(e.workspaceId)
+            : (e.kind == QStringLiteral("BOOKMARK") ? e.browserId : QString());
         m_resultsVariant.push_back(QVariantMap{
             {QStringLiteral("id"), e.id},
             {QStringLiteral("kind"), e.kind},
@@ -1099,7 +1605,8 @@ void Backend::recomputeFilter(bool preserveSelection, const QString &prevIdOverr
         bool restored = false;
         if (!prevId.isEmpty() && preserveSelection) {
             for (int pos = 0; pos < m_filtered.size(); ++pos) {
-                if (m_entries.at(m_filtered.at(pos)).id == prevId) {
+                const Entry *ep = entryAt(m_filtered.at(pos));
+                if (ep && ep->id == prevId) {
                     m_selected = pos;
                     restored = true;
                     break;
@@ -1127,14 +1634,14 @@ void Backend::recomputeActions() {
         return;
     }
 
-    const int entryIdx = m_filtered.at(m_selected);
-    if (entryIdx < 0 || entryIdx >= m_entries.size()) {
+    const Entry *ep = entryAt(m_filtered.at(m_selected));
+    if (!ep) {
         m_actionSelected = 0;
         emit actionsChanged();
         return;
     }
 
-    const Entry &e = m_entries.at(entryIdx);
+    const Entry &e = *ep;
     const QString q = m_actionQuery.trimmed().toLower();
     for (int i = 0; i < e.actions.size(); ++i) {
         const ItemAction &act = e.actions.at(i);
@@ -1177,7 +1684,7 @@ void Backend::moveSelection(int delta) {
 }
 
 void Backend::openActions() {
-    if (m_filtered.isEmpty())
+    if (m_settingsOpen || m_filtered.isEmpty())
         return;
     m_actionsOpen = true;
     m_actionQuery.clear();
@@ -1268,6 +1775,14 @@ void Backend::openFolder(const QString &path) {
 
 bool Backend::executeAction(const Entry &entry, const ItemAction &action, bool isPrimary) {
     if (m_mode == Mode::Sample) {
+        if (entry.id == QStringLiteral("launcher:settings") &&
+            (isPrimary || action.id == QStringLiteral("open-settings"))) {
+            openSettings();
+            m_lastOutcome = QStringLiteral("launcher:settings:open");
+            emit statusChanged();
+            emit executed(m_lastOutcome);
+            return false;
+        }
         if (entry.id == QStringLiteral("omarchy:night-light") &&
             (isPrimary || action.id == QStringLiteral("toggle"))) {
             toggleSampleNightLight();
@@ -1420,6 +1935,74 @@ bool Backend::executeAction(const Entry &entry, const ItemAction &action, bool i
         return false;
     }
 
+    if (action.id == QStringLiteral("open-settings")) {
+        openSettings();
+        m_lastOutcome = QStringLiteral("launcher:settings:open");
+        emit statusChanged();
+        emit executed(m_lastOutcome);
+        return false;
+    }
+
+    if (action.id == QStringLiteral("rescan-bookmarks")) {
+        rescanBookmarks();
+        m_lastStatus = QStringLiteral("Scanned %1 bookmarks").arg(m_bookmarks.size());
+        m_lastOutcome = QStringLiteral("launcher:bookmarks:rescan");
+        closeActions();
+        emit statusChanged();
+        emit executed(m_lastOutcome);
+        return false;
+    }
+
+    if (action.id == QStringLiteral("open-bookmark") || action.id == QStringLiteral("open-in-browser")) {
+        const bool useSource = (action.id == QStringLiteral("open-in-browser")) ||
+                               (m_settings && m_settings->settings().openBookmarksInSourceBrowser);
+        const QString preferred = useSource ? entry.browserId : QString();
+        m_lastOpenedUrl = entry.url;
+        m_lastOpenedBrowserId = preferred;
+        if (!m_openUrlDisabledForTest) {
+            QString err;
+            if (!BookmarksImporter::openUrl(entry.url, preferred, &err)) {
+                const QString msg = err.isEmpty() ? QStringLiteral("Failed to open URL") : err;
+                setStatusBanner(msg);
+                m_lastStatus = msg;
+                m_lastOutcome = QStringLiteral("error:%1").arg(entry.id);
+                emit statusChanged();
+                emit executed(m_lastOutcome);
+                return false;
+            }
+        }
+        m_hyprland->clearPreviousWindow();
+        m_lastStatus = QStringLiteral("Opened · %1").arg(entry.title);
+        m_lastOutcome = QStringLiteral("%1:%2").arg(entry.id, action.id);
+        setStatusBanner({});
+        closeActions();
+        emit statusChanged();
+        emit executed(m_lastOutcome);
+        return true;
+    }
+
+    if (action.id == QStringLiteral("copy-url")) {
+        if (auto *cb = QGuiApplication::clipboard())
+            cb->setText(entry.url);
+        m_lastStatus = QStringLiteral("Copied URL");
+        m_lastOutcome = QStringLiteral("%1:copy-url").arg(entry.id);
+        closeActions();
+        emit statusChanged();
+        emit executed(m_lastOutcome);
+        return true;
+    }
+
+    if (action.id == QStringLiteral("copy-title-url")) {
+        if (auto *cb = QGuiApplication::clipboard())
+            cb->setText(QStringLiteral("%1 - %2").arg(entry.title, entry.url));
+        m_lastStatus = QStringLiteral("Copied title & URL");
+        m_lastOutcome = QStringLiteral("%1:copy-title-url").arg(entry.id);
+        closeActions();
+        emit statusChanged();
+        emit executed(m_lastOutcome);
+        return true;
+    }
+
     // Unlinked worktree fallback when Enter pressed directly: open actions to pick/open folder.
     if (isPrimary && entry.kind == QStringLiteral("WORKTREE") && entry.windowAddress.isEmpty()) {
         openActions();
@@ -1431,9 +2014,14 @@ bool Backend::executeAction(const Entry &entry, const ItemAction &action, bool i
 }
 
 void Backend::activate() {
+    if (m_settingsOpen)
+        return;
     if (m_filtered.isEmpty() || m_selected < 0 || m_selected >= m_filtered.size())
         return;
-    const Entry entryCopy = m_entries.at(m_filtered.at(m_selected));
+    const Entry *ep = entryAt(m_filtered.at(m_selected));
+    if (!ep)
+        return;
+    const Entry entryCopy = *ep;
 
     if (m_actionsOpen) {
         if (m_filteredActions.isEmpty() || m_actionSelected < 0 || m_actionSelected >= m_filteredActions.size())
@@ -1466,7 +2054,10 @@ bool Backend::triggerActionShortcut(const QString &key) {
     if (k.isEmpty())
         return false;
     const QString target = QStringLiteral("Alt+") + k;
-    const Entry entryCopy = m_entries.at(m_filtered.at(m_selected));
+    const Entry *ep = entryAt(m_filtered.at(m_selected));
+    if (!ep)
+        return false;
+    const Entry entryCopy = *ep;
     for (int pos = 0; pos < m_filteredActions.size(); ++pos) {
         const ItemAction &act = entryCopy.actions.at(m_filteredActions.at(pos));
         if (act.shortcut.compare(target, Qt::CaseInsensitive) == 0) {
@@ -1488,11 +2079,15 @@ bool Backend::triggerActionShortcut(const QString &key) {
 }
 
 void Backend::pressEscape() {
+    if (m_settingsOpen) {
+        closeSettings();
+        return;
+    }
     if (m_actionsOpen) {
         closeActions();
         return;
     }
-    if (m_mode == Mode::Live)
+    if (m_mode == Mode::Live && (!m_settings || m_settings->settings().restoreFocusOnCancel))
         m_hyprland->restorePreviousWindow();
     m_lastOutcome = QStringLiteral("dismissed");
     emit statusChanged();
@@ -1513,25 +2108,32 @@ void Backend::toggleSampleNightLight() {
 }
 
 void Backend::resetForOpen() {
-    m_query.clear();
+    const bool shouldClear = !m_settings || m_settings->settings().clearQueryOnOpen;
+    if (shouldClear) {
+        m_query.clear();
+        m_selected = 0;
+        m_userMovedSelection = false;
+    }
     m_actionQuery.clear();
     ++m_queryGen;
-    m_userMovedSelection = false;
     m_actionsOpen = false;
-    m_selected = 0;
+    const bool wasSettingsOpen = m_settingsOpen;
+    m_settingsOpen = false;
     m_actionSelected = 0;
     m_statusBanner.clear();
     if (m_mode == Mode::Live) {
         m_hyprland->capturePreviousWindow();
         refreshLiveState();
-        rebuildEntries(false);
+        rebuildEntries(!shouldClear);
     }
     emit queryChanged();
     emit actionQueryChanged();
     emit actionsOpenChanged();
+    if (wasSettingsOpen)
+        emit settingsOpenChanged();
     emit statusChanged();
     if (m_mode == Mode::Sample)
-        recomputeFilter(false);
+        recomputeFilter(!shouldClear);
 }
 
 void Backend::markKeyEventStart() {

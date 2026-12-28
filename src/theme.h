@@ -6,7 +6,21 @@
 #include <QObject>
 #include <QProcess>
 #include <QString>
+#include <QStringList>
+#include <QVariantList>
 #include <QVariantMap>
+
+struct ThemeOption {
+    QString id;          // "system", "dark", "light", or "omarchy:<slug>"
+    QString slug;        // directory name for omarchy themes
+    QString name;        // display label
+    QString colorsPath;  // path to colors.toml when file-backed
+    QColor bg;
+    QColor fg;
+    QColor accent;
+    bool light = false;
+    bool isOmarchy = false;
+};
 
 class Theme : public QObject {
     Q_OBJECT
@@ -44,6 +58,10 @@ class Theme : public QObject {
     Q_PROPERTY(QString monoFontFamily READ monoFontFamily CONSTANT)
     Q_PROPERTY(bool light READ light NOTIFY changed)
     Q_PROPERTY(int radius READ radius NOTIFY changed)
+    Q_PROPERTY(int radiusOverride READ radiusOverride NOTIFY changed)
+    Q_PROPERTY(QString activeThemeId READ activeThemeId NOTIFY changed)
+    Q_PROPERTY(QString activeThemeName READ activeThemeName NOTIFY changed)
+    Q_PROPERTY(QVariantList availableThemes READ availableThemes NOTIFY availableThemesChanged)
     Q_PROPERTY(QVariantMap colors READ colors NOTIFY changed)
 
 public:
@@ -83,27 +101,47 @@ public:
     QString monoFontFamily() const { return m_monoFontFamily; }
     bool light() const { return m_light; }
     int radius() const { return m_radius; }
+    int radiusOverride() const { return m_radiusOverride; }
+    QString activeThemeId() const { return m_activeThemeId; }
+    QString activeThemeName() const { return m_activeThemeName; }
+    QVariantList availableThemes() const { return m_availableThemesVariant; }
     QVariantMap colors() const { return m_colors; }
 
+    Q_INVOKABLE void setThemeSelection(const QString &themeId);
+    Q_INVOKABLE void setRadiusOverride(int r);
+    Q_INVOKABLE void refreshAvailableThemes();
+    Q_INVOKABLE bool applyThemeToSystem(const QString &themeId);
+
     void setRadiusForPreview(int r);
+    void setThemeSearchDirsForTest(const QStringList &dirs);
 
     static QVariantMap parseColorsToml(const QString &content);
 
 signals:
     void changed();
+    void availableThemesChanged();
 
 private:
     void reloadColors();
+    void applyPalette(const QVariantMap &parsed, const QColor &fallbackBg, const QColor &fallbackFg, const QColor &fallbackAccent, bool forceLightValid = false, bool forceLight = false);
     void applyDerivedDefaults();
     void rearmWatcher();
     void connectHyprlandSocket();
     void refreshHyprlandRounding();
+    static QString formatThemeDisplayName(const QString &slug);
     static QColor contrastInk(const QColor &bg);
     static QColor blend(const QColor &a, const QColor &b, double t);
     static QColor ensureContrast(const QColor &fg, const QColor &bg, double minRatio);
     static double contrastRatio(const QColor &a, const QColor &b);
 
     QString m_themeFile;
+    QStringList m_themeSearchDirs;
+    QVector<ThemeOption> m_themeOptions;
+    QVariantList m_availableThemesVariant;
+    QString m_activeThemeId{QStringLiteral("system")};
+    QString m_activeThemeName{QStringLiteral("Follow Omarchy")};
+    int m_radiusOverride = -1;
+    int m_hyprlandRadius = 12;
     QFileSystemWatcher m_watcher;
     QLocalSocket *m_hyprSocket = nullptr;
     QProcess *m_hyprProc = nullptr;

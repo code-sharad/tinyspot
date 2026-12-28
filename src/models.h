@@ -30,6 +30,8 @@ struct Entry {
     int sourcePriority = 0; // higher prefers live windows/worktrees over generic launches
     QVector<ItemAction> actions;
     QString iconUrl = {};  // resolved file:// app icon URL when available
+    QString url = {};      // validated http/https URL when bookmark-backed
+    QString browserId = {}; // source browser id when bookmark-backed
 };
 
 struct DesktopApp {
@@ -81,4 +83,26 @@ struct NightLightState {
     bool enabled = false;
     int temperature = 0; // 0 when unknown/null
     QString error;
+};
+
+struct BookmarkEntry {
+    QString id;          // stable id: "bookmark:<browserId>:<hash>"
+    QString browserId;   // "brave", "chrome", "chromium", "firefox", "zen"
+    QString browserName; // "Brave", "Chrome", "Chromium", "Firefox", "Zen"
+    QString title;
+    QString url;
+    QString displayUrl;  // host + path without scheme for clean row rendering
+    QString folder;      // e.g. "Bookmarks bar / Dev"
+};
+
+struct BrowserBookmarkSource {
+    QString id;           // "brave", "chrome", "chromium", "firefox", "zen"
+    QString displayName;  // "Brave Browser", "Google Chrome", ...
+    QString shortName;    // "Brave", "Chrome", ...
+    bool detected = false;
+    bool enabled = false;
+    int profileCount = 0;
+    int bookmarkCount = 0;
+    QString lastError;
+    QStringList filePaths;
 };

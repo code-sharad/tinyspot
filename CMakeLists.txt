@@ -8,6 +8,7 @@ set(CMAKE_AUTORCC ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 Test)
 find_package(LayerShellQt REQUIRED)
+find_package(SQLite3 REQUIRED)
 
 file(GLOB LIB_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")
 list(REMOVE_ITEM LIB_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp")
@@ -25,6 +26,7 @@ target_link_libraries(omarchy_launcher_lib PUBLIC
     Qt6::Quick
     Qt6::QuickControls2
     LayerShellQt::Interface
+    SQLite3::SQLite3
 )
 
 add_executable(omarchy-launcher
@@ -50,5 +52,13 @@ add_executable(omarchy_launcher_m1_tests
 target_compile_options(omarchy_launcher_m1_tests PRIVATE -Wall -Wextra -Wpedantic)
 target_link_libraries(omarchy_launcher_m1_tests PRIVATE omarchy_launcher_lib Qt6::Test)
 add_test(NAME omarchy_launcher_m1_tests COMMAND omarchy_launcher_m1_tests)
+
+add_executable(omarchy_launcher_bookmarks_settings_tests
+    tests/bookmarks_settings_tests.cpp
+    src/resources.qrc
+)
+target_compile_options(omarchy_launcher_bookmarks_settings_tests PRIVATE -Wall -Wextra -Wpedantic)
+target_link_libraries(omarchy_launcher_bookmarks_settings_tests PRIVATE omarchy_launcher_lib Qt6::Test SQLite3::SQLite3)
+add_test(NAME omarchy_launcher_bookmarks_settings_tests COMMAND omarchy_launcher_bookmarks_settings_tests)
 
 install(TARGETS omarchy-launcher RUNTIME DESTINATION bin)

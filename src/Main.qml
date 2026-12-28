@@ -16,10 +16,19 @@ Window {
     readonly property int rowRadius: Math.max(0, Math.min(8, cardRadius > 0 ? cardRadius - 4 : 0))
     readonly property int pillRadius: Math.max(0, Math.min(6, cardRadius > 0 ? cardRadius - 6 : 0))
     readonly property int keyRadius: Math.max(0, Math.min(6, cardRadius > 0 ? cardRadius - 6 : 0))
+    readonly property int rowHeight: backend.compactRows ? 32 : 38
 
     function focusSearch() {
         searchInput.forceActiveFocus()
         searchInput.cursorPosition = searchInput.text.length
+    }
+
+    Connections {
+        target: backend
+        function onSettingsOpenChanged() {
+            if (!backend.settingsOpen)
+                root.focusSearch()
+        }
     }
 
     function primaryVerbLabel() {
@@ -32,10 +41,18 @@ Window {
 
     Shortcut {
         sequence: "Ctrl+K"
+        enabled: !backend.settingsOpen
         onActivated: {
             backend.markKeyEventStart()
             backend.toggleActions()
             root.focusSearch()
+        }
+    }
+
+    Shortcut {
+        sequence: "Ctrl+,"
+        onActivated: {
+            backend.toggleSettings()
         }
     }
 
@@ -46,6 +63,7 @@ Window {
 
     Shortcut {
         sequence: "Ctrl+U"
+        enabled: !backend.settingsOpen
         onActivated: {
             backend.markKeyEventStart()
             backend.clearActiveQuery()
@@ -89,6 +107,7 @@ Window {
         }
 
         ColumnLayout {
+            visible: !backend.settingsOpen
             anchors.fill: parent
             anchors.margins: 1
             spacing: 0
@@ -105,12 +124,12 @@ Window {
                     anchors.rightMargin: 16
                     spacing: 12
 
-                    // Naked monochrome search glyph
+                    // Subtle search or bookmark mode glyph
                     Text {
                         visible: !backend.actionsOpen
-                        text: "\u{F0349}"
+                        text: backend.bookmarkMode ? "\u{F00C0}" : "\u{F0349}"
                         textFormat: Text.PlainText
-                        color: theme.dim
+                        color: backend.bookmarkMode ? theme.accent : theme.dim
                         font.family: theme.monoFontFamily
                         font.pixelSize: 17
                         Layout.alignment: Qt.AlignVCenter
@@ -327,6 +346,35 @@ Window {
                             font.weight: Font.Medium
                         }
                     }
+
+                    // Quiet Settings button (Ctrl+,)
+                    Rectangle {
+                        objectName: "settingsHeaderButton"
+                        Layout.alignment: Qt.AlignVCenter
+                        Layout.preferredWidth: 26
+                        Layout.preferredHeight: 26
+                        radius: root.keyRadius
+                        color: settingsBtnHover.hovered ? theme.pill : "transparent"
+                        border.color: settingsBtnHover.hovered ? theme.pillBorder : "transparent"
+                        border.width: 1
+
+                        HoverHandler {
+                            id: settingsBtnHover
+                            cursorShape: Qt.PointingHandCursor
+                        }
+                        TapHandler {
+                            onTapped: backend.openSettings()
+                        }
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: "\u{F0493}"
+                            textFormat: Text.PlainText
+                            color: settingsBtnHover.hovered ? theme.foregroundBright : theme.dim
+                            font.family: theme.monoFontFamily
+                            font.pixelSize: 14
+                        }
+                    }
                 }
             }
 
@@ -413,12 +461,12 @@ Window {
                             required property int index
                             required property var modelData
                             readonly property bool isSelected: index === backend.selectedIndex
-                            readonly property bool hasGroup: modelData.showGroup === true
+                            readonly property bool hasGroup: backend.showSectionHeaders && modelData.showGroup === true
                             readonly property bool showGroupRule: hasGroup && index > 0 && modelData.groupLabel === "SYSTEM"
                             readonly property int headerHeight: hasGroup ? (index === 0 ? 22 : (showGroupRule ? 28 : 24)) : 0
 
                             width: resultList.width
-                            height: headerHeight + 38
+                            height: headerHeight + root.rowHeight
 
                             // Whisper horizontal divider separating primary context from system/files
                             Rectangle {
@@ -481,7 +529,7 @@ Window {
                                 x: 8
                                 y: rowWrap.headerHeight
                                 width: rowWrap.width - 16
-                                height: 38
+                                height: root.rowHeight
                                 radius: root.rowRadius
                                 color: rowWrap.isSelected
                                        ? theme.selection
@@ -505,6 +553,7 @@ Window {
 
                                     // Real app icon when resolved, else crisp monochrome glyph
                                     Item {
+                                        visible: backend.showIcons
                                         Layout.preferredWidth: 20
                                         Layout.preferredHeight: 20
                                         Layout.alignment: Qt.AlignVCenter
@@ -679,9 +728,11 @@ Window {
 
                         Text {
                             Layout.alignment: Qt.AlignHCenter
-                            text: backend.windowsAvailable
-                                  ? "Try a shorter keyword or press Ctrl+U to clear"
-                                  : "Installed applications and system controls remain available"
+                            text: backend.bookmarkMode
+                                  ? "Open Settings (Ctrl+,) to choose browsers or rescan"
+                                  : (backend.windowsAvailable
+                                     ? "Try a shorter keyword or press Ctrl+U to clear"
+                                     : "Installed applications and system controls remain available")
                             textFormat: Text.PlainText
                             color: theme.dim
                             font.family: theme.uiFontFamily
@@ -861,6 +912,7 @@ Window {
 
             // Whisper hairline above footer
             Rectangle {
+                visible: backend.showFooterHints
                 Layout.fillWidth: true
                 Layout.preferredHeight: 1
                 color: theme.borderSubtle
@@ -868,6 +920,7 @@ Window {
 
             // ── Calm Monochrome Keycap Footer (inspired by reference bar) ──
             Item {
+                visible: backend.showFooterHints
                 Layout.fillWidth: true
                 Layout.preferredHeight: 42
 
@@ -977,6 +1030,32 @@ Window {
 
                     Item { Layout.fillWidth: true }
 
+                    // Subtle bookmark shortcut hint when enabled and not already in bookmark mode
+                    RowLayout {
+                        visible: !backend.actionsOpen && backend.bookmarksEnabled && !backend.bookmarkMode && backend.lastStatus.length === 0
+                        spacing: 5
+
+                        HoverHandler {
+                            id: bmHintHover
+                            cursorShape: Qt.PointingHandCursor
+                        }
+                        TapHandler {
+                            onTapped: {
+                                backend.enterBookmarkMode()
+                                root.focusSearch()
+                            }
+                        }
+
+                        KeyCap { label: backend.bookmarkPrefix }
+                        Text {
+                            text: "bookmarks"
+                            textFormat: Text.PlainText
+                            color: bmHintHover.hovered ? theme.foregroundBright : theme.dim
+                            font.family: theme.uiFontFamily
+                            font.pixelSize: 12
+                        }
+                    }
+
                     // Quiet transient status feedback on right edge
                     Text {
                         visible: backend.lastStatus.length > 0
@@ -988,6 +1067,24 @@ Window {
                         font.pixelSize: 11
                         elide: Text.ElideRight
                     }
+                }
+            }
+        }
+
+        // Lazy-loaded Settings view (zero memory overhead while hidden)
+        Loader {
+            id: settingsLoader
+            anchors.fill: parent
+            anchors.margins: 1
+            active: backend.settingsOpen
+            visible: backend.settingsOpen
+            sourceComponent: Component {
+                SettingsView {
+                    cardRadius: root.cardRadius
+                    rowRadius: root.rowRadius
+                    pillRadius: root.pillRadius
+                    keyRadius: root.keyRadius
+                    onCloseRequested: backend.closeSettings()
                 }
             }
         }

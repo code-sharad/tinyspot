@@ -36,7 +36,8 @@ void printUsage() {
         << "  omarchy-launcher toggle [options]    Toggle visibility of running daemon\n"
         << "  omarchy-launcher show [options]      Show the palette\n"
         << "  omarchy-launcher hide [options]      Hide the palette\n"
-        << "  omarchy-launcher refresh [options]   Refresh apps, windows, and controls\n"
+        << "  omarchy-launcher settings [options]  Show the palette on the Settings page\n"
+        << "  omarchy-launcher refresh [options]   Refresh apps, windows, bookmarks, and controls\n"
         << "  omarchy-launcher status [options]    Print daemon visibility and state\n"
         << "  omarchy-launcher stats [options]     Print open/key frameSwapped latency stats\n"
         << "  omarchy-launcher quit [options]      Stop the running daemon\n"
@@ -97,10 +98,10 @@ bool parseArgs(int argc, char *argv[], Options *out, QString *errOut) {
             out->backend = val;
             out->backendExplicit = true;
         } else if (a == QStringLiteral("serve") || a == QStringLiteral("toggle") || a == QStringLiteral("show") ||
-                   a == QStringLiteral("hide") || a == QStringLiteral("status") || a == QStringLiteral("stats") ||
-                   a == QStringLiteral("refresh") || a == QStringLiteral("quit") || a == QStringLiteral("probe") ||
-                   a == QStringLiteral("register-worktree") || a == QStringLiteral("link-worktree") ||
-                   a == QStringLiteral("unlink-worktree")) {
+                   a == QStringLiteral("hide") || a == QStringLiteral("settings") || a == QStringLiteral("status") ||
+                   a == QStringLiteral("stats") || a == QStringLiteral("refresh") || a == QStringLiteral("quit") ||
+                   a == QStringLiteral("probe") || a == QStringLiteral("register-worktree") ||
+                   a == QStringLiteral("link-worktree") || a == QStringLiteral("unlink-worktree")) {
             out->cmd = a;
             // Collect positional arguments for worktree IPC subcommands.
             if (a == QStringLiteral("register-worktree") || a == QStringLiteral("link-worktree") ||
@@ -181,6 +182,10 @@ int main(int argc, char *argv[]) {
 
     Theme theme;
     Backend backend(opts.backend, opts.sampleMode ? Backend::Mode::Sample : Backend::Mode::Live);
+    theme.setThemeSelection(backend.themeId());
+    theme.setRadiusOverride(backend.cornerRadiusOverride());
+    QObject::connect(&backend, &Backend::themeSettingChanged, &theme, &Theme::setThemeSelection);
+    QObject::connect(&backend, &Backend::cornerRadiusSettingChanged, &theme, &Theme::setRadiusOverride);
     if (!opts.sampleMode)
         backend.hyprland()->startEventStream();
     QQmlApplicationEngine engine;
@@ -210,6 +215,8 @@ int main(int argc, char *argv[]) {
             backend.setSelectedIndex(lookSelect.toInt());
         if (qEnvironmentVariableIntValue("OMARCHY_LOOK_ACTIONS") > 0)
             backend.openActions();
+        if (qEnvironmentVariableIntValue("OMARCHY_LOOK_SETTINGS") > 0)
+            backend.openSettings();
         if (const QString lookKeys = qEnvironmentVariable("OMARCHY_LOOK_KEYS"); !lookKeys.isEmpty()) {
             const QStringList tokens = lookKeys.split(QLatin1Char(' '), Qt::SkipEmptyParts);
             for (const QString &tok : tokens) {
@@ -293,12 +300,10 @@ int main(int argc, char *argv[]) {
         QTextStream(stderr) << "action: " << outcome << '\n';
     });
 
-    if (opts.dismissOnBlur) {
-        QObject::connect(win, &QWindow::activeChanged, &app, [&]() {
-            if (win->isVisible() && !win->isActive())
-                hidePanel();
-        });
-    }
+    QObject::connect(win, &QWindow::activeChanged, &app, [&]() {
+        if ((opts.dismissOnBlur || backend.closeOnBlur()) && win->isVisible() && !win->isActive())
+            hidePanel();
+    });
 
     IpcServer server(opts.socketPath, [&](const QString &rawCmd) -> QString {
         const QStringList parts = rawCmd.contains(QLatin1Char('\t'))
@@ -318,12 +323,18 @@ int main(int argc, char *argv[]) {
             showPanel();
             return QStringLiteral("ok showing");
         }
+        if (cmd == QStringLiteral("settings")) {
+            showPanel();
+            backend.openSettings();
+            return QStringLiteral("ok settings");
+        }
         if (cmd == QStringLiteral("hide")) {
             hidePanel();
             return QStringLiteral("ok hiding");
         }
         if (cmd == QStringLiteral("refresh")) {
             backend.reloadDesktopApps();
+            backend.rescanBookmarks();
             backend.refreshLiveState();
             return QStringLiteral("ok refreshed");
         }
