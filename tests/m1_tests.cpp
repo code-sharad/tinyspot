@@ -9,6 +9,7 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -496,6 +497,121 @@ private slots:
         QCOMPARE(apps.at(0).iconUrl, QUrl::fromLocalFile(pngPath).toString());
         QCOMPARE(apps.at(1).iconUrl, QUrl::fromLocalFile(pngPath).toString());
         QVERIFY(apps.at(2).iconUrl.isEmpty());
+    }
+
+    void launchAppUsesHomeCwdWhenPathEmptyOrRelativeAndHonorsValidPath() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString homeDir = dir.filePath(QStringLiteral("home"));
+        const QString notesDir = homeDir + QStringLiteral("/notes");
+        const QString launcherCwd = dir.filePath(QStringLiteral("launcher-cwd"));
+        const QString relativeSubdir = launcherCwd + QStringLiteral("/subdir");
+        const QString explicitDir = dir.filePath(QStringLiteral("explicit-dir"));
+        const QString binDir = dir.filePath(QStringLiteral("bin"));
+        QVERIFY(QDir().mkpath(notesDir));
+        QVERIFY(QDir().mkpath(relativeSubdir));
+        QVERIFY(QDir().mkpath(explicitDir));
+        QVERIFY(QDir().mkpath(binDir));
+
+        const QString appScript = binDir + QStringLiteral("/capture-cwd.sh");
+        writeTextFile(appScript,
+                      "#!/usr/bin/env sh\n"
+                      "printf '%s\\n' \"$PWD\" > \"$CAPTURE_OUT\"\n");
+        QVERIFY(QFile::setPermissions(appScript,
+                                      QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+
+        const QString termScript = binDir + QStringLiteral("/xdg-terminal-exec");
+        writeTextFile(termScript,
+                      "#!/usr/bin/env sh\n"
+                      "printf '%s\\n' \"$PWD\" > \"$CAPTURE_TERM_OUT\"\n"
+                      "printf '%s\\n' \"$@\" >> \"$CAPTURE_TERM_OUT\"\n");
+        QVERIFY(QFile::setPermissions(termScript,
+                                      QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+
+        const QString prevCwd = QDir::currentPath();
+        const bool hadHome = qEnvironmentVariableIsSet("HOME");
+        const QByteArray prevHome = qgetenv("HOME");
+        const bool hadPath = qEnvironmentVariableIsSet("PATH");
+        const QByteArray prevPath = qgetenv("PATH");
+        const bool hadCap = qEnvironmentVariableIsSet("CAPTURE_OUT");
+        const QByteArray prevCap = qgetenv("CAPTURE_OUT");
+        const bool hadTermCap = qEnvironmentVariableIsSet("CAPTURE_TERM_OUT");
+        const QByteArray prevTermCap = qgetenv("CAPTURE_TERM_OUT");
+
+        auto restore = qScopeGuard([&]() {
+            QDir::setCurrent(prevCwd);
+            if (hadHome) qputenv("HOME", prevHome); else qunsetenv("HOME");
+            if (hadPath) qputenv("PATH", prevPath); else qunsetenv("PATH");
+            if (hadCap) qputenv("CAPTURE_OUT", prevCap); else qunsetenv("CAPTURE_OUT");
+            if (hadTermCap) qputenv("CAPTURE_TERM_OUT", prevTermCap); else qunsetenv("CAPTURE_TERM_OUT");
+        });
+
+        QVERIFY(QDir::setCurrent(launcherCwd));
+        qputenv("HOME", homeDir.toUtf8());
+        qputenv("PATH", (binDir + QLatin1Char(':') + QString::fromLocal8Bit(prevPath)).toUtf8());
+
+        auto readTrimmed = [](const QString &path) -> QString {
+            QFile f(path);
+            if (!f.open(QIODevice::ReadOnly))
+                return {};
+            return QString::fromUtf8(f.readAll()).trimmed();
+        };
+
+        auto runAppAndRead = [&](const DesktopApp &app, const QString &outFile, bool isTerminal) -> QString {
+            QFile::remove(outFile);
+            qputenv(isTerminal ? "CAPTURE_TERM_OUT" : "CAPTURE_OUT", outFile.toUtf8());
+            QString err;
+            if (!DesktopApps::launchApp(app, &err)) {
+                qWarning("launchApp failed: %s", qPrintable(err));
+                return {};
+            }
+            const bool ready = QTest::qWaitFor([&]() {
+                return QFileInfo::exists(outFile) && QFileInfo(outFile).size() > 0;
+            }, 3000);
+            if (!ready)
+                return {};
+            return readTrimmed(outFile);
+        };
+
+        // 1. Empty Path= launches in HOME, not the launcher daemon cwd.
+        DesktopApp emptyPath = makeApp(QStringLiteral("empty"), QStringLiteral("Empty"), QStringLiteral("empty"), appScript);
+        QCOMPARE(runAppAndRead(emptyPath, dir.filePath(QStringLiteral("out1")), false),
+                 QFileInfo(homeDir).canonicalFilePath());
+
+        // 2. Relative Path= must not resolve against the launcher daemon cwd.
+        DesktopApp relPath = emptyPath;
+        relPath.workingPath = QStringLiteral("subdir");
+        QCOMPARE(runAppAndRead(relPath, dir.filePath(QStringLiteral("out2")), false),
+                 QFileInfo(homeDir).canonicalFilePath());
+
+        // 3. ~/ Path= expands against HOME.
+        DesktopApp tildePath = emptyPath;
+        tildePath.workingPath = QStringLiteral("~/notes");
+        QCOMPARE(runAppAndRead(tildePath, dir.filePath(QStringLiteral("out3")), false),
+                 QFileInfo(notesDir).canonicalFilePath());
+
+        // 4. Missing absolute Path= falls back to HOME.
+        DesktopApp missingPath = emptyPath;
+        missingPath.workingPath = dir.filePath(QStringLiteral("does-not-exist"));
+        QCOMPARE(runAppAndRead(missingPath, dir.filePath(QStringLiteral("out4")), false),
+                 QFileInfo(homeDir).canonicalFilePath());
+
+        // 5. Valid absolute Path= is honored.
+        DesktopApp validPath = emptyPath;
+        validPath.workingPath = explicitDir;
+        QCOMPARE(runAppAndRead(validPath, dir.filePath(QStringLiteral("out5")), false),
+                 QFileInfo(explicitDir).canonicalFilePath());
+
+        // 6. Terminal=true entry without Path= launches terminal in HOME with program + args.
+        DesktopApp termApp = makeApp(QStringLiteral("term"), QStringLiteral("Term"), QStringLiteral("term"), QStringLiteral("demo-cli"));
+        termApp.terminal = true;
+        termApp.args = {QStringLiteral("--flag")};
+        const QString termOut = runAppAndRead(termApp, dir.filePath(QStringLiteral("out-term")), true);
+        const QStringList lines = termOut.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+        QVERIFY2(lines.size() == 3, qPrintable(termOut));
+        QCOMPARE(lines.at(0), QFileInfo(homeDir).canonicalFilePath());
+        QCOMPARE(lines.at(1), QStringLiteral("demo-cli"));
+        QCOMPARE(lines.at(2), QStringLiteral("--flag"));
     }
 };
 

@@ -327,7 +327,7 @@ bool Theme::applyThemeToSystem(const QString &themeId) {
     if (exe.isEmpty())
         return false;
 
-    return QProcess::startDetached(exe, {slug});
+    return QProcess::startDetached(exe, {slug}, QDir::homePath());
 }
 
 QVariantMap Theme::parseColorsToml(const QString &content) {

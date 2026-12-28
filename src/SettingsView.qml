@@ -119,9 +119,8 @@ Item {
         HoverHandler {
             cursorShape: Qt.PointingHandCursor
         }
-        TapHandler {
-            onTapped: swRoot.toggled(!swRoot.checked)
-        }
+        // Clicks bubble to the enclosing SettingRow / browser row, which owns the
+        // single toggle handler (avoids double-toggling when the switch is clicked).
     }
 
     component SettingRow: Rectangle {

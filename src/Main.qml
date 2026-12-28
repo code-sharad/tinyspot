@@ -70,14 +70,29 @@ Window {
     }
 
     function focusSearch() {
+        if (backend.settingsOpen)
+            return
         searchInput.forceActiveFocus()
         searchInput.cursorPosition = searchInput.text.length
+    }
+
+    function focusSettings() {
+        if (!backend.settingsOpen)
+            return
+        const view = settingsLoader.item as Item
+        if (view) {
+            view.forceActiveFocus()
+        } else {
+            Qt.callLater(root.focusSettings)
+        }
     }
 
     Connections {
         target: backend
         function onSettingsOpenChanged() {
-            if (!backend.settingsOpen)
+            if (backend.settingsOpen)
+                Qt.callLater(root.focusSettings)
+            else
                 root.focusSearch()
         }
     }

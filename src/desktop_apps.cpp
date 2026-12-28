@@ -625,7 +625,19 @@ bool DesktopApps::launchApp(const DesktopApp &app, QString *errorOut) {
         launchProgram = termExe;
     }
 
-    if (!QProcess::startDetached(launchProgram, launchArgs, app.workingPath)) {
+    // Desktop entries without Path= should launch from the user's home directory,
+    // never from the launcher daemon's own working directory.
+    QString workingDir = app.workingPath.trimmed();
+    if (workingDir == QLatin1Char('~'))
+        workingDir = QDir::homePath();
+    else if (workingDir.startsWith(QLatin1String("~/")))
+        workingDir = QDir::homePath() + workingDir.mid(1);
+    if (!workingDir.isEmpty() && (!QDir::isAbsolutePath(workingDir) || !QFileInfo(workingDir).isDir()))
+        workingDir.clear();
+    if (workingDir.isEmpty())
+        workingDir = QDir::homePath();
+
+    if (!QProcess::startDetached(launchProgram, launchArgs, workingDir)) {
         if (errorOut) {
             *errorOut = QStringLiteral("Failed to launch %1").arg(launchProgram);
         }

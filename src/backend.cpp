@@ -3048,7 +3048,7 @@ void Backend::openFolder(const QString &path) {
         return;
     const QString xdgOpen = QStandardPaths::findExecutable(QStringLiteral("xdg-open"));
     if (!xdgOpen.isEmpty())
-        QProcess::startDetached(xdgOpen, {path});
+        QProcess::startDetached(xdgOpen, {path}, QDir::homePath());
 }
 
 bool Backend::executeAction(const Entry &entry, const ItemAction &action, bool isPrimary) {
@@ -3135,7 +3135,7 @@ bool Backend::executeAction(const Entry &entry, const ItemAction &action, bool i
             const QString exe = OmarchyControls::resolveOmarchyExecutable(QStringLiteral("omarchy-clipboard-paste-text"));
             if (!exe.isEmpty()) {
                 QTimer::singleShot(100, this, [exe, idx = entry.historyIndex]() {
-                    QProcess::startDetached(exe, {QStringLiteral("--history-index"), QString::number(idx)});
+                    QProcess::startDetached(exe, {QStringLiteral("--history-index"), QString::number(idx)}, QDir::homePath());
                 });
             }
         }
@@ -3151,7 +3151,7 @@ bool Backend::executeAction(const Entry &entry, const ItemAction &action, bool i
         if (!m_launchDisabledForTest && entry.historyIndex >= 0) {
             const QString exe = OmarchyControls::resolveOmarchyExecutable(QStringLiteral("omarchy-clipboard-open"));
             if (!exe.isEmpty()) {
-                QProcess::startDetached(exe, {QStringLiteral("--history-index"), QString::number(entry.historyIndex)});
+                QProcess::startDetached(exe, {QStringLiteral("--history-index"), QString::number(entry.historyIndex)}, QDir::homePath());
             } else if (!entry.canonicalPath.isEmpty() && QFileInfo::exists(entry.canonicalPath)) {
                 openFolder(entry.canonicalPath);
             }

@@ -13,6 +13,7 @@
 #include <QQmlContext>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QTest>
 #include <sqlite3.h>
@@ -475,6 +476,164 @@ private slots:
         QCOMPARE(dismissed, 1);
 
         qInstallMessageHandler(g_prevHandler);
+        QCOMPARE(g_qmlWarnings, 0);
+    }
+
+    void qmlSettingsToggleSwitchesToggleOnceOnClick() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const bool hadCfg = qEnvironmentVariableIsSet("XDG_CONFIG_HOME");
+        const QByteArray prevCfg = qgetenv("XDG_CONFIG_HOME");
+        auto restore = qScopeGuard([&]() {
+            if (hadCfg) qputenv("XDG_CONFIG_HOME", prevCfg); else qunsetenv("XDG_CONFIG_HOME");
+        });
+        qputenv("XDG_CONFIG_HOME", dir.path().toUtf8());
+
+        Theme theme(dir.filePath(QStringLiteral("missing.toml")));
+        theme.setThemeSelection(QStringLiteral("t3-dark"));
+        Backend backend(QStringLiteral("software"));
+
+        g_qmlWarnings = 0;
+        g_prevHandler = qInstallMessageHandler(warningCounter);
+        auto restoreHandler = qScopeGuard([&]() { qInstallMessageHandler(g_prevHandler); });
+
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
+
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *win = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+        QVERIFY(win != nullptr);
+        win->show();
+        QVERIFY(QTest::qWaitForWindowExposed(win));
+
+        backend.openSettings();
+        QTRY_VERIFY(win->findChild<QQuickItem *>(QStringLiteral("settingsView")) != nullptr);
+        auto *settingsView = win->findChild<QQuickItem *>(QStringLiteral("settingsView"));
+        QTRY_VERIFY(settingsView->hasActiveFocus());
+
+        auto findSwitchByName = [&](const QString &name) -> QQuickItem * {
+            QList<QQuickItem *> stack{settingsView};
+            while (!stack.isEmpty()) {
+                QQuickItem *item = stack.takeLast();
+                if (!item || !item->isVisible())
+                    continue;
+                if (QString::fromLatin1(item->metaObject()->className()).contains(QLatin1String("ToggleSwitch")) &&
+                    item->property("accessibleName").toString() == name) {
+                    return item;
+                }
+                const auto children = item->childItems();
+                for (QQuickItem *child : children)
+                    stack.push_back(child);
+            }
+            return nullptr;
+        };
+
+        auto clickItemCenter = [&](QQuickItem *item) {
+            const QPointF pt = item->mapToScene(QPointF(item->width() / 2.0, item->height() / 2.0));
+            QTest::mouseClick(win, Qt::LeftButton, Qt::NoModifier, pt.toPoint());
+        };
+
+        // SettingRow toggle switch: click directly on the switch toggles ONCE each way.
+        QQuickItem *bookmarksSwitch = findSwitchByName(QStringLiteral("Enable browser bookmarks"));
+        QVERIFY(bookmarksSwitch != nullptr);
+        QVERIFY(backend.bookmarksEnabled());
+        clickItemCenter(bookmarksSwitch);
+        QTRY_COMPARE(backend.bookmarksEnabled(), false);
+        clickItemCenter(bookmarksSwitch);
+        QTRY_COMPARE(backend.bookmarksEnabled(), true);
+
+        // Clicking on the SettingRow body (left of the switch) also toggles ONCE.
+        QQuickItem *rowLayout = bookmarksSwitch->parentItem();
+        QVERIFY(rowLayout != nullptr);
+        const QPointF rowLeft = rowLayout->mapToScene(QPointF(24.0, rowLayout->height() / 2.0));
+        QTest::mouseClick(win, Qt::LeftButton, Qt::NoModifier, rowLeft.toPoint());
+        QTRY_COMPARE(backend.bookmarksEnabled(), false);
+
+        // Browser row toggle switch: click directly on the switch toggles ONCE each way.
+        // Re-query the delegate item after each toggle because bookmarkSources is a QVariantList model.
+        const QVariantList sources = backend.bookmarkSources();
+        QVERIFY(!sources.isEmpty());
+        const QVariantMap firstBrowser = sources.first().toMap();
+        const QString browserId = firstBrowser.value(QStringLiteral("id")).toString();
+        const QString browserName = firstBrowser.value(QStringLiteral("displayName")).toString();
+        auto isBrowserEnabled = [&]() -> bool {
+            for (const QVariant &v : backend.bookmarkSources()) {
+                const QVariantMap m = v.toMap();
+                if (m.value(QStringLiteral("id")).toString() == browserId)
+                    return m.value(QStringLiteral("enabled")).toBool();
+            }
+            return false;
+        };
+        QQuickItem *browserSwitch = findSwitchByName(browserName);
+        QVERIFY(browserSwitch != nullptr);
+        const bool initialBrowser = isBrowserEnabled();
+        const QPointF firstBrowserPt = browserSwitch->mapToScene(QPointF(browserSwitch->width() / 2.0, browserSwitch->height() / 2.0));
+        clickItemCenter(browserSwitch);
+        QTRY_COMPARE(isBrowserEnabled(), !initialBrowser);
+        QTRY_VERIFY([&]() {
+            browserSwitch = findSwitchByName(browserName);
+            if (!browserSwitch || browserSwitch->width() <= 0 || browserSwitch->height() <= 0)
+                return false;
+            if (browserSwitch->property("checked").toBool() != !initialBrowser)
+                return false;
+            const QPointF pt = browserSwitch->mapToScene(QPointF(browserSwitch->width() / 2.0, browserSwitch->height() / 2.0));
+            return qAbs(pt.x() - firstBrowserPt.x()) < 2.0 && qAbs(pt.y() - firstBrowserPt.y()) < 2.0;
+        }());
+        clickItemCenter(browserSwitch);
+        QTRY_COMPARE(isBrowserEnabled(), initialBrowser);
+
+        QCOMPARE(g_qmlWarnings, 0);
+    }
+
+    void qmlSettingsFocusNotStolenByQueuedFocusSearch() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        Theme theme(dir.filePath(QStringLiteral("missing.toml")));
+        theme.setThemeSelection(QStringLiteral("t3-dark"));
+        Backend backend(QStringLiteral("software"));
+
+        g_qmlWarnings = 0;
+        g_prevHandler = qInstallMessageHandler(warningCounter);
+        auto restoreHandler = qScopeGuard([&]() { qInstallMessageHandler(g_prevHandler); });
+
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
+
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *win = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+        QVERIFY(win != nullptr);
+        win->show();
+        QVERIFY(QTest::qWaitForWindowExposed(win));
+
+        // Simulate IPC `settings` sequence even if a queued focusSearch races with openSettings().
+        backend.resetForOpen();
+        backend.setPanelVisible(true);
+        QMetaObject::invokeMethod(win, "focusSearch", Qt::QueuedConnection);
+        backend.openSettings();
+
+        QTRY_VERIFY(win->findChild<QQuickItem *>(QStringLiteral("settingsView")) != nullptr);
+        auto *settingsView = win->findChild<QQuickItem *>(QStringLiteral("settingsView"));
+        QTRY_VERIFY(settingsView->hasActiveFocus());
+
+        // Let any queued invocations flush and confirm focus stays on Settings.
+        QCoreApplication::processEvents();
+        QVERIFY(settingsView->hasActiveFocus());
+
+        // Calling focusSearch directly while Settings is open must be a no-op.
+        QMetaObject::invokeMethod(win, "focusSearch");
+        QCoreApplication::processEvents();
+        QVERIFY(settingsView->hasActiveFocus());
+
+        // Closing Settings returns focus to search input.
+        QTest::keyClick(win, Qt::Key_Escape);
+        QVERIFY(!backend.settingsOpen());
+        QTRY_VERIFY(win->activeFocusItem() != nullptr);
+        QVERIFY(win->activeFocusItem() != settingsView);
+
         QCOMPARE(g_qmlWarnings, 0);
     }
 };

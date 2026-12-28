@@ -1,5 +1,6 @@
 #include "omarchy_controls.h"
 
+#include <QDir>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -26,6 +27,7 @@ void startNightLightProcess(QObject *parent,
             onDone();
         }
     });
+    procSlot->setWorkingDirectory(QDir::homePath());
     procSlot->start(exe, args);
 }
 
@@ -338,12 +340,12 @@ bool OmarchyControls::runAllowlistedCommand(const QString &id, QString *errorOut
     if (spec->dismissBeforeRun) {
         // Delay briefly so the layer-shell panel unmaps cleanly before screenshot/OCR/QR/lock.
         QTimer::singleShot(120, this, [exe, args]() {
-            QProcess::startDetached(exe, args);
+            QProcess::startDetached(exe, args, QDir::homePath());
         });
         return true;
     }
 
-    if (!QProcess::startDetached(exe, args)) {
+    if (!QProcess::startDetached(exe, args, QDir::homePath())) {
         if (errorOut)
             *errorOut = QStringLiteral("Failed to run %1").arg(spec->executableName);
         return false;

@@ -1150,7 +1150,7 @@ bool BookmarksImporter::openUrl(const QString &url,
     if (!verifiedExecutable.isEmpty()) {
         const QFileInfo exeInfo(verifiedExecutable);
         if (exeInfo.exists() && exeInfo.isFile() && exeInfo.isExecutable()) {
-            if (QProcess::startDetached(exeInfo.absoluteFilePath(), {trimmed}))
+            if (QProcess::startDetached(exeInfo.absoluteFilePath(), {trimmed}, QDir::homePath()))
                 return true;
         }
     }
@@ -1161,7 +1161,7 @@ bool BookmarksImporter::openUrl(const QString &url,
                 if (!candidate)
                     break;
                 const QString exe = QStandardPaths::findExecutable(QString::fromLatin1(candidate));
-                if (!exe.isEmpty() && QProcess::startDetached(exe, {trimmed}))
+                if (!exe.isEmpty() && QProcess::startDetached(exe, {trimmed}, QDir::homePath()))
                     return true;
             }
         }
@@ -1173,7 +1173,7 @@ bool BookmarksImporter::openUrl(const QString &url,
             *errorOut = QStringLiteral("xdg-open not found");
         return false;
     }
-    if (!QProcess::startDetached(xdgOpen, {trimmed})) {
+    if (!QProcess::startDetached(xdgOpen, {trimmed}, QDir::homePath())) {
         if (errorOut)
             *errorOut = QStringLiteral("Failed to open URL");
         return false;

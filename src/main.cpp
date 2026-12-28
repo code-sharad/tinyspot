@@ -283,7 +283,7 @@ int main(int argc, char *argv[]) {
         backend.recordFrameRendered();
     });
 
-    auto showPanel = [&]() {
+    auto showPanel = [&](bool focusSearchOnOpen = true) {
         if (win->isVisible()) {
             win->requestActivate();
             return;
@@ -293,7 +293,8 @@ int main(int argc, char *argv[]) {
         backend.setPanelVisible(true);
         win->show();
         win->requestActivate();
-        QMetaObject::invokeMethod(win, "focusSearch", Qt::QueuedConnection);
+        if (focusSearchOnOpen)
+            QMetaObject::invokeMethod(win, "focusSearch", Qt::QueuedConnection);
     };
 
     auto hidePanel = [&]() {
@@ -335,7 +336,7 @@ int main(int argc, char *argv[]) {
             return QStringLiteral("ok showing");
         }
         if (cmd == QStringLiteral("settings")) {
-            showPanel();
+            showPanel(false);
             backend.openSettings();
             return QStringLiteral("ok settings");
         }
