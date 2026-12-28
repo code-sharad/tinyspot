@@ -36,7 +36,12 @@ Window {
             ? Math.max(0, Math.min(6, cardRadius - 8))
             : Math.max(0, Math.min(6, cardRadius > 0 ? cardRadius - 6 : 0)))
     readonly property int controlRadius: t3 ? 8 : (reui ? Math.min(10, cardRadius) : rowRadius)
-    readonly property int rowHeight: backend.compactRows ? 32 : (reui ? 36 : 38)
+    // T3 selected/hover bars are 40px tall so a 24px action pill has 8px padding
+    // top, bottom and right, nesting pill radius 6 inside bar radius 14 (14 - 8 = 6).
+    readonly property int rowBarHeight: t3
+        ? (backend.compactRows ? 36 : 40)
+        : (backend.compactRows ? 32 : (reui ? 36 : 38))
+    readonly property int rowHeight: t3 ? rowBarHeight + 4 : rowBarHeight
 
     // T3 Code keeps navigation labels in sentence case instead of tracked caps.
     function sectionTitle(label) {
@@ -924,8 +929,8 @@ Window {
                                 y: rowWrap.headerHeight
                                 width: rowWrap.width - 16
                                 // T3 rows leave a 4px breathing gap between adjacent hover/selected bars.
-                                height: root.t3 ? root.rowHeight - 4 : root.rowHeight
-                                radius: root.t3 ? 10 : root.rowRadius
+                                height: root.rowBarHeight
+                                radius: root.t3 ? 14 : root.rowRadius
                                 color: rowWrap.isSelected
                                        ? theme.selection
                                        : (rowHover.hovered ? theme.selectionHover : "transparent")
@@ -950,7 +955,7 @@ Window {
                                 RowLayout {
                                     anchors.fill: parent
                                     anchors.leftMargin: root.t3 ? 16 : (root.reui ? 8 : 10)
-                                    anchors.rightMargin: root.t3 ? 4 : (root.reui ? 8 : 10)
+                                    anchors.rightMargin: root.t3 ? 8 : (root.reui ? 8 : 10)
                                     spacing: root.t3 ? 10 : (root.reui ? 8 : 11)
 
                                     // Real app icon when resolved, else crisp monochrome glyph
@@ -1076,7 +1081,7 @@ Window {
                                     Text {
                                         visible: !rowWrap.isSelected
                                         Layout.preferredWidth: 14
-                                        Layout.rightMargin: root.t3 ? 8 : 0
+                                        Layout.rightMargin: root.t3 ? 4 : 0
                                         horizontalAlignment: Text.AlignRight
                                         Layout.alignment: Qt.AlignVCenter
                                         text: "\u{F0142}"
@@ -1184,7 +1189,7 @@ Window {
                         Layout.fillWidth: true
                         Layout.leftMargin: root.t3 ? 24 : (root.reui ? 16 : 18)
                         Layout.rightMargin: root.t3 ? 24 : (root.reui ? 16 : 18)
-                        Layout.topMargin: root.reui ? 4 : 2
+                        Layout.topMargin: root.t3 ? 4 : 2
                         Layout.bottomMargin: root.reui ? 4 : 2
 
                         Text {
