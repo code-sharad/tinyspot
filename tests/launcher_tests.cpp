@@ -493,14 +493,47 @@ private slots:
         backend.setSelectedIndex(0);
         QTRY_COMPARE(firstDelegate->opacity(), 1.0);
 
-        // Reaching the bottom keeps the last row crisp instead of fading an
-        // end-of-list row with no content below it.
-        const qreal maxY = resultList->property("contentHeight").toReal() - resultList->height();
-        QVERIFY(maxY > 0.0);
-        resultList->setProperty("contentY", maxY);
-        QTRY_VERIFY(qAbs(resultList->property("contentY").toReal() - maxY) < 1.0);
-        QTRY_VERIFY(!sortedRowDelegates().isEmpty());
-        QTRY_COMPARE(sortedRowDelegates().constLast()->opacity(), 1.0);
+        // Exercise the real keyboard path with the pointer over another row.
+        const auto rows = visualItemsUnder(resultList, QStringLiteral("resultRowSurface"));
+        auto *hoverRow = rows.at(1);
+        const QPoint pointer = hoverRow->mapToScene(
+            QPointF(hoverRow->width() / 2, hoverRow->height() / 2)).toPoint();
+        QTest::mouseMove(win, pointer);
+        QTRY_VERIFY(resultList->property("showRowHover").toBool());
+
+        for (Qt::Key key : {Qt::Key_Down, Qt::Key_Up}) {
+            for (int step = 0; step < 2 * backend.resultCount(); ++step) {
+                QTest::keyClick(win, key, Qt::NoModifier, 0);
+                auto *selected = qvariant_cast<QQuickItem *>(resultList->property("currentItem"));
+                QVERIFY(selected != nullptr);
+                QCOMPARE(selected->property("index").toInt(), backend.selectedIndex());
+                QCOMPARE(selected->opacity(), 1.0);
+                QVERIFY(!resultList->property("showRowHover").toBool());
+                const qreal top = selected->mapToItem(resultList, QPointF()).y();
+                QVERIFY(top >= -1.0);
+                QVERIFY(top + selected->height() <= resultList->height() + 1.0);
+
+                if (backend.selectedIndex() == 0) {
+                    QVERIFY(resultList->property("atYBeginning").toBool());
+                    QCOMPARE(sortedRowDelegates().constFirst()->opacity(), 1.0);
+                }
+                if (backend.selectedIndex() == backend.resultCount() - 1) {
+                    QVERIFY(resultList->property("atYEnd").toBool());
+                    QCOMPARE(sortedRowDelegates().constLast()->opacity(), 1.0);
+                }
+            }
+        }
+
+        // With the list parked at the bottom, pointer movement can restore
+        // hover without changing which entry Enter would activate.
+        QTest::keyClick(win, Qt::Key_Up);
+        QTRY_VERIFY(resultList->property("atYEnd").toBool());
+        backend.setSelectedIndex(backend.resultCount() - 2);
+        QTRY_VERIFY(resultList->property("atYEnd").toBool());
+        QCOMPARE(sortedRowDelegates().constLast()->opacity(), 1.0);
+        QTest::mouseMove(win, pointer + QPoint(5, 0));
+        QTRY_VERIFY(resultList->property("showRowHover").toBool());
+        QCOMPARE(backend.selectedIndex(), backend.resultCount() - 2);
         QCOMPARE(g_qmlWarnings, 0);
     }
 

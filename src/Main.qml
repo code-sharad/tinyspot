@@ -458,37 +458,11 @@ Window {
         return "Installed applications and system controls remain available"
     }
 
-    // Approximate Tinycast's scroll-driven edge dissolve per visible row.
-    // Fade bands only activate while content is actually scrolled past an
-    // edge, so the first and last rows stay crisp at rest.
-    function rowOpacity(viewportY, rowH, list, contentY) {
-        if (!list || list.contentHeight <= list.height + 1)
-            return 1
-        const H = list.height
-        const topBand = 78
-        const bottomBand = 80
-        const topDistance = Math.max(contentY, 0)
-        const bottomDistance = Math.max(0, list.contentHeight - list.height - contentY)
-        const center = viewportY + rowH / 2
-        let opacity = 1
-        if (topDistance > 0.5 && center < topBand) {
-            const half = topBand / 2
-            const topAlpha = 1 - 0.85 * Math.min(topDistance / topBand, 1)
-            if (center < half)
-                opacity = Math.min(opacity, Math.max(0, center / half) * topAlpha)
-            else
-                opacity = Math.min(opacity, topAlpha + (1 - topAlpha) * ((center - half) / half))
-        }
-        if (bottomDistance > 0.5 && center > H - bottomBand) {
-            const d = H - center
-            const half = bottomBand / 2
-            const bottomAlpha = 1 - 0.80 * Math.min(bottomDistance / bottomBand, 1)
-            if (d < half)
-                opacity = Math.min(opacity, Math.max(0, d / half) * bottomAlpha)
-            else
-                opacity = Math.min(opacity, bottomAlpha + (1 - bottomAlpha) * ((d - half) / half))
-        }
-        return Math.max(0, Math.min(1, opacity))
+    function resultEdgeOpacity(center, viewportHeight, atBeginning, atEnd) {
+        const fadeDepth = 54
+        const top = atBeginning ? 1 : Math.max(0, Math.min(1, center / fadeDepth))
+        const bottom = atEnd ? 1 : Math.max(0, Math.min(1, (viewportHeight - center) / fadeDepth))
+        return 0.35 + 0.65 * Math.min(top, bottom)
     }
 
     function focusSearch() {
@@ -1008,7 +982,30 @@ Window {
             visible: !root.emojiGridMode && backend.resultCount > 0
             spacing: 0
 
+            // Track physical pointer movement in viewport coordinates. Scrolling
+            // underneath a stationary pointer must not paint a new hover.
+            property bool showRowHover: false
+            property point lastPointerPosition: Qt.point(-1, -1)
+
+            HoverHandler {
+                parent: resultList
+                blocking: false
+                enabled: !root.anyMenuOpen
+                onPointChanged: {
+                    if (hovered && (point.scenePosition.x !== resultList.lastPointerPosition.x
+                                    || point.scenePosition.y !== resultList.lastPointerPosition.y)) {
+                        resultList.lastPointerPosition = point.scenePosition
+                        resultList.showRowHover = true
+                    }
+                }
+                onHoveredChanged: {
+                    if (!hovered)
+                        resultList.showRowHover = false
+                }
+            }
+
             onContentYChanged: {
+                showRowHover = false
                 if (root.scrollReady && Math.abs(resultList.contentY - root.lastScrollY) > 0.25) {
                     root.lastScrollY = resultList.contentY
                     root.scrollThumbActive = true
@@ -1022,7 +1019,14 @@ Window {
                 }
             }
             onCurrentIndexChanged: {
-                if (visible && currentIndex >= 0 && currentIndex < count)
+                showRowHover = false
+                if (!visible || currentIndex < 0 || currentIndex >= count)
+                    return
+                if (currentIndex === 0)
+                    positionViewAtBeginning()
+                else if (currentIndex === count - 1)
+                    positionViewAtEnd()
+                else
                     positionViewAtIndex(currentIndex, ListView.Contain)
             }
 
@@ -1056,10 +1060,9 @@ Window {
                 readonly property int rowContentHeight: isCalc ? root.calcCardHeight : root.rowHeight
                 width: resultList.width
                 height: headerBlockHeight + rowContentHeight + root.rowGap
-                opacity: rowWrap.isSelected
-                         ? 1
-                         : root.rowOpacity(rowWrap.y - resultList.contentY,
-                                           rowWrap.height, resultList, resultList.contentY)
+                opacity: rowWrap.isSelected ? 1 : root.resultEdgeOpacity(
+                    rowWrap.y - resultList.contentY + rowWrap.headerBlockHeight + rowWrap.rowContentHeight / 2,
+                    resultList.height, resultList.atYBeginning, resultList.atYEnd)
 
                 // Section header (shared grammar across all lists).
                 Item {
@@ -1119,7 +1122,7 @@ Window {
                         anchors.fill: parent
                         radius: root.rowRadius
                         color: rowWrap.isSelected ? theme.tinySelection
-                                                   : (calcHover.hovered ? theme.tinyHover : "transparent")
+                                                   : (resultList.showRowHover && calcHover.hovered ? theme.tinyHover : "transparent")
                     }
 
                     RowLayout {
@@ -1240,7 +1243,7 @@ Window {
                     radius: root.rowRadius
                     color: rowWrap.isSelected
                            ? theme.tinySelection
-                           : (rowHover.hovered ? theme.tinyHover : "transparent")
+                           : (resultList.showRowHover && rowHover.hovered ? theme.tinyHover : "transparent")
 
                     Accessible.role: Accessible.ListItem
                     Accessible.name: rowWrap.modelData.primaryTitle

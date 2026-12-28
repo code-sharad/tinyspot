@@ -41,7 +41,7 @@ Example with the default file prefix and file search enabled: `f report` → Ctr
 
 ## Selection, pointer and actions
 
-- Keep keyboard selection distinct from hover and input focus. A stationary pointer must never take over as results move beneath it. Scrolling only changes the viewport. A click acts on the clicked target. A popover or footer click must never activate a row behind it.
+- Keep keyboard selection distinct from hover and input focus. Keyboard navigation and list scrolling clear row hover until the pointer moves within the list again. At the start or end of the results, the corresponding viewport edge stays clear. The selected row stays at full opacity throughout. Scrolling only changes the viewport. A click acts on the clicked target. A popover or footer click must never activate a row behind it.
 - Preserve a manual selection by stable identity across updates to the same query. Discard stale replies. If the target vanishes, invalidate its actions, explain what changed and require a fresh choice before executing a replacement.
 - Show a recognizable title and a distinguishing detail for duplicates, such as a parent directory or branch. Make the primary action predictable. Enter, click and accessible activation on the same target must agree. Keep secondary actions in Actions.
 - Require explicit confirmation for destructive power actions. Name the consequence and offer cancellation. Holding Enter must never confirm the next step automatically.
