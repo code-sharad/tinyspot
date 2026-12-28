@@ -644,6 +644,9 @@ private slots:
         }
 
         Backend backend(QStringLiteral("software"), Backend::Mode::Live);
+        backend.hyprland()->setTestMode(true);
+        backend.hyprland()->setSnapshot({}, {});
+        backend.omarchyControls()->setStateForTest({false, false, 0, {}});
         backend.setLaunchDisabledForTest(true);
         backend.setSyncBookmarksForTest(true);
         backend.setSettingsConfigPathForTest(dir.filePath(QStringLiteral("settings.json")));
@@ -841,6 +844,8 @@ private slots:
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         Backend backend(QStringLiteral("software"), Backend::Mode::Live);
+        backend.hyprland()->setTestMode(true);
+        backend.hyprland()->setSnapshot({}, {});
         backend.setLaunchDisabledForTest(true);
         backend.setSyncBookmarksForTest(true);
         backend.setSettingsConfigPathForTest(dir.filePath(QStringLiteral("settings.json")));
@@ -971,6 +976,8 @@ private slots:
 
         // Live mode must fail and avoid mutating in-memory state when save() fails.
         Backend liveBackend(QStringLiteral("software"), Backend::Mode::Live);
+        liveBackend.hyprland()->setTestMode(true);
+        liveBackend.hyprland()->setSnapshot({}, {});
         liveBackend.setLaunchDisabledForTest(true);
         liveBackend.setSyncBookmarksForTest(true);
         liveBackend.setSettingsConfigPathForTest(regFile + QStringLiteral("/settings.json"));
