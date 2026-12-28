@@ -510,8 +510,10 @@ private slots:
         resultList->setProperty("contentY", 40.0);
         QTRY_VERIFY(!resultList->property("atYBeginning").toBool());
         QTRY_VERIFY(!resultList->property("atYEnd").toBool());
-        QTRY_VERIFY(firstDelegate->opacity() < 0.5);
-        QTRY_VERIFY(sortedRowDelegates().constLast()->opacity() < 0.5);
+        QTRY_VERIFY(firstDelegate->opacity() < 0.75);
+        QTRY_VERIFY(firstDelegate->opacity() >= 0.35);
+        QTRY_VERIFY(sortedRowDelegates().constLast()->opacity() < 0.75);
+        QTRY_VERIFY(sortedRowDelegates().constLast()->opacity() >= 0.35);
         const auto scrolledRows = sortedRowDelegates();
         QCOMPARE(scrolledRows.at(scrolledRows.size() / 2)->opacity(), 1.0);
         backend.setSelectedIndex(0);
@@ -645,18 +647,20 @@ private slots:
         QQuickItem *bottomVisible = nullptr;
         for (QQuickItem *cell : cells) {
             const qreal center = cell->y() - grid->property("contentY").toReal() + cellH / 2.0;
-            if (center > 0.0 && center < 96.0 && !topVisible)
+            if (center > 0.0 && center < 80.0 && !topVisible)
                 topVisible = cell;
-            if (center > 110.0 && center < grid->height() - 110.0 && !middleVisible)
+            if (center > 100.0 && center < grid->height() - 100.0 && !middleVisible)
                 middleVisible = cell;
-            if (center > grid->height() - 96.0 && center < grid->height())
+            if (center > grid->height() - 80.0 && center < grid->height())
                 bottomVisible = cell;
         }
         QVERIFY(topVisible != nullptr);
         QVERIFY(middleVisible != nullptr);
         QVERIFY(bottomVisible != nullptr);
-        QTRY_VERIFY(topVisible->opacity() < 0.5);
-        QTRY_VERIFY(bottomVisible->opacity() < 0.5);
+        QTRY_VERIFY(topVisible->opacity() < 0.9);
+        QTRY_VERIFY(topVisible->opacity() >= 0.35);
+        QTRY_VERIFY(bottomVisible->opacity() < 0.9);
+        QTRY_VERIFY(bottomVisible->opacity() >= 0.35);
         QCOMPARE(middleVisible->opacity(), 1.0);
 
         backend.setSelectedIndex(topVisible->property("index").toInt());
