@@ -508,7 +508,12 @@ private slots:
         // Scrolling activates the top dissolve for unselected edge rows, but
         // never washes out the selected row.
         resultList->setProperty("contentY", 40.0);
-        QTRY_VERIFY(firstDelegate->opacity() < 1.0);
+        QTRY_VERIFY(!resultList->property("atYBeginning").toBool());
+        QTRY_VERIFY(!resultList->property("atYEnd").toBool());
+        QTRY_VERIFY(firstDelegate->opacity() < 0.5);
+        QTRY_VERIFY(sortedRowDelegates().constLast()->opacity() < 0.5);
+        const auto scrolledRows = sortedRowDelegates();
+        QCOMPARE(scrolledRows.at(scrolledRows.size() / 2)->opacity(), 1.0);
         backend.setSelectedIndex(0);
         QTRY_COMPARE(firstDelegate->opacity(), 1.0);
 

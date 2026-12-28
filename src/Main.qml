@@ -459,10 +459,13 @@ Window {
     }
 
     function resultEdgeOpacity(center, viewportHeight, atBeginning, atEnd) {
-        const fadeDepth = 54
+        // Reach past a partially clipped row so the fade is visible on
+        // whole rows even when keyboard selection is pinned to an edge.
+        const fadeDepth = 96
         const top = atBeginning ? 1 : Math.max(0, Math.min(1, center / fadeDepth))
         const bottom = atEnd ? 1 : Math.max(0, Math.min(1, (viewportHeight - center) / fadeDepth))
-        return 0.35 + 0.65 * Math.min(top, bottom)
+        const edge = Math.min(top, bottom)
+        return 0.08 + 0.92 * edge * edge
     }
 
     function focusSearch() {
