@@ -479,30 +479,34 @@ void Theme::applyT3DarkPalette() {
     m_reui = true; // share the compact 4/6/8/10 radius profile with ReUI
     m_t3 = true;
 
-    m_background = QColor(QStringLiteral("#0a0a0a"));
-    m_backgroundBottom = QColor(QStringLiteral("#0a0a0a"));
-    m_frame = QColor(QStringLiteral("#000000"));
+    // Frosted-glass T3 Code Dark: canvas, cards, selections and sidebar carry
+    // alpha so Hyprland's layer blur (layer rule "omarchy-launcher") shows
+    // through without any in-app blur cost. Foreground, borders and accent
+    // stay opaque for crisp text and hairlines.
+    m_background = QColor(10, 10, 10, 214);
+    m_backgroundBottom = m_background;
+    m_frame = QColor(0, 0, 0, 214);
     m_ring = QColor(QStringLiteral("#346bf1"));
-    m_surface = QColor(QStringLiteral("#111111"));
-    m_surfaceElevated = QColor(QStringLiteral("#1e1e1e"));
-    m_keycap = QColor(QStringLiteral("#111111"));
+    m_surface = QColor(17, 17, 17, 173);
+    m_surfaceElevated = QColor(30, 30, 30, 199);
+    m_keycap = QColor(17, 17, 17, 190);
     m_keycapBorder = QColor(QStringLiteral("#1e1e1e"));
-    m_pill = QColor(QStringLiteral("#141414"));
+    m_pill = QColor(20, 20, 20, 190);
     m_pillBorder = QColor(QStringLiteral("#262626"));
     m_foreground = QColor(QStringLiteral("#f5f5f5"));
     m_foregroundBright = QColor(QStringLiteral("#ffffff"));
     m_muted = QColor(QStringLiteral("#a3a3a3"));
     m_dim = QColor(QStringLiteral("#818181"));
-    m_selection = QColor(QStringLiteral("#1a1b1b"));
-    m_selectionHover = QColor(QStringLiteral("#131313"));
+    m_selection = QColor(26, 27, 27, 184);
+    m_selectionHover = QColor(19, 19, 19, 128);
     m_border = QColor(QStringLiteral("#191919"));
     m_borderSubtle = QColor(QStringLiteral("#141414"));
     m_accent = QColor(QStringLiteral("#346bf1"));
     m_accentForeground = QColor(QStringLiteral("#ffffff"));
-    m_accentSoft = QColor(QStringLiteral("#121b34"));
+    m_accentSoft = QColor(18, 27, 52, 184);
     m_accentBorder = QColor(QStringLiteral("#24345f"));
     m_warning = QColor(QStringLiteral("#ffb900"));
-    m_warningSoft = QColor(QStringLiteral("#312108"));
+    m_warningSoft = QColor(49, 33, 8, 204);
     m_warningBorder = QColor(QStringLiteral("#5c4208"));
     m_danger = QColor(QStringLiteral("#ff6467"));
     m_blue = QColor(QStringLiteral("#818181"));

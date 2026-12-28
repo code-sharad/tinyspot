@@ -385,14 +385,17 @@ private slots:
         QVERIFY(theme.reui());
         QVERIFY(theme.t3());
         QCOMPARE(theme.activeThemeName(), QStringLiteral("T3 Code Dark"));
-        QCOMPARE(theme.background(), QColor(QStringLiteral("#0a0a0a")));
-        QCOMPARE(theme.surface(), QColor(QStringLiteral("#111111")));
-        QCOMPARE(theme.frame(), QColor(QStringLiteral("#000000")));
+        QCOMPARE(theme.background().name(), QStringLiteral("#0a0a0a"));
+        QVERIFY(theme.background().alphaF() < 1.0);
+        QVERIFY(theme.frame().alphaF() < 1.0);
+        QCOMPARE(theme.surface().name(), QStringLiteral("#111111"));
+        QVERIFY(theme.surface().alphaF() < 1.0);
+        QCOMPARE(theme.frame().name(), QStringLiteral("#000000"));
         QCOMPARE(theme.foreground(), QColor(QStringLiteral("#f5f5f5")));
         QCOMPARE(theme.accent(), QColor(QStringLiteral("#346bf1")));
         QCOMPARE(theme.ring(), QColor(QStringLiteral("#346bf1")));
         QCOMPARE(theme.border(), QColor(QStringLiteral("#191919")));
-        QCOMPARE(theme.selection(), QColor(QStringLiteral("#1a1b1b")));
+        QCOMPARE(theme.selection().name(), QStringLiteral("#1a1b1b"));
 
         theme.setThemeSelection(QStringLiteral("omarchy:nord-demo"));
         QCOMPARE(theme.activeThemeId(), QStringLiteral("omarchy:nord-demo"));

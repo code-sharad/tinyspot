@@ -88,7 +88,8 @@ Profile behavior (`theme.t3`, implemented in `Main.qml` and `SettingsView.qml`):
 - Result rows: 36px tall, 6px radius, 13px medium titles, `#818181` metadata, `#1a1b1b` selected fill, `#131313` hover; selected action pill is T3 blue with white text.
 - Navigation labels are sentence case, 12px medium, no wide tracking.
 - Settings sidebar is true black (`#000000`) with a `#191919` divider; cards are `#111111` with `#191919` hairlines; inputs are `#1e1e1e` with focus ring; checked switches and active chips use `#346bf1`.
-- Selected theme tiles use the `#121b34` blue tint plus a `#346bf1` check mark.
+- Selected theme tiles use the blue-tinted `#121b34` fill plus a `#346bf1` check mark.
+- **Frosted glass:** the T3 canvas, sidebar, cards, selections, keycaps and inputs are translucent (`background`/`frame` 84% alpha, `surface` 68%, `selection` 72%, inputs 78%). Blur is done by the compositor, not by Qt: the Hyprland config matches the layer namespace `omarchy-launcher` with `blur = true, ignore_alpha = 0.25` (layer rule `omarchy-launcher-blur`). The 680×520 surface is blurred by Hyprland only while mapped; the app still renders with the same `software` backend and has no in-app blur pass. `./bin/test` + a warm 21-open toggle run measured `frameSwapped` median ~1.8 ms (p95 ~3.6 ms) and hidden idle memory stayed ~45 MiB PSS on the live desktop.
 
 ReUI Light/Dark, Graphite Dark, Paper Light, Follow Omarchy and installed Omarchy themes remain available and unchanged.
 
