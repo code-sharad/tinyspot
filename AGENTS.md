@@ -11,7 +11,7 @@ Rules for every coding session in `omarchy-launcher` (C++20 / Qt Quick + `layer-
 
 ## Model routing
 
-- **Main / coordinator / final gate:** Gemini Helium (High), GPT-6.2 Sol, or GPT-6.3 Astra — whichever leads the session.
+- **Main / coordinator / final gate:** Gemini Helium (High) first; if exhausted, fall back to GPT-6.2 Sol or GPT-6.3 Astra.
 - **Subagent / swarm leaf worker:** `deepseek-v4.1-flash` (via OpenCode Go when `opencode` is installed and configured). When using built-in Antigravity subagent or `/swarm` tools that cannot select external providers, use `flash` and state the substitution explicitly.
 
 ### Keep on the main model
