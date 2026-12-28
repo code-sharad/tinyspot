@@ -132,7 +132,8 @@ private slots:
         Theme theme(file);
         QVERIFY(theme.light());
         QCOMPARE(theme.accent(), QColor(QStringLiteral("#1e66f5")));
-        QCOMPARE(theme.background(), QColor(QStringLiteral("#eff1f5")));
+        QCOMPARE(theme.background().name(), QStringLiteral("#eff1f5"));
+        QCOMPARE(theme.background().alpha(), 219);
         QCOMPARE(theme.foreground(), QColor(QStringLiteral("#4c4f69")));
     }
 

@@ -63,6 +63,35 @@ QString pickUiFontFamily() {
     return QStringLiteral("monospace");
 }
 
+// Frosted-glass density shared by all themes. Dark glass can stay a little more
+// open (18% blur bleed in the canvas); light glass needs slightly more body so
+// dark ink remains comfortable over a bright wallpaper or a white window.
+void applyGlassTokens(bool light,
+                      QColor &background, QColor &backgroundBottom, QColor &frame,
+                      QColor &surface, QColor &surfaceElevated,
+                      QColor &keycap, QColor &pill, QColor &accentSoft,
+                      QColor &warningSoft, QColor &selection, QColor &selectionHover) {
+    const int bgAlpha = light ? 219 : 214;
+    const int surfaceAlpha = light ? 160 : 173;
+    const int elevatedAlpha = light ? 205 : 199;
+    const int chipAlpha = light ? 195 : 190;
+    const int accentSoftAlpha = light ? 200 : 184;
+    const int warningAlpha = light ? 220 : 204;
+
+    background.setAlpha(bgAlpha);
+    backgroundBottom.setAlpha(bgAlpha);
+    frame.setAlpha(bgAlpha);
+    surface.setAlpha(surfaceAlpha);
+    surfaceElevated.setAlpha(elevatedAlpha);
+    keycap.setAlpha(chipAlpha);
+    pill.setAlpha(chipAlpha);
+    accentSoft.setAlpha(accentSoftAlpha);
+    warningSoft.setAlpha(warningAlpha);
+    // State overlays are translucent light (dark themes) or ink (light themes).
+    selection = light ? QColor(0, 0, 0, 18) : QColor(255, 255, 255, 26);
+    selectionHover = light ? QColor(0, 0, 0, 9) : QColor(255, 255, 255, 14);
+}
+
 } // namespace
 
 Theme::Theme(const QString &themeFileOverride, QObject *parent)
@@ -374,6 +403,9 @@ void Theme::applyDerivedDefaults() {
     m_accentBorder = blend(m_background, m_accent, m_light ? 0.28 : 0.34);
     m_warningSoft = blend(m_background, m_warning, m_light ? 0.10 : 0.12);
     m_warningBorder = blend(m_background, m_warning, m_light ? 0.30 : 0.36);
+    applyGlassTokens(m_light, m_background, m_backgroundBottom, m_frame, m_surface,
+                     m_surfaceElevated, m_keycap, m_pill, m_accentSoft, m_warningSoft,
+                     m_selection, m_selectionHover);
 }
 
 void Theme::applyReuiPalette(bool dark) {
@@ -467,6 +499,10 @@ void Theme::applyReuiPalette(bool dark) {
         };
     }
 
+    // Frost every palette so the compositor layer blur shows through uniformly.
+    applyGlassTokens(m_light, m_background, m_backgroundBottom, m_frame, m_surface,
+                     m_surfaceElevated, m_keycap, m_pill, m_accentSoft, m_warningSoft,
+                     m_selection, m_selectionHover);
     emit changed();
 }
 
@@ -479,34 +515,31 @@ void Theme::applyT3DarkPalette() {
     m_reui = true; // share the compact 4/6/8/10 radius profile with ReUI
     m_t3 = true;
 
-    // Frosted-glass T3 Code Dark: canvas, cards, selections and sidebar carry
-    // alpha so Hyprland's layer blur (layer rule "omarchy-launcher") shows
-    // through without any in-app blur cost. Foreground, borders and accent
-    // stay opaque for crisp text and hairlines.
-    m_background = QColor(10, 10, 10, 214);
-    m_backgroundBottom = m_background;
-    m_frame = QColor(0, 0, 0, 214);
+    // Base T3 palette; applyGlassTokens adds the frosted alpha values.
+    m_background = QColor(QStringLiteral("#0a0a0a"));
+    m_backgroundBottom = QColor(QStringLiteral("#0a0a0a"));
+    m_frame = QColor(QStringLiteral("#000000"));
     m_ring = QColor(QStringLiteral("#346bf1"));
-    m_surface = QColor(17, 17, 17, 173);
-    m_surfaceElevated = QColor(30, 30, 30, 199);
-    m_keycap = QColor(17, 17, 17, 190);
+    m_surface = QColor(QStringLiteral("#111111"));
+    m_surfaceElevated = QColor(QStringLiteral("#1e1e1e"));
+    m_keycap = QColor(QStringLiteral("#111111"));
     m_keycapBorder = QColor(QStringLiteral("#1e1e1e"));
-    m_pill = QColor(20, 20, 20, 190);
+    m_pill = QColor(QStringLiteral("#141414"));
     m_pillBorder = QColor(QStringLiteral("#262626"));
     m_foreground = QColor(QStringLiteral("#f5f5f5"));
     m_foregroundBright = QColor(QStringLiteral("#ffffff"));
     m_muted = QColor(QStringLiteral("#a3a3a3"));
     m_dim = QColor(QStringLiteral("#818181"));
-    m_selection = QColor(255, 255, 255, 26);
-    m_selectionHover = QColor(255, 255, 255, 14);
+    m_selection = QColor(QStringLiteral("#1a1b1b"));
+    m_selectionHover = QColor(QStringLiteral("#131313"));
     m_border = QColor(QStringLiteral("#191919"));
     m_borderSubtle = QColor(QStringLiteral("#141414"));
     m_accent = QColor(QStringLiteral("#346bf1"));
     m_accentForeground = QColor(QStringLiteral("#ffffff"));
-    m_accentSoft = QColor(18, 27, 52, 184);
+    m_accentSoft = QColor(QStringLiteral("#121b34"));
     m_accentBorder = QColor(QStringLiteral("#24345f"));
     m_warning = QColor(QStringLiteral("#ffb900"));
-    m_warningSoft = QColor(49, 33, 8, 204);
+    m_warningSoft = QColor(QStringLiteral("#312108"));
     m_warningBorder = QColor(QStringLiteral("#5c4208"));
     m_danger = QColor(QStringLiteral("#ff6467"));
     m_blue = QColor(QStringLiteral("#818181"));
@@ -525,6 +558,9 @@ void Theme::applyT3DarkPalette() {
         {QStringLiteral("ring"), QStringLiteral("#346bf1")},
     };
 
+    applyGlassTokens(false, m_background, m_backgroundBottom, m_frame, m_surface,
+                     m_surfaceElevated, m_keycap, m_pill, m_accentSoft, m_warningSoft,
+                     m_selection, m_selectionHover);
     emit changed();
 }
 
@@ -702,6 +738,10 @@ void Theme::applyPalette(const QVariantMap &parsed,
     m_orange = orange;
     m_yellow = iconNeutral;
     m_light = isLight;
+
+    applyGlassTokens(isLight, m_background, m_backgroundBottom, m_frame, m_surface,
+                     m_surfaceElevated, m_keycap, m_pill, m_accentSoft, m_warningSoft,
+                     m_selection, m_selectionHover);
 
     emit changed();
 }

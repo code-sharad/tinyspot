@@ -430,7 +430,7 @@ centered column, gap 8–12px
 | ReUI Dark | `reui-dark` | Dark | `#0a0a0a` | `#e5e5e5` | `#ffffff1a` | `#161616` |
 | T3 Code Dark | `t3-dark` | Dark | `#0a0a0a` | `#346bf1` | `#191919` | `#000000` |
 
-All are accepted by `SettingsStore` validation and appear in **Settings → Appearance → Theme**. `Theme::reui()` is exposed to QML (read-only) so the UI can switch to the ReUI layout/typography profile without affecting existing Omarchy/Hyprland themes; `Theme::t3()` marks the T3 Code Dark profile. `Theme::frame()` and `Theme::ring()` provide the muted outer gutter and focus-ring color.
+All are accepted by `SettingsStore` validation and appear in **Settings → Appearance → Theme**. Every theme now renders through the same T3 Code layout/geometry profile in QML; `Theme::reui()` / `Theme::t3()` only identify the palette family. All palettes then pass through `applyGlassTokens()` (`src/theme.cpp`), which adds the shared frosted-glass alpha ladder (see [T3-UI-CHECKLIST.md](T3-UI-CHECKLIST.md)); base RGB values in the tables below are unchanged.
 
 ### 8.2 Launcher theme token mapping
 

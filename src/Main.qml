@@ -10,11 +10,10 @@ Window {
     title: "Omarchy Launcher"
     flags: Qt.FramelessWindowHint | Qt.Window
 
-    // Compact design-system profile (ReUI and T3 Code Dark): 14/12px cards,
-    // 8/10px inputs/controls, 8px buttons, 6px command rows/keycaps, 1px hairlines.
-    // Other themes keep the live Omarchy / Hyprland rounding derivation.
-    readonly property bool reui: theme.reui
-    readonly property bool t3: theme.t3
+    // Every theme uses the T3 Code layout/geometry profile; themes only swap the
+    // color tokens from Theme. (The old ReUI/legacy layout forks are no longer selected.)
+    readonly property bool reui: true
+    readonly property bool t3: true
     readonly property int cardRadius: t3
         ? (theme.radiusOverride >= 0 ? Math.min(16, theme.radiusOverride) : 12)
         : (reui

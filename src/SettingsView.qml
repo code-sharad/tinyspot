@@ -9,8 +9,9 @@ Item {
     Component.onCompleted: settingsRoot.forceActiveFocus()
 
     property int activeTab: 0
-    readonly property bool reui: theme.reui
-    readonly property bool t3: theme.t3
+    // Single T3 Code layout/geometry profile for every theme; only tokens change.
+    readonly property bool reui: true
+    readonly property bool t3: true
     readonly property int cardRadius: t3
         ? (theme.radiusOverride >= 0 ? Math.min(16, theme.radiusOverride) : 12)
         : (reui

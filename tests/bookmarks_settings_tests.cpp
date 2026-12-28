@@ -360,24 +360,31 @@ private slots:
         QVERIFY(theme.light());
         QVERIFY(theme.reui());
         QCOMPARE(theme.activeThemeName(), QStringLiteral("ReUI Light"));
-        QCOMPARE(theme.background(), QColor(QStringLiteral("#ffffff")));
-        QCOMPARE(theme.frame(), QColor(QStringLiteral("#f5f5f5")));
+        QCOMPARE(theme.background().name(), QStringLiteral("#ffffff"));
+        QCOMPARE(theme.background().alpha(), 219);
+        QCOMPARE(theme.frame().name(), QStringLiteral("#f5f5f5"));
+        QCOMPARE(theme.frame().alpha(), 219);
         QCOMPARE(theme.accent(), QColor(QStringLiteral("#171717")));
         QCOMPARE(theme.accentForeground(), QColor(QStringLiteral("#fafafa")));
         QCOMPARE(theme.border(), QColor(QStringLiteral("#e5e5e5")));
-        QCOMPARE(theme.selection(), QColor(QStringLiteral("#f5f5f5")));
-        QCOMPARE(theme.keycap(), QColor(QStringLiteral("#f5f5f5")));
+        QCOMPARE(theme.selection(), QColor(0, 0, 0, 18));
+        QCOMPARE(theme.selectionHover(), QColor(0, 0, 0, 9));
+        QCOMPARE(theme.keycap().name(), QStringLiteral("#f5f5f5"));
+        QCOMPARE(theme.keycap().alpha(), 195);
         QCOMPARE(theme.ring(), QColor(QStringLiteral("#a1a1a1")));
 
         theme.setThemeSelection(QStringLiteral("reui-dark"));
         QVERIFY(!theme.light());
         QVERIFY(theme.reui());
         QCOMPARE(theme.activeThemeName(), QStringLiteral("ReUI Dark"));
-        QCOMPARE(theme.background(), QColor(QStringLiteral("#0a0a0a")));
-        QCOMPARE(theme.surface(), QColor(QStringLiteral("#171717")));
+        QCOMPARE(theme.background().name(), QStringLiteral("#0a0a0a"));
+        QCOMPARE(theme.background().alpha(), 214);
+        QCOMPARE(theme.surface().name(), QStringLiteral("#171717"));
+        QCOMPARE(theme.surface().alpha(), 173);
         QCOMPARE(theme.accent(), QColor(QStringLiteral("#e5e5e5")));
         QCOMPARE(theme.accentForeground(), QColor(QStringLiteral("#171717")));
         QCOMPARE(theme.border(), QColor(255, 255, 255, 26));
+        QCOMPARE(theme.selection(), QColor(255, 255, 255, 26));
 
         // T3 Code Dark: exact dark palette from T3 Code's theme tokens.
         theme.setThemeSelection(QStringLiteral("t3-dark"));
@@ -402,7 +409,10 @@ private slots:
 
         theme.setThemeSelection(QStringLiteral("omarchy:nord-demo"));
         QCOMPARE(theme.activeThemeId(), QStringLiteral("omarchy:nord-demo"));
-        QCOMPARE(theme.background(), QColor(QStringLiteral("#2e3440")));
+        QCOMPARE(theme.background().name(), QStringLiteral("#2e3440"));
+        QVERIFY(theme.background().alphaF() < 1.0);
+        QVERIFY(theme.surface().alphaF() < 1.0);
+        QCOMPARE(theme.selection(), QColor(255, 255, 255, 26));
         QCOMPARE(theme.accent(), QColor(QStringLiteral("#88c0d0")));
         QVERIFY(!theme.reui());
         QVERIFY(!theme.t3());

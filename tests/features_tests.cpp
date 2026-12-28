@@ -706,12 +706,13 @@ private slots:
         QVERIFY(QFile::link(themeA, linkPath));
 
         Theme theme(linkPath + QStringLiteral("/colors.toml"));
-        QCOMPARE(theme.background(), QColor(QStringLiteral("#112233")));
+        QCOMPARE(theme.background().name(), QStringLiteral("#112233"));
+        QVERIFY(theme.background().alphaF() < 1.0);
 
         // Swap symlink atomically like Omarchy theme-set does.
         QFile::remove(linkPath);
         QVERIFY(QFile::link(themeB, linkPath));
-        QTRY_COMPARE_WITH_TIMEOUT(theme.background(), QColor(QStringLiteral("#332211")), 2000);
+        QTRY_COMPARE_WITH_TIMEOUT(theme.background().name(), QStringLiteral("#332211"), 2000);
     }
 };
 
