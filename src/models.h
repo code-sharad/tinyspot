@@ -36,6 +36,7 @@ struct Entry {
     QString rawText = {};   // transient in-memory text (calc result or clipboard entry; never persisted/logged)
     int historyIndex = -1;  // clipboard-history.json index when clipboard-backed
     bool isDirectory = false; // FILE entries backed by a directory
+    QString iconName = {};  // optional dimensional result icon override (system actions)
 };
 
 struct DesktopApp {

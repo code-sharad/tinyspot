@@ -622,6 +622,8 @@ QString Backend::entryIcon(const Entry &e) {
 }
 
 QString Backend::entryIconName(const Entry &e) {
+    if (!e.iconName.isEmpty())
+        return e.iconName;
     if (e.id == QStringLiteral("omarchy:night-light"))
         return QStringLiteral("moon");
     if (e.id == QStringLiteral("omarchy:theme"))
@@ -2776,6 +2778,7 @@ void Backend::rebuildEntries(bool preserveSelection) {
             ce.keywords = cmd.keywords;
             ce.sourcePriority = 92;
             ce.iconGlyph = cmd.iconGlyph;
+            ce.iconName = cmd.iconName;
             if (cmd.requiresConfirmation) {
                 ce.actions = {
                     {QStringLiteral("run-omarchy"), QStringLiteral("Confirm %1").arg(cmd.title),

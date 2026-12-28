@@ -296,9 +296,17 @@ private slots:
             QStringLiteral("branch"), QStringLiteral("window"), QStringLiteral("terminal"),
             QStringLiteral("apps"), QStringLiteral("bookmark"), QStringLiteral("calculator"),
             QStringLiteral("face"), QStringLiteral("search"), QStringLiteral("file"),
+            QStringLiteral("screenshot-window"), QStringLiteral("screenshot-fullscreen"),
+            QStringLiteral("screen-recording"), QStringLiteral("stop-recording"),
+            QStringLiteral("microphone"), QStringLiteral("speaker"), QStringLiteral("wifi"),
+            QStringLiteral("bluetooth"), QStringLiteral("touchpad"), QStringLiteral("wallpaper"),
+            QStringLiteral("color-picker"), QStringLiteral("window-gaps"),
+            QStringLiteral("window-transparency"), QStringLiteral("workspace-layout"),
+            QStringLiteral("suspend"), QStringLiteral("reminder"),
         };
         QImage pdfImage;
         QImage imageFileIcon;
+        QImage gearImage;
         for (const QString &name : names) {
             const QImage image = provider.requestImage(
                     QStringLiteral("mini/%1/26.00").arg(name), &reported, QSize(52, 52));
@@ -324,6 +332,33 @@ private slots:
                 pdfImage = image;
             else if (name == QLatin1String("image"))
                 imageFileIcon = image;
+            else if (name == QLatin1String("gear"))
+                gearImage = image;
+        }
+        QVERIFY(!gearImage.isNull());
+
+        // Each new system-action key must render its own artwork, never the gear fallback.
+        const QStringList systemActionIcons = {
+            QStringLiteral("screenshot-window"), QStringLiteral("screenshot-fullscreen"),
+            QStringLiteral("screen-recording"), QStringLiteral("stop-recording"),
+            QStringLiteral("microphone"), QStringLiteral("speaker"), QStringLiteral("wifi"),
+            QStringLiteral("bluetooth"), QStringLiteral("touchpad"), QStringLiteral("wallpaper"),
+            QStringLiteral("color-picker"), QStringLiteral("window-gaps"),
+            QStringLiteral("window-transparency"), QStringLiteral("workspace-layout"),
+            QStringLiteral("suspend"), QStringLiteral("reminder"),
+        };
+        for (const QString &name : systemActionIcons) {
+            const QImage image = provider.requestImage(
+                    QStringLiteral("mini/%1/26.00").arg(name), &reported, QSize(52, 52));
+            QVERIFY2(!image.isNull(), qPrintable(name));
+            int differing = 0;
+            for (int y = 0; y < image.height(); ++y) {
+                for (int x = 0; x < image.width(); ++x) {
+                    if (image.pixel(x, y) != gearImage.pixel(x, y))
+                        ++differing;
+                }
+            }
+            QVERIFY2(differing > 200, qPrintable(name + QStringLiteral(" must not use gear fallback")));
         }
 
         // Distinct artwork carries its own color identity instead of one shared generic glyph.

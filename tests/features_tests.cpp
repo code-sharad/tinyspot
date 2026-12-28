@@ -18,6 +18,7 @@
 #include <QFileInfo>
 #include <QHostAddress>
 #include <QLocalSocket>
+#include <QSet>
 #include <QSignalSpy>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -326,6 +327,75 @@ private slots:
             }
         }
         QVERIFY(hasShutdown && hasReboot);
+
+        // The curated everyday system actions keep fixed argv allowlists and
+        // each owns a distinct dimensional result icon.
+        struct ExpectedCommand {
+            QString id;
+            QString executable;
+            QStringList args;
+            QString iconName;
+            bool confirm;
+            bool dismiss;
+        };
+        const QVector<ExpectedCommand> expectedCommands = {
+            {QStringLiteral("omarchy:screenshot-window"), QStringLiteral("omarchy-capture-screenshot"),
+             {QStringLiteral("windows")}, QStringLiteral("screenshot-window"), false, true},
+            {QStringLiteral("omarchy:screenshot-fullscreen"), QStringLiteral("omarchy-capture-screenshot"),
+             {QStringLiteral("fullscreen")}, QStringLiteral("screenshot-fullscreen"), false, true},
+            {QStringLiteral("omarchy:screen-record"), QStringLiteral("omarchy-capture-screenrecording"),
+             {}, QStringLiteral("screen-recording"), false, true},
+            {QStringLiteral("omarchy:stop-screen-record"), QStringLiteral("omarchy-capture-screenrecording"),
+             {QStringLiteral("--stop-recording")}, QStringLiteral("stop-recording"), false, false},
+            {QStringLiteral("omarchy:toggle-microphone"), QStringLiteral("omarchy-audio-input-mute"),
+             {}, QStringLiteral("microphone"), false, false},
+            {QStringLiteral("omarchy:toggle-speaker"), QStringLiteral("omarchy-audio-output-volume"),
+             {QStringLiteral("mute-toggle")}, QStringLiteral("speaker"), false, false},
+            {QStringLiteral("omarchy:toggle-wifi"), QStringLiteral("omarchy-network-wifi"),
+             {QStringLiteral("toggle")}, QStringLiteral("wifi"), false, false},
+            {QStringLiteral("omarchy:toggle-bluetooth"), QStringLiteral("omarchy-bluetooth"),
+             {QStringLiteral("toggle")}, QStringLiteral("bluetooth"), false, false},
+            {QStringLiteral("omarchy:toggle-touchpad"), QStringLiteral("omarchy-toggle-touchpad"),
+             {}, QStringLiteral("touchpad"), false, false},
+            {QStringLiteral("omarchy:change-wallpaper"), QStringLiteral("omarchy-shell"),
+             {QStringLiteral("shell"), QStringLiteral("summon"), QStringLiteral("omarchy.image-picker"),
+              QStringLiteral("{\"source\":\"backgrounds\"}")},
+             QStringLiteral("wallpaper"), false, true},
+            {QStringLiteral("omarchy:color-picker"), QStringLiteral("hyprpicker"),
+             {QStringLiteral("-a")}, QStringLiteral("color-picker"), false, true},
+            {QStringLiteral("omarchy:toggle-window-gaps"),
+             QStringLiteral("omarchy-hyprland-window-gaps-toggle"),
+             {}, QStringLiteral("window-gaps"), false, false},
+            {QStringLiteral("omarchy:toggle-window-transparency"),
+             QStringLiteral("omarchy-hyprland-window-transparency-toggle"),
+             {}, QStringLiteral("window-transparency"), false, false},
+            {QStringLiteral("omarchy:cycle-workspace-layout"),
+             QStringLiteral("omarchy-hyprland-workspace-layout-toggle"),
+             {}, QStringLiteral("workspace-layout"), false, false},
+            {QStringLiteral("omarchy:suspend"), QStringLiteral("systemctl"),
+             {QStringLiteral("suspend")}, QStringLiteral("suspend"), true, true},
+            {QStringLiteral("omarchy:set-reminder"), QStringLiteral("omarchy-reminder"),
+             {QStringLiteral("-i")}, QStringLiteral("reminder"), false, true},
+        };
+        QSet<QString> icons;
+        for (const ExpectedCommand &expected : expectedCommands) {
+            const OmarchyCommandSpec *found = nullptr;
+            for (const auto &cmd : cmds) {
+                if (cmd.id == expected.id) {
+                    found = &cmd;
+                    break;
+                }
+            }
+            QVERIFY2(found != nullptr, qPrintable(expected.id));
+            QCOMPARE(found->executableName, expected.executable);
+            QCOMPARE(found->args, expected.args);
+            QCOMPARE(found->iconName, expected.iconName);
+            QCOMPARE(found->requiresConfirmation, expected.confirm);
+            QCOMPARE(found->dismissBeforeRun, expected.dismiss);
+            QVERIFY(!icons.contains(found->iconName));
+            icons.insert(found->iconName);
+        }
+        QCOMPARE(icons.size(), expectedCommands.size());
     }
 
     void emojiCatalogAndMode() {
@@ -743,9 +813,12 @@ private slots:
         shutdownSpec.args = {QStringLiteral("shutdown")};
         shutdownSpec.requiresConfirmation = true;
         shutdownSpec.available = true;
+        shutdownSpec.iconName = QStringLiteral("stop-recording");
         backend.omarchyControls()->setCommandsForTest({shutdownSpec});
         backend.setQuery(QStringLiteral("shutdown"));
         QCOMPARE(backend.selectedEntryId(), QStringLiteral("omarchy:shutdown"));
+        QCOMPARE(backend.results().constFirst().toMap().value(QStringLiteral("iconName")).toString(),
+                 QStringLiteral("stop-recording"));
         backend.activate();
         QVERIFY(backend.actionsOpen());
         QVERIFY(backend.omarchyControls()->lastRunCommandId().isEmpty());

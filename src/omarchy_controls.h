@@ -22,6 +22,7 @@ struct OmarchyCommandSpec {
     bool requiresConfirmation = false; // require explicit confirmation drawer before running
     bool available = false;
     QString resolvedPath;
+    QString iconName = {};   // dimensional result icon key for custom system-action artwork
 };
 
 class OmarchyControls : public QObject {

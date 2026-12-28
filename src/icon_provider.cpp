@@ -610,6 +610,13 @@ void fillCircle(QPainter &painter, qreal cx, qreal cy, qreal radius, const QColo
     painter.drawEllipse(QPointF(cx, cy), radius, radius);
 }
 
+void fillCircleBrush(QPainter &painter, qreal cx, qreal cy, qreal radius, const QBrush &brush)
+{
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(brush);
+    painter.drawEllipse(QPointF(cx, cy), radius, radius);
+}
+
 void drawPageArt(QPainter &painter, quint32 top, quint32 bottom)
 {
     fillDimensionalPath(painter, QStringLiteral("page"), QBrush(verticalGradient(top, bottom)));
@@ -809,6 +816,325 @@ void drawDimensionalIcon(QPainter &painter, QString name)
     if (name == QLatin1String("search")) {
         fillDimensionalPath(painter, QStringLiteral("search"),
                             QBrush(verticalGradient(0x9acfff, 0x1f6ef0)));
+        return;
+    }
+
+    if (name == QLatin1String("screenshot-window")) {
+        fillRoundedRect(painter, 2.4, 2.8, 21.2, 20.4, 5.0,
+                        QBrush(verticalGradient(0x9bd7ff, 0x2468e6)));
+        QPen bracket(QColor(255, 255, 255, 0xe8), 1.9);
+        bracket.setCapStyle(Qt::RoundCap);
+        bracket.setJoinStyle(Qt::RoundJoin);
+        painter.setPen(bracket);
+        painter.setBrush(Qt::NoBrush);
+        auto corner = [&painter](qreal x, qreal y, qreal dx, qreal dy) {
+            QPainterPath p;
+            p.moveTo(x, y + dy * 3.8);
+            p.lineTo(x, y);
+            p.lineTo(x + dx * 3.8, y);
+            painter.drawPath(p);
+        };
+        corner(5.6, 6.0, 1.0, 1.0);
+        corner(20.4, 6.0, -1.0, 1.0);
+        corner(5.6, 20.0, 1.0, -1.0);
+        corner(20.4, 20.0, -1.0, -1.0);
+        return;
+    }
+
+    if (name == QLatin1String("screenshot-fullscreen")) {
+        fillRoundedRect(painter, 1.9, 3.2, 22.2, 15.6, 3.6,
+                        QBrush(verticalGradient(0x7fc4ff, 0x1f62e6)));
+        fillRoundedRect(painter, 4.4, 5.7, 17.2, 10.4, 2.0,
+                        QBrush(verticalGradient(0xeef8ff, 0x9dceff)));
+        fillRoundedRect(painter, 11.3, 18.4, 3.4, 2.8, 1.2, rgb(0x1c53c8));
+        fillRoundedRect(painter, 8.0, 20.8, 10.0, 2.5, 1.25,
+                        QBrush(verticalGradient(0x4c8ff5, 0x1848c0)));
+        fillCircle(painter, 19.4, 16.0, 4.6, QColor(0xf8fbff));
+        fillRoundedRect(painter, 16.4, 14.8, 5.4, 3.5, 1.1, rgb(0x1d5bdc));
+        fillCircle(painter, 19.1, 16.55, 1.15, QColor(0xdcefff));
+        QPainterPath finder;
+        finder.moveTo(22.0, 15.8);
+        finder.lineTo(23.2, 15.0);
+        finder.lineTo(23.2, 18.1);
+        finder.lineTo(22.0, 17.3);
+        finder.closeSubpath();
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(rgb(0x1d5bdc));
+        painter.drawPath(finder);
+        return;
+    }
+
+    if (name == QLatin1String("screen-recording")) {
+        fillCircleBrush(painter, 13.0, 13.0, 11.5,
+                        QBrush(verticalGradient(0xff9a8e, 0xd91f3a)));
+        QPen ring(QColor(255, 255, 255, 0xee), 1.8);
+        painter.setPen(ring);
+        painter.setBrush(Qt::NoBrush);
+        painter.drawEllipse(QPointF(13.0, 13.0), 7.3, 7.3);
+        fillCircleBrush(painter, 13.0, 13.0, 3.8,
+                        QBrush(verticalGradient(0xffffff, 0xffe7e7)));
+        return;
+    }
+
+    if (name == QLatin1String("stop-recording")) {
+        fillRoundedRect(painter, 2.4, 2.4, 21.2, 21.2, 6.2,
+                        QBrush(verticalGradient(0xff9187, 0xd51f3a)));
+        fillRoundedRect(painter, 8.2, 8.2, 9.6, 9.6, 2.5,
+                        QColor(0xff, 0xf7, 0xf7));
+        return;
+    }
+
+    if (name == QLatin1String("microphone")) {
+        QPainterPath cradle;
+        cradle.moveTo(6.3, 10.4);
+        cradle.lineTo(6.3, 12.4);
+        cradle.cubicTo(6.3, 16.1, 9.3, 19.1, 13.0, 19.1);
+        cradle.cubicTo(16.7, 19.1, 19.7, 16.1, 19.7, 12.4);
+        cradle.lineTo(19.7, 10.4);
+        QPen stand(rgb(0xc94852), 2.2);
+        stand.setCapStyle(Qt::RoundCap);
+        stand.setJoinStyle(Qt::RoundJoin);
+        painter.setPen(stand);
+        painter.setBrush(Qt::NoBrush);
+        painter.drawPath(cradle);
+        painter.drawLine(QPointF(13.0, 20.0), QPointF(13.0, 23.2));
+        painter.drawLine(QPointF(9.2, 23.3), QPointF(16.8, 23.3));
+        fillRoundedRect(painter, 8.6, 2.2, 8.8, 13.4, 4.4,
+                        QBrush(verticalGradient(0xffb5a6, 0xed5663)));
+        fillRoundedRect(painter, 10.8, 4.2, 1.6, 5.8, 0.8,
+                        QColor(255, 255, 255, 0x66));
+        return;
+    }
+
+    if (name == QLatin1String("speaker")) {
+        fillRoundedRect(painter, 2.4, 9.0, 6.4, 8.0, 2.0,
+                        QBrush(verticalGradient(0xd9bcff, 0x8a54e8)));
+        QPainterPath cone;
+        cone.moveTo(8.2, 10.6);
+        cone.lineTo(14.0, 5.5);
+        cone.quadTo(15.6, 4.2, 15.6, 6.5);
+        cone.lineTo(15.6, 19.5);
+        cone.quadTo(15.6, 21.8, 14.0, 20.5);
+        cone.lineTo(8.2, 15.4);
+        cone.closeSubpath();
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QBrush(verticalGradient(0xd2b2ff, 0x8b55ea)));
+        painter.drawPath(cone);
+        QPen wave(rgb(0xa77cf2), 2.2);
+        wave.setCapStyle(Qt::RoundCap);
+        painter.setPen(wave);
+        painter.setBrush(Qt::NoBrush);
+        QPainterPath innerWave;
+        innerWave.moveTo(18.3, 9.7);
+        innerWave.quadTo(20.5, 13.0, 18.3, 16.3);
+        QPainterPath outerWave;
+        outerWave.moveTo(21.0, 7.3);
+        outerWave.quadTo(24.2, 13.0, 21.0, 18.7);
+        painter.drawPath(innerWave);
+        painter.drawPath(outerWave);
+        return;
+    }
+
+    if (name == QLatin1String("wifi")) {
+        QPen wave(QBrush(verticalGradient(0x9af2ff, 0x0b9ad4)), 2.5);
+        wave.setCapStyle(Qt::RoundCap);
+        painter.setPen(wave);
+        painter.setBrush(Qt::NoBrush);
+        auto drawWave = [&painter](qreal radius) {
+            const QRectF rect(13.0 - radius, 20.8 - radius, radius * 2.0, radius * 2.0);
+            painter.drawArc(rect, 45 * 16, 90 * 16);
+        };
+        drawWave(17.4);
+        drawWave(11.4);
+        drawWave(5.6);
+        fillCircle(painter, 13.0, 20.8, 2.2, rgb(0x0f9fd8));
+        return;
+    }
+
+    if (name == QLatin1String("bluetooth")) {
+        QPainterPath rune;
+        rune.moveTo(7.6, 7.6);
+        rune.lineTo(18.4, 18.4);
+        rune.lineTo(13.0, 23.4);
+        rune.lineTo(13.0, 2.6);
+        rune.lineTo(18.4, 7.6);
+        rune.lineTo(7.6, 18.4);
+        QPen pen(QBrush(verticalGradient(0x8bd3ff, 0x166ee8)), 2.6);
+        pen.setCapStyle(Qt::RoundCap);
+        pen.setJoinStyle(Qt::RoundJoin);
+        painter.setPen(pen);
+        painter.setBrush(Qt::NoBrush);
+        painter.drawPath(rune);
+        return;
+    }
+
+    if (name == QLatin1String("touchpad")) {
+        fillRoundedRect(painter, 2.2, 3.4, 21.6, 19.2, 4.6,
+                        QBrush(verticalGradient(0xf8fafd, 0x8f9db2)));
+        fillRoundedRect(painter, 4.9, 5.9, 16.2, 14.2, 2.8,
+                        QBrush(verticalGradient(0xe5ecf4, 0xaab7ca)));
+        QPen divider(rgb(0x7f8da3), 1.2);
+        divider.setCapStyle(Qt::RoundCap);
+        painter.setPen(divider);
+        painter.drawLine(QPointF(6.0, 16.9), QPointF(20.0, 16.9));
+        QPen glint(QColor(255, 255, 255, 0x99), 1.1);
+        glint.setCapStyle(Qt::RoundCap);
+        painter.setPen(glint);
+        painter.drawLine(QPointF(5.4, 7.8), QPointF(8.2, 7.8));
+        return;
+    }
+
+    if (name == QLatin1String("wallpaper")) {
+        const QRectF card(1.7, 3.0, 22.6, 20.0);
+        QPainterPath clip;
+        clip.addRoundedRect(card, 4.8, 4.8);
+        painter.save();
+        painter.setClipPath(clip);
+        QLinearGradient sky(0.0, 3.0, 0.0, 23.0);
+        sky.setColorAt(0.0, rgb(0xffd58a));
+        sky.setColorAt(0.58, rgb(0xff9f8a));
+        sky.setColorAt(1.0, rgb(0xff7a8f));
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(sky);
+        painter.drawRect(card);
+        fillCircle(painter, 18.2, 8.8, 3.0, rgb(0xfff3b0));
+        QPainterPath back;
+        back.moveTo(1.7, 22.4);
+        back.lineTo(7.5, 13.8);
+        back.quadTo(8.4, 12.5, 9.3, 13.8);
+        back.lineTo(14.8, 20.4);
+        back.lineTo(18.4, 16.0);
+        back.lineTo(24.3, 22.4);
+        back.lineTo(24.3, 23.3);
+        back.lineTo(1.7, 23.3);
+        back.closeSubpath();
+        painter.setBrush(QBrush(verticalGradient(0xb774c8, 0x7b49ae)));
+        painter.drawPath(back);
+        QPainterPath front;
+        front.moveTo(1.7, 23.3);
+        front.lineTo(1.7, 21.6);
+        front.quadTo(6.0, 17.0, 10.8, 21.0);
+        front.quadTo(14.0, 23.5, 17.6, 20.1);
+        front.quadTo(21.5, 16.5, 24.3, 21.2);
+        front.lineTo(24.3, 23.3);
+        front.closeSubpath();
+        painter.setBrush(QBrush(verticalGradient(0x5f7de0, 0x3742a6)));
+        painter.drawPath(front);
+        painter.restore();
+        QPen rim(QColor(255, 255, 255, 0x70), 1.1);
+        painter.setPen(rim);
+        painter.setBrush(Qt::NoBrush);
+        painter.drawRoundedRect(card.adjusted(0.55, 0.55, -0.55, -0.55), 4.25, 4.25);
+        return;
+    }
+
+    if (name == QLatin1String("color-picker")) {
+        fillCircle(painter, 20.8, 21.0, 2.2, rgb(0xff5f6d));
+        fillCircle(painter, 23.1, 16.8, 1.35, rgb(0xffc857));
+        fillCircle(painter, 16.4, 22.8, 1.35, rgb(0x2ec4b6));
+        painter.save();
+        painter.translate(13.0, 13.0);
+        painter.rotate(45.0);
+        QLinearGradient rainbow(-2.1, 0.0, 2.1, 0.0);
+        rainbow.setColorAt(0.0, rgb(0xff5f6d));
+        rainbow.setColorAt(0.25, rgb(0xffd166));
+        rainbow.setColorAt(0.5, rgb(0x3ddc97));
+        rainbow.setColorAt(0.75, rgb(0x37c7f2));
+        rainbow.setColorAt(1.0, rgb(0x8b5cf6));
+        fillRoundedRect(painter, -2.1, -4.5, 4.2, 11.6, 1.8, QBrush(rainbow));
+        QPainterPath tip;
+        tip.moveTo(-2.0, 6.5);
+        tip.lineTo(2.0, 6.5);
+        tip.lineTo(0.8, 10.8);
+        tip.quadTo(0.0, 12.4, -0.8, 10.8);
+        tip.closeSubpath();
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QBrush(verticalGradient(0x9aa6b8, 0x596579)));
+        painter.drawPath(tip);
+        fillRoundedRect(painter, -4.3, -11.8, 8.6, 8.3, 3.6,
+                        QBrush(verticalGradient(0xffffff, 0xbcc7d8)));
+        fillRoundedRect(painter, -3.3, -4.2, 6.6, 2.1, 1.0, rgb(0x6f7d92));
+        fillRoundedRect(painter, -2.7, -10.5, 1.4, 4.2, 0.7,
+                        QColor(255, 255, 255, 0xaa));
+        painter.restore();
+        return;
+    }
+
+    if (name == QLatin1String("window-gaps")) {
+        fillRoundedRect(painter, 1.6, 4.4, 10.0, 17.6, 3.0,
+                        QBrush(verticalGradient(0x9bd7ff, 0x2e7cea)));
+        fillRoundedRect(painter, 14.4, 4.4, 10.0, 17.6, 3.0,
+                        QBrush(verticalGradient(0xbba8ff, 0x6a58e8)));
+        fillCircle(painter, 4.7, 7.5, 0.8, QColor(255, 255, 255, 0xd0));
+        fillCircle(painter, 7.0, 7.5, 0.8, QColor(255, 255, 255, 0xd0));
+        fillCircle(painter, 17.5, 7.5, 0.8, QColor(255, 255, 255, 0xd0));
+        fillCircle(painter, 19.8, 7.5, 0.8, QColor(255, 255, 255, 0xd0));
+        return;
+    }
+
+    if (name == QLatin1String("window-transparency")) {
+        QLinearGradient backGrad(0.0, 3.0, 0.0, 20.4);
+        backGrad.setColorAt(0.0, QColor(0x68, 0xd9, 0xff, 215));
+        backGrad.setColorAt(1.0, QColor(0x25, 0x74, 0xec, 210));
+        fillRoundedRect(painter, 2.4, 3.0, 14.0, 17.4, 3.4, QBrush(backGrad));
+        QPen backRim(QColor(255, 255, 255, 0xb0), 1.1);
+        painter.setPen(backRim);
+        painter.setBrush(Qt::NoBrush);
+        painter.drawRoundedRect(QRectF(2.4, 3.0, 14.0, 17.4), 3.4, 3.4);
+        QLinearGradient frontGrad(0.0, 7.0, 0.0, 23.2);
+        frontGrad.setColorAt(0.0, QColor(0xd3, 0xb9, 0xff, 190));
+        frontGrad.setColorAt(1.0, QColor(0x7c, 0x5c, 0xf0, 180));
+        fillRoundedRect(painter, 9.4, 7.0, 14.2, 16.2, 3.4, QBrush(frontGrad));
+        QPen frontRim(QColor(255, 255, 255, 0xd8), 1.2);
+        painter.setPen(frontRim);
+        painter.setBrush(Qt::NoBrush);
+        painter.drawRoundedRect(QRectF(9.4, 7.0, 14.2, 16.2), 3.4, 3.4);
+        QPen bar(QColor(255, 255, 255, 0x88), 1.3);
+        bar.setCapStyle(Qt::RoundCap);
+        painter.setPen(bar);
+        painter.drawLine(QPointF(11.4, 10.8), QPointF(21.4, 10.8));
+        return;
+    }
+
+    if (name == QLatin1String("workspace-layout")) {
+        fillRoundedRect(painter, 2.2, 3.4, 10.2, 19.2, 3.0,
+                        QBrush(verticalGradient(0x8ff0d0, 0x17a98c)));
+        fillRoundedRect(painter, 14.2, 3.4, 9.6, 8.6, 2.8,
+                        QBrush(verticalGradient(0x94d7ff, 0x2b7ff0)));
+        fillRoundedRect(painter, 14.2, 13.8, 9.6, 8.8, 2.8,
+                        QBrush(verticalGradient(0xc2adff, 0x6b5ce8)));
+        return;
+    }
+
+    if (name == QLatin1String("suspend")) {
+        fillDimensionalPath(painter, QStringLiteral("moon"),
+                            QBrush(verticalGradient(0xb6c1ff, 0x4b45d8)));
+        fillCircle(painter, 18.4, 7.6, 1.35, QColor(0xdf, 0xe5, 0xff));
+        fillCircle(painter, 21.4, 12.4, 0.9, QColor(0xc6, 0xd0, 0xff));
+        return;
+    }
+
+    if (name == QLatin1String("reminder")) {
+        QPen leg(rgb(0x9a5608), 2.1);
+        leg.setCapStyle(Qt::RoundCap);
+        painter.setPen(leg);
+        painter.setBrush(Qt::NoBrush);
+        painter.drawLine(QPointF(8.2, 21.6), QPointF(6.4, 24.2));
+        painter.drawLine(QPointF(17.8, 21.6), QPointF(19.6, 24.2));
+        fillCircleBrush(painter, 6.4, 5.1, 2.8,
+                        QBrush(verticalGradient(0xffdf8a, 0xf29b18)));
+        fillCircleBrush(painter, 19.6, 5.1, 2.8,
+                        QBrush(verticalGradient(0xffdf8a, 0xf29b18)));
+        fillCircle(painter, 13.0, 4.2, 1.3, rgb(0xf2a21c));
+        fillCircleBrush(painter, 13.0, 14.2, 8.6,
+                        QBrush(verticalGradient(0xffd978, 0xf28c12)));
+        fillCircle(painter, 13.0, 14.2, 6.4, rgb(0xfff8e3));
+        QPen hand(rgb(0x8a4c08), 1.8);
+        hand.setCapStyle(Qt::RoundCap);
+        painter.setPen(hand);
+        painter.drawLine(QPointF(13.0, 14.2), QPointF(13.0, 10.3));
+        painter.drawLine(QPointF(13.0, 14.2), QPointF(16.1, 15.8));
+        fillCircle(painter, 13.0, 14.2, 1.0, rgb(0x8a4c08));
         return;
     }
 
