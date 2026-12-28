@@ -231,6 +231,11 @@ Window {
     }
     readonly property int emojiMenuHeight: 8 + 30 + 8 + emojiMenuListBody + 8
 
+    readonly property bool actionsFrosted: theme.surfaceMode !== "solid"
+    readonly property color actionSheetFill: actionsFrosted
+                                             ? Qt.alpha(theme.uiPopoverBackground,
+                                                        theme.light ? 0.36 : 0.28)
+                                             : Qt.alpha(theme.uiPopoverBackground, 1)
     readonly property int actionRowHeight: 46
     readonly property int actionRowGap: 2
     readonly property int actionPaddingY: 8
@@ -1101,11 +1106,28 @@ Window {
 
     // ── Results layer ─────────────────────────────────────────────────────
 
+    // Clips the results layer strictly below the Actions drop sheet while open
+    // so frosted glass reveals pure compositor blur with zero text bleed.
     Item {
-        id: resultsLayer
-        anchors.fill: parent
+        id: resultsClip
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.topMargin: backend.actionsOpen && !backend.settingsOpen && !backend.onboardingOpen
+                           ? Math.min(root.height - root.footerReservedHeight,
+                                      root.headerExtent + root.actionMenuHeight)
+                           : 0
+        anchors.bottom: parent.bottom
+        clip: true
         visible: !backend.settingsOpen && !backend.onboardingOpen
         z: 0
+
+        Item {
+            id: resultsLayer
+            x: 0
+            y: -resultsClip.anchors.topMargin
+            width: parent.width
+            height: root.height
 
         // Main list (launcher, files, bookmarks, clipboard, Google).
         ListView {
@@ -1858,6 +1880,7 @@ Window {
                 wrapMode: Text.Wrap
             }
         }
+        }
     }
 
     // ── Preview pane (lazy, dedicated file or clipboard search only) ──────
@@ -1870,7 +1893,7 @@ Window {
         anchors.bottomMargin: root.footerReservedHeight
         anchors.right: parent.right
         width: root.previewPaneWidth
-        visible: root.previewPaneVisible && !backend.onboardingOpen
+        visible: root.previewPaneVisible && !backend.onboardingOpen && !backend.actionsOpen
         active: root.previewPaneVisible
         source: "qrc:/PreviewPane.qml"
         z: 5
@@ -1940,7 +1963,7 @@ Window {
         anchors.right: parent.right
         anchors.top: parent.top
         height: root.headerExtent
-        visible: !backend.settingsOpen && !backend.onboardingOpen
+        visible: !backend.settingsOpen && !backend.onboardingOpen && !backend.actionsOpen
         z: 20
 
         RowLayout {
@@ -2448,15 +2471,16 @@ Window {
         visible: backend.actionsOpen && !backend.onboardingOpen
         z: 50
 
-        // Tinted dim scrim below the mode-swap header (no runtime blur cost on
-        // the software backend); follows the panel's bottom superellipse when
+        // Tinted dim scrim below the drop sheet (no extra darkening behind the
+        // frosted sheet itself); follows the panel's bottom superellipse when
         // the footer strip is hidden.
         Item {
             id: actionScrim
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
-            anchors.topMargin: root.headerExtent
+            anchors.topMargin: Math.min(root.height - root.footerReservedHeight,
+                                        root.headerExtent + root.actionMenuHeight)
             anchors.bottom: parent.bottom
             anchors.bottomMargin: root.footerReservedHeight
 
@@ -2494,7 +2518,7 @@ Window {
                 anchors.fill: parent
 
                 ShapePath {
-                    fillColor: Qt.alpha(theme.uiPopoverBackground, 1)
+                    fillColor: root.actionSheetFill
                     strokeColor: "transparent"
                     strokeWidth: 0
                     PathSvg {
@@ -2759,12 +2783,13 @@ Window {
             anchors.topMargin: root.headerExtent
             height: root.actionMenuHeight
 
-            // Solid popover backing so background File/kind labels never bleed through.
+            // Frosted backing (compositor blur shows cleanly through because the
+            // results layer is clipped below this sheet); fully opaque in Solid mode.
             Shape {
                 anchors.fill: parent
 
                 ShapePath {
-                    fillColor: Qt.alpha(theme.uiPopoverBackground, 1)
+                    fillColor: root.actionSheetFill
                     strokeColor: "transparent"
                     strokeWidth: 0
                     PathSvg {
@@ -2938,7 +2963,7 @@ Window {
                 }
             }
 
-            // Soft scroll fades when more than 8 actions exist.
+            // Soft scroll fades when actions overflow the sheet height.
             Rectangle {
                 anchors.left: actionList.left
                 anchors.right: actionList.right
@@ -2946,8 +2971,8 @@ Window {
                 height: 16
                 visible: actionList.visible && !actionList.atYBeginning
                 gradient: Gradient {
-                    GradientStop { position: 0.0; color: Qt.alpha(theme.uiPopoverBackground, 1) }
-                    GradientStop { position: 1.0; color: Qt.alpha(theme.uiPopoverBackground, 0) }
+                    GradientStop { position: 0.0; color: root.actionSheetFill }
+                    GradientStop { position: 1.0; color: Qt.alpha(root.actionSheetFill, 0) }
                 }
             }
 
@@ -2958,8 +2983,8 @@ Window {
                 height: 18
                 visible: actionList.visible && !actionList.atYEnd
                 gradient: Gradient {
-                    GradientStop { position: 0.0; color: Qt.alpha(theme.uiPopoverBackground, 0) }
-                    GradientStop { position: 1.0; color: Qt.alpha(theme.uiPopoverBackground, 1) }
+                    GradientStop { position: 0.0; color: Qt.alpha(root.actionSheetFill, 0) }
+                    GradientStop { position: 1.0; color: root.actionSheetFill }
                 }
             }
 
