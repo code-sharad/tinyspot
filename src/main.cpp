@@ -224,12 +224,13 @@ int main(int argc, char *argv[]) {
             backend.setQuery(lookQuery);
         if (const QString lookSelect = qEnvironmentVariable("OMARCHY_LOOK_SELECT"); !lookSelect.isEmpty())
             backend.setSelectedIndex(lookSelect.toInt());
-        if (qEnvironmentVariableIntValue("OMARCHY_LOOK_ACTIONS") > 0)
-            backend.openActions();
         if (qEnvironmentVariableIntValue("OMARCHY_LOOK_SETTINGS") > 0)
             backend.openSettings();
-        if (qEnvironmentVariableIntValue("OMARCHY_LOOK_APP_MENU") > 0)
-            QMetaObject::invokeMethod(win, "toggleAppMenu");
+        if (qEnvironmentVariableIntValue("OMARCHY_LOOK_OPTIONS") > 0
+            || qEnvironmentVariableIntValue("OMARCHY_LOOK_APP_MENU") > 0)
+            QMetaObject::invokeMethod(win, "toggleOptions");
+        if (qEnvironmentVariableIntValue("OMARCHY_LOOK_HIDE_FOOTER") > 0)
+            backend.setShowFooterStrip(false);
         if (qEnvironmentVariableIntValue("OMARCHY_LOOK_EMOJI_MENU") > 0)
             QMetaObject::invokeMethod(win, "toggleEmojiMenu");
         if (const int lookTab = qEnvironmentVariableIntValue("OMARCHY_LOOK_TAB"); lookTab > 0) {
@@ -246,9 +247,9 @@ int main(int argc, char *argv[]) {
                 else if (tok.compare(QStringLiteral("Up"), Qt::CaseInsensitive) == 0)
                     backend.moveSelection(-1);
                 else if (tok.compare(QStringLiteral("Ctrl+K"), Qt::CaseInsensitive) == 0)
-                    backend.toggleActions();
+                    QMetaObject::invokeMethod(win, "toggleOptions");
                 else if (tok.compare(QStringLiteral("Escape"), Qt::CaseInsensitive) == 0)
-                    backend.pressEscape();
+                    QMetaObject::invokeMethod(win, "handleEscape");
             }
         }
         win->setColor(Qt::transparent);

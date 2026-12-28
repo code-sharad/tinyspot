@@ -44,7 +44,7 @@ struct LauncherSettings {
     bool compactRows = false;
     bool showIcons = true;
     bool showSectionHeaders = true;
-    bool showFooterHints = true;
+    bool showFooterStrip = true;
 
     // General & Behavior
     bool showApps = true;

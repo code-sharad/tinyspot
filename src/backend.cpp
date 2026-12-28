@@ -1217,10 +1217,10 @@ void Backend::setShowSectionHeaders(bool on) {
     saveAndNotifySettings(false, false);
 }
 
-void Backend::setShowFooterHints(bool on) {
-    if (!m_settings || m_settings->settings().showFooterHints == on)
+void Backend::setShowFooterStrip(bool on) {
+    if (!m_settings || m_settings->settings().showFooterStrip == on)
         return;
-    m_settings->settings().showFooterHints = on;
+    m_settings->settings().showFooterStrip = on;
     saveAndNotifySettings(false, false);
 }
 
@@ -3837,8 +3837,27 @@ void Backend::activateIndex(int idx) {
     activate();
 }
 
+bool Backend::activateAction(const QString &actionId) {
+    if (m_settingsOpen || actionId.isEmpty() || m_filtered.isEmpty() || m_selected < 0 || m_selected >= m_filtered.size())
+        return false;
+    const Entry *ep = entryAt(m_filtered.at(m_selected));
+    if (!ep)
+        return false;
+    const Entry entryCopy = *ep;
+    for (const ItemAction &act : entryCopy.actions) {
+        if (act.id == actionId) {
+            if (executeAction(entryCopy, act, false)) {
+                emit dismissRequested();
+                return true;
+            }
+            return false;
+        }
+    }
+    return false;
+}
+
 bool Backend::triggerActionShortcut(const QString &key) {
-    if (!m_actionsOpen || m_filtered.isEmpty() || m_selected < 0 || m_selected >= m_filtered.size())
+    if (m_settingsOpen || m_filtered.isEmpty() || m_selected < 0 || m_selected >= m_filtered.size())
         return false;
     const QString k = key.trimmed();
     if (k.isEmpty())

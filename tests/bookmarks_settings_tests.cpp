@@ -135,6 +135,7 @@ private slots:
         s.themeId = QStringLiteral("dark");
         s.cornerRadiusOverride = 8;
         s.compactRows = true;
+        s.showFooterStrip = false;
         s.maxVisibleResults = 25;
         s.closeOnBlur = true;
         store.setSettings(s);
@@ -152,8 +153,10 @@ private slots:
         QCOMPARE(reloaded.settings().themeId, QStringLiteral("dark"));
         QCOMPARE(reloaded.settings().cornerRadiusOverride, 8);
         QVERIFY(reloaded.settings().compactRows);
+        QVERIFY(!reloaded.settings().showFooterStrip);
         QCOMPARE(reloaded.settings().maxVisibleResults, 25);
         QVERIFY(reloaded.settings().closeOnBlur);
+        QVERIFY(LauncherSettings::defaults().showFooterStrip);
 
         // Migrate legacy v1 enabledBrowsers -> opt-out disabledBrowsers (so future browsers stay enabled!).
         writeFile(cfgPath,

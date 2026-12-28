@@ -39,6 +39,10 @@ private slots:
         QCOMPARE(b.resultCount(), 8);
         QCOMPARE(b.selectedIndex(), 0);
         QCOMPARE(b.selectedEntryId(), QStringLiteral("worktree:atlas-fix-login"));
+        QVERIFY(b.showFooterStrip());
+        b.setShowFooterStrip(false);
+        QVERIFY(!b.showFooterStrip());
+        b.setShowFooterStrip(true);
 
         b.setQuery(QStringLiteral("atl"));
         QCOMPARE(b.resultCount(), 2);
@@ -198,19 +202,23 @@ private slots:
         QCOMPARE(backend.selectedEntryId(), QStringLiteral("worktree:atlas-main"));
 
         QTest::keyClick(win, Qt::Key_K, Qt::ControlModifier);
-        QVERIFY(backend.actionsOpen());
+        QTRY_VERIFY(win->property("optionsOpen").toBool());
+        auto *optionsInput = win->findChild<QQuickItem *>(QStringLiteral("optionsSearchInput"));
+        QVERIFY(optionsInput != nullptr);
+        QTRY_VERIFY(optionsInput->hasActiveFocus());
 
         QTest::keyClick(win, Qt::Key_Escape);
-        QVERIFY(!backend.actionsOpen());
+        QTRY_VERIFY(!win->property("optionsOpen").toBool());
 
         // Verify Alt+I runs Chrome's incognito action directly in QML.
         backend.resetForOpen();
         backend.setQuery(QStringLiteral("chrome"));
         QTest::keyClick(win, Qt::Key_K, Qt::ControlModifier);
-        QVERIFY(backend.actionsOpen());
+        QTRY_VERIFY(win->property("optionsOpen").toBool());
+        QTRY_VERIFY(optionsInput->hasActiveFocus());
         QTest::keyClick(win, Qt::Key_I, Qt::AltModifier);
         QCOMPARE(backend.lastOutcome(), QStringLiteral("window:chrome:new-incognito"));
-        QVERIFY(!backend.actionsOpen());
+        QTRY_VERIFY(!win->property("optionsOpen").toBool());
 
         // Emoji mode renders category tabs, an unlabeled grid, and a bottom preview label.
         backend.resetForOpen();
@@ -283,13 +291,17 @@ private slots:
             QVERIFY2(titles.contains(needle), qPrintable(needle));
         }
 
-        auto *menuButton = win->findChild<QQuickItem *>(QStringLiteral("launcherMenuButton"));
-        QVERIFY(menuButton != nullptr);
-        const QPointF pt = menuButton->mapToScene(QPointF(menuButton->width() / 2.0, menuButton->height() / 2.0));
-        QTest::mouseClick(win, Qt::LeftButton, Qt::NoModifier, pt.toPoint());
-        QTRY_VERIFY(win->property("appMenuOpen").toBool());
+        auto *strip = win->findChild<QQuickItem *>(QStringLiteral("footerStrip"));
+        QVERIFY(strip != nullptr);
+        QTRY_VERIFY(strip->isVisible());
 
-        auto *popover = win->findChild<QQuickItem *>(QStringLiteral("appMenuPopover"));
+        auto *optionsButton = win->findChild<QQuickItem *>(QStringLiteral("optionsButton"));
+        QVERIFY(optionsButton != nullptr);
+        const QPointF pt = optionsButton->mapToScene(QPointF(optionsButton->width() / 2.0, optionsButton->height() / 2.0));
+        QTest::mouseClick(win, Qt::LeftButton, Qt::NoModifier, pt.toPoint());
+        QTRY_VERIFY(win->property("optionsOpen").toBool());
+
+        auto *popover = win->findChild<QQuickItem *>(QStringLiteral("optionsPopover"));
         QVERIFY(popover != nullptr);
         QTRY_VERIFY(popover->isVisible());
         const QPointF topLeft = popover->mapToScene(QPointF(0, 0));
@@ -298,6 +310,16 @@ private slots:
         QVERIFY(topLeft.y() >= 8.0);
         QVERIFY(bottomRight.x() <= win->width() - 8.0);
         QVERIFY(bottomRight.y() <= win->height() - 8.0);
+
+        QStringList rowTitles;
+        const QVariantList rows = win->property("optionsRows").toList();
+        for (const QVariant &v : rows)
+            rowTitles.push_back(v.toMap().value(QStringLiteral("title")).toString());
+        for (const QString &needle : {QStringLiteral("Settings"), QStringLiteral("Search files"),
+                                      QStringLiteral("Emoji & symbols"), QStringLiteral("Clipboard history"),
+                                      QStringLiteral("Search bookmarks"), QStringLiteral("Search Google")}) {
+            QVERIFY2(rowTitles.contains(needle), qPrintable(needle));
+        }
 
         qInstallMessageHandler(g_prevHandler);
         QCOMPARE(g_qmlWarnings, 0);
@@ -363,73 +385,90 @@ private slots:
         QTest::keyClick(win, Qt::Key_Escape);
         QCOMPARE(dismissed, 1);
 
-        // Ctrl+K opens the in-window Actions popover with its own bottom search field.
+        // Ctrl+K opens the unified Options panel with its own search field.
         QTest::keyClick(win, Qt::Key_K, Qt::ControlModifier);
-        QVERIFY(backend.actionsOpen());
-        auto *actionInput = win->findChild<QQuickItem *>(QStringLiteral("actionSearchInput"));
-        auto *actionList = win->findChild<QQuickItem *>(QStringLiteral("actionList"));
-        auto *actionPopover = win->findChild<QQuickItem *>(QStringLiteral("actionMenuPopover"));
-        QVERIFY(actionInput != nullptr);
-        QVERIFY(actionList != nullptr);
-        QVERIFY(actionPopover != nullptr);
-        QTRY_VERIFY(actionPopover->isVisible());
-        QTRY_VERIFY(actionInput->hasActiveFocus());
+        QTRY_VERIFY(win->property("optionsOpen").toBool());
+        auto *optionsInput = win->findChild<QQuickItem *>(QStringLiteral("optionsSearchInput"));
+        auto *optionsList = win->findChild<QQuickItem *>(QStringLiteral("optionsList"));
+        auto *optionsPopover = win->findChild<QQuickItem *>(QStringLiteral("optionsPopover"));
+        QVERIFY(optionsInput != nullptr);
+        QVERIFY(optionsList != nullptr);
+        QVERIFY(optionsPopover != nullptr);
+        QTRY_VERIFY(optionsPopover->isVisible());
+        QTRY_VERIFY(optionsInput->hasActiveFocus());
         QTest::keyClick(win, Qt::Key_T);
         QTest::keyClick(win, Qt::Key_E);
         QTest::keyClick(win, Qt::Key_R);
         QTest::keyClick(win, Qt::Key_M);
-        QTRY_COMPARE(backend.actionQuery(), QStringLiteral("term"));
-        QCOMPARE(backend.actionCount(), 1);
+        QTRY_COMPARE(win->property("optionsQuery").toString(), QStringLiteral("term"));
+        QTRY_VERIFY(optionsList->property("count").toInt() > 0);
         QTest::keyClick(win, Qt::Key_Escape);
-        QTRY_VERIFY(backend.actionQuery().isEmpty());
-        QVERIFY(backend.actionsOpen());
+        QTRY_COMPARE(win->property("optionsQuery").toString(), QString());
+        QVERIFY(win->property("optionsOpen").toBool());
         QTest::keyClick(win, Qt::Key_Escape);
-        QTRY_VERIFY(!backend.actionsOpen());
+        QTRY_VERIFY(!win->property("optionsOpen").toBool());
 
         auto clickItemCenter = [&](QQuickItem *item) {
             const QPointF pt = item->mapToScene(QPointF(item->width() / 2.0, item->height() / 2.0));
             QTest::mouseClick(win, Qt::LeftButton, Qt::NoModifier, pt.toPoint());
         };
 
-        // Footer menu circle opens the app menu popover and focuses its search field.
-        auto *menuButton = win->findChild<QQuickItem *>(QStringLiteral("launcherMenuButton"));
-        auto *appPopover = win->findChild<QQuickItem *>(QStringLiteral("appMenuPopover"));
-        auto *appInput = win->findChild<QQuickItem *>(QStringLiteral("appMenuSearchInput"));
-        QVERIFY(menuButton != nullptr);
-        QVERIFY(appPopover != nullptr);
-        QVERIFY(appInput != nullptr);
-        const int dismissedBeforeMenu = dismissed;
-        clickItemCenter(menuButton);
-        QTRY_VERIFY(win->property("appMenuOpen").toBool());
-        QTRY_VERIFY(appPopover->isVisible());
-        QTRY_VERIFY(appInput->hasActiveFocus());
-        QCOMPARE(dismissed, dismissedBeforeMenu);
-        QTest::keyClick(win, Qt::Key_Escape);
-        QTRY_VERIFY(!win->property("appMenuOpen").toBool());
+        // Result rows scroll inside a clipped viewport between the header and footer
+        // strip so scrolled rows cannot draw over the search field.
+        auto *resultList = win->findChild<QQuickItem *>(QStringLiteral("resultList"));
+        QVERIFY(resultList != nullptr);
+        QCOMPARE(resultList->y(), win->property("headerExtent").toReal());
+        QVERIFY(resultList->y() + resultList->height()
+                <= win->height() - win->property("footerReservedHeight").toReal());
+        resultList->setProperty("contentY", 120.0);
+        QTRY_VERIFY(resultList->property("contentY").toReal() > 0.0);
+        QCOMPARE(resultList->y(), win->property("headerExtent").toReal());
 
-        // Regression: a result row can sit underneath the footer circle; tapping
-        // the circle must not also activate that row through the overlay.
+        // Footer strip Options button opens the unified panel and focuses search.
+        auto *optionsButton = win->findChild<QQuickItem *>(QStringLiteral("optionsButton"));
+        QVERIFY(optionsButton != nullptr);
+        const int dismissedBeforeOptions = dismissed;
+        clickItemCenter(optionsButton);
+        QTRY_VERIFY(win->property("optionsOpen").toBool());
+        QTRY_VERIFY(optionsPopover->isVisible());
+        QTRY_VERIFY(optionsInput->hasActiveFocus());
+        QCOMPARE(dismissed, dismissedBeforeOptions);
+        QTest::keyClick(win, Qt::Key_Escape);
+        QTRY_VERIFY(!win->property("optionsOpen").toBool());
+
+        // Footer strip is on by default and can be hidden from Appearance.
+        auto *strip = win->findChild<QQuickItem *>(QStringLiteral("footerStrip"));
+        QVERIFY(strip != nullptr);
+        QVERIFY(strip->isVisible());
+        backend.setShowFooterStrip(false);
+        QTRY_VERIFY(!strip->isVisible());
+        QTRY_COMPARE(resultList->y() + resultList->height(), win->height() - 4.0);
+        backend.setShowFooterStrip(true);
+        QTRY_VERIFY(strip->isVisible());
+
+        // Regression: tapping the footer Options control must not also activate a
+        // result row through the overlay.
         win->resize(750, 380);
         QTRY_COMPARE(win->height(), 380);
-        QTRY_VERIFY(menuButton->mapToScene(QPointF(menuButton->width() / 2.0, menuButton->height() / 2.0)).y() < 370.0);
+        QTRY_VERIFY(optionsButton->mapToScene(QPointF(optionsButton->width() / 2.0, optionsButton->height() / 2.0)).y() < 370.0);
         const int dismissedBeforeOverlap = dismissed;
-        clickItemCenter(menuButton);
-        QTRY_VERIFY(win->property("appMenuOpen").toBool());
-        QTRY_VERIFY(appPopover->isVisible());
+        clickItemCenter(optionsButton);
+        QTRY_VERIFY(win->property("optionsOpen").toBool());
+        QTRY_VERIFY(optionsPopover->isVisible());
         QCOMPARE(dismissed, dismissedBeforeOverlap);
         QTest::keyClick(win, Qt::Key_Escape);
-        QTRY_VERIFY(!win->property("appMenuOpen").toBool());
+        QTRY_VERIFY(!win->property("optionsOpen").toBool());
         win->resize(750, 475);
         QTRY_COMPARE(win->height(), 475);
 
         // Hiding the palette clears transient in-window menus for the next open.
         backend.setPanelVisible(true);
-        clickItemCenter(menuButton);
-        QTRY_VERIFY(win->property("appMenuOpen").toBool());
-        QTRY_VERIFY(appPopover->isVisible());
+        clickItemCenter(optionsButton);
+        QTRY_VERIFY(win->property("optionsOpen").toBool());
+        QTRY_VERIFY(optionsPopover->isVisible());
         backend.setPanelVisible(false);
-        QTRY_VERIFY(!win->property("appMenuOpen").toBool());
-        QTRY_VERIFY(!appPopover->isVisible());
+        QTRY_VERIFY(!win->property("optionsOpen").toBool());
+        QTRY_VERIFY(!optionsPopover->isVisible());
         backend.setPanelVisible(true);
 
         // Emoji header dropdown opens its category popover with search focus.

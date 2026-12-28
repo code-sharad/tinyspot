@@ -1507,10 +1507,10 @@ Item {
                         }
                         SettingsDivider {}
                         SettingRow {
-                            title: "Show footer keycap hints"
-                            description: "Display navigation and shortcut hints at the bottom"
-                            checked: backend.showFooterHints
-                            onToggled: function(next) { backend.showFooterHints = next }
+                            title: "Show footer strip"
+                            description: "Show the bottom bar with the Options menu"
+                            checked: backend.showFooterStrip
+                            onToggled: function(next) { backend.showFooterStrip = next }
                         }
                     }
                 }

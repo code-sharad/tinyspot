@@ -7,7 +7,7 @@ import "icons.js" as Icons
 // Geometry, type scale and the monochrome alpha ramp mirror Tinycast's design
 // system (docs/TINYCAST-UI.md): a translucent scrim over compositor blur, a
 // borderless search header, floating list rows that dissolve at the bars, and
-// a glass footer Actions capsule and a rounded-square menu button.
+// a compact footer strip holding the unified Options menu.
 Window {
     id: root
     width: 750
@@ -29,7 +29,8 @@ Window {
     readonly property int headerHeight: 36
     readonly property int headerPadding: 10
     readonly property int headerExtent: headerHeight + headerPadding
-    readonly property int bottomBarHeight: 52
+    readonly property int footerStripHeight: 40
+    readonly property int footerReservedHeight: backend.showFooterStrip ? footerStripHeight : 0
     readonly property int listInset: 8
     readonly property int rowIconSize: 26
     readonly property int rowHeight: 38
@@ -38,18 +39,17 @@ Window {
     readonly property int sectionHeaderBottom: 4
     readonly property int sectionLineHeight: 14
     readonly property int calcCardHeight: 108
-    readonly property int menuButtonSize: 36
     readonly property int menuRowHeight: 36
     readonly property int menuIconSize: 20
     readonly property int emojiGridInset: 16
     readonly property int emojiSpacing: 8
     readonly property int emojiCellRadius: 12
 
-    property bool appMenuOpen: false
+    property bool optionsOpen: false
     property bool emojiMenuOpen: false
-    property string appMenuQuery: ""
+    property string optionsQuery: ""
     property string emojiMenuQuery: ""
-    property int appMenuSelected: 0
+    property int optionsSelected: 0
     property int emojiMenuSelected: 0
     property string hudMessage: ""
     property bool scrollThumbActive: false
@@ -60,38 +60,108 @@ Window {
     readonly property bool subScreen: backend.bookmarkMode || backend.fileMode
                                       || backend.clipboardMode || backend.emojiMode
                                       || backend.googleMode
-    readonly property bool anyMenuOpen: backend.actionsOpen || appMenuOpen || emojiMenuOpen
+    readonly property bool anyMenuOpen: optionsOpen || emojiMenuOpen
 
     readonly property var appMenuItems: {
         const items = [
-            { id: "settings", title: "Settings", iconName: "gear", shortcut: "Ctrl+," },
-            { id: "refresh", title: "Refresh index", iconName: "refresh", shortcut: "" },
-            { id: "reset", title: "Reset ranking", iconName: "restore", shortcut: "" }
+            { id: "settings", section: "Launcher", title: "Settings", detail: "Theme, appearance, search sources, shortcuts", iconName: "gear", shortcut: "Ctrl+," },
+            { id: "refresh", section: "Launcher", title: "Refresh index", detail: "Rescan files and browser bookmarks", iconName: "refresh", shortcut: "" },
+            { id: "reset", section: "Launcher", title: "Reset ranking", detail: "Clear learned usage ranking", iconName: "restore", shortcut: "" }
         ]
         if (backend.fileSearchEnabled)
-            items.push({ id: "mode:file", title: "Search files", iconName: "search", shortcut: backend.filePrefix })
+            items.push({ id: "mode:file", section: "Search", title: "Search files", detail: "Find files and folders by name", iconName: "search", shortcut: backend.filePrefix })
         if (backend.emojiEnabled)
-            items.push({ id: "mode:emoji", title: "Emoji & symbols", iconName: "face", shortcut: backend.emojiPrefix })
+            items.push({ id: "mode:emoji", section: "Search", title: "Emoji & symbols", detail: "Browse and search emoji", iconName: "face", shortcut: backend.emojiPrefix })
         if (backend.clipboardEnabled)
-            items.push({ id: "mode:clipboard", title: "Clipboard history", iconName: "clipboard", shortcut: backend.clipboardPrefix })
+            items.push({ id: "mode:clipboard", section: "Search", title: "Clipboard history", detail: "Filter recent clipboard entries", iconName: "clipboard", shortcut: backend.clipboardPrefix })
         if (backend.bookmarksEnabled)
-            items.push({ id: "mode:bookmarks", title: "Search bookmarks", iconName: "bookmark", shortcut: backend.bookmarkPrefix })
+            items.push({ id: "mode:bookmarks", section: "Search", title: "Search bookmarks", detail: "Search imported browser bookmarks", iconName: "bookmark", shortcut: backend.bookmarkPrefix })
         if (backend.googleSearchEnabled)
-            items.push({ id: "mode:google", title: "Search Google", iconName: "search", shortcut: backend.googleSearchPrefix })
+            items.push({ id: "mode:google", section: "Search", title: "Search Google", detail: "Search the web with suggestions", iconName: "search", shortcut: backend.googleSearchPrefix })
         return items
     }
 
-    readonly property var filteredAppMenuItems: {
-        const q = appMenuQuery.trim().toLowerCase()
-        if (q.length === 0)
-            return appMenuItems
-        const out = []
-        for (let i = 0; i < appMenuItems.length; ++i) {
-            if (String(appMenuItems[i].title).toLowerCase().indexOf(q) >= 0)
-                out.push(appMenuItems[i])
+    function optionMatches(q, row) {
+        if (!q)
+            return true
+        const hay = (String(row.title || "") + " " + String(row.detail || "") + " " + String(row.shortcut || "")).toLowerCase()
+        const parts = q.split(/\s+/)
+        for (let i = 0; i < parts.length; ++i) {
+            if (parts[i].length > 0 && hay.indexOf(parts[i]) < 0)
+                return false
         }
-        return out
+        return true
     }
+
+    readonly property var optionsRows: {
+        const q = optionsQuery.trim().toLowerCase()
+        const rows = []
+        const actions = backend.currentActions || []
+        const actionMatches = []
+        for (let i = 0; i < actions.length; ++i) {
+            const a = actions[i]
+            if (root.optionMatches(q, a))
+                actionMatches.push(a)
+        }
+        if (actionMatches.length > 0) {
+            rows.push({ type: "header", selectable: false, title: "Actions", count: backend.selectedEntryTitle || "" })
+            for (let i = 0; i < actionMatches.length; ++i) {
+                const a = actionMatches[i]
+                rows.push({ type: "action", selectable: true, actionId: String(a.id || ""),
+                            title: String(a.title || ""), detail: String(a.detail || ""),
+                            shortcut: String(a.shortcut || ""), iconName: String(a.iconName || "gear") })
+            }
+        }
+        const menuItems = root.appMenuItems || []
+        let currentSection = ""
+        for (let i = 0; i < menuItems.length; ++i) {
+            const item = menuItems[i]
+            if (!root.optionMatches(q, item))
+                continue
+            const section = String(item.section || "Launcher")
+            if (section !== currentSection) {
+                rows.push({ type: "header", selectable: false, title: section, count: "" })
+                currentSection = section
+            }
+            rows.push({ type: "menu", selectable: true, id: String(item.id || ""),
+                        title: String(item.title || ""), detail: String(item.detail || ""),
+                        shortcut: String(item.shortcut || ""), iconName: String(item.iconName || "gear") })
+        }
+        const help = [
+            { title: "Activate selected result", shortcut: "Enter" },
+            { title: "Next result", shortcut: "Tab" },
+            { title: "Move selection", shortcut: "Up/Down" },
+            { title: "Open options & actions", shortcut: "Ctrl+K" },
+            { title: "Open settings", shortcut: "Ctrl+," },
+            { title: "Clear query / close", shortcut: "Esc" }
+        ]
+        const helpMatches = []
+        for (let i = 0; i < help.length; ++i) {
+            if (root.optionMatches(q, help[i]))
+                helpMatches.push(help[i])
+        }
+        if (helpMatches.length > 0) {
+            rows.push({ type: "header", selectable: false, title: "Keyboard", count: "" })
+            for (let i = 0; i < helpMatches.length; ++i)
+                rows.push({ type: "info", selectable: false, title: helpMatches[i].title,
+                            detail: "", shortcut: helpMatches[i].shortcut, iconName: "" })
+        }
+        return rows
+    }
+
+    readonly property int optionsContentHeight: {
+        const rows = root.optionsRows
+        let h = 0
+        for (let i = 0; i < rows.length; ++i) {
+            const t = rows[i].type
+            h += t === "header" ? 26 : (t === "info" ? 28 : 42)
+        }
+        if (rows.length > 1)
+            h += rows.length - 1
+        return h
+    }
+    readonly property int optionsMaxHeight: Math.max(120, Math.min(392, root.height - root.footerReservedHeight - 16))
+    readonly property int optionsPopoverHeight: Math.min(root.optionsMaxHeight, Math.max(96, 39 + 16 + root.optionsContentHeight))
 
     readonly property var emojiMenuItems: {
         const out = []
@@ -117,22 +187,11 @@ Window {
         return out
     }
 
-    readonly property int appMenuListBody: {
-        const n = Math.max(1, filteredAppMenuItems.length)
-        return Math.min(n * menuRowHeight + Math.max(0, n - 1), 204)
-    }
-    readonly property int appMenuHeight: 22 + (appMenuListBody + 16) + 1 + 38
     readonly property int emojiMenuListBody: {
         const n = Math.max(1, filteredEmojiMenuItems.length)
         return Math.min(n * menuRowHeight + Math.max(0, n - 1), 204)
     }
     readonly property int emojiMenuHeight: 1 + 38 + (emojiMenuListBody + 16)
-    readonly property int actionMenuListBody: {
-        const n = Math.max(1, backend.actionCount)
-        return Math.min(n * menuRowHeight + Math.max(0, n - 1), 204)
-    }
-    readonly property int actionMenuHeaderHeight: backend.selectedEntryTitle.length > 0 ? 22 : 0
-    readonly property int actionMenuHeight: actionMenuHeaderHeight + (actionMenuListBody + 16) + 1 + 38
 
     // ── Helper functions ───────────────────────────────────────────────────
 
@@ -182,6 +241,8 @@ Window {
             return ["\u21B5"]
         if (s === "Esc" || s === "Escape")
             return ["esc"]
+        if (s === "Up/Down")
+            return ["\u2191", "\u2193"]
         if (s === "Ctrl+K")
             return ["Ctrl", "K"]
         const parts = s.split("+").filter(function(p) { return p.length > 0 })
@@ -413,18 +474,11 @@ Window {
         searchInput.cursorPosition = searchInput.text.length
     }
 
-    function focusActionSearch() {
-        if (!backend.actionsOpen)
+    function focusOptionsSearch() {
+        if (!optionsOpen)
             return
-        actionInput.forceActiveFocus()
-        actionInput.cursorPosition = actionInput.text.length
-    }
-
-    function focusAppMenu() {
-        if (!appMenuOpen)
-            return
-        appMenuInput.forceActiveFocus()
-        appMenuInput.cursorPosition = appMenuInput.text.length
+        optionsInput.forceActiveFocus()
+        optionsInput.cursorPosition = optionsInput.text.length
     }
 
     function focusEmojiMenu() {
@@ -447,7 +501,7 @@ Window {
     function closeMenus() {
         if (backend.actionsOpen)
             backend.closeActions()
-        appMenuOpen = false
+        optionsOpen = false
         emojiMenuOpen = false
     }
 
@@ -461,17 +515,76 @@ Window {
         Qt.callLater(root.focusSearch)
     }
 
-    function toggleAppMenu() {
-        if (appMenuOpen) {
-            appMenuOpen = false
+    function optionRowSelectable(index) {
+        const rows = root.optionsRows
+        return index >= 0 && index < rows.length && rows[index].selectable === true
+    }
+
+    function ensureOptionSelection() {
+        const rows = root.optionsRows
+        if (rows.length === 0) {
+            root.optionsSelected = 0
+            return
+        }
+        if (root.optionRowSelectable(root.optionsSelected))
+            return
+        for (let i = 0; i < rows.length; ++i) {
+            if (rows[i].selectable === true) {
+                root.optionsSelected = i
+                return
+            }
+        }
+        root.optionsSelected = 0
+    }
+
+    function moveOptionSelection(delta) {
+        const rows = root.optionsRows
+        const n = rows.length
+        if (n === 0)
+            return
+        let idx = root.optionsSelected
+        if (idx < 0 || idx >= n)
+            idx = delta > 0 ? -1 : 0
+        for (let step = 0; step < n; ++step) {
+            idx = ((idx + delta) % n + n) % n
+            if (rows[idx].selectable === true) {
+                root.optionsSelected = idx
+                return
+            }
+        }
+    }
+
+    function activateOptionRow(index) {
+        const rows = root.optionsRows
+        if (index < 0 || index >= rows.length)
+            return
+        const row = rows[index]
+        if (!row || row.selectable !== true)
+            return
+        if (row.type === "action") {
+            root.optionsOpen = false
+            backend.activateAction(row.actionId)
+            return
+        }
+        if (row.type === "menu")
+            root.runAppMenuItem(row.id)
+    }
+
+    function toggleOptions() {
+        if (optionsOpen) {
+            optionsOpen = false
+            optionsQuery = ""
             Qt.callLater(root.focusSearch)
             return
         }
         closeMenus()
-        appMenuQuery = ""
-        appMenuSelected = 0
-        appMenuOpen = true
-        Qt.callLater(root.focusAppMenu)
+        optionsQuery = ""
+        optionsSelected = 0
+        optionsOpen = true
+        Qt.callLater(function() {
+            root.ensureOptionSelection()
+            root.focusOptionsSearch()
+        })
     }
 
     function toggleEmojiMenu() {
@@ -487,7 +600,8 @@ Window {
     }
 
     function runAppMenuItem(id) {
-        appMenuOpen = false
+        optionsOpen = false
+        optionsQuery = ""
         if (id === "settings") {
             backend.openSettings()
         } else if (id === "refresh") {
@@ -532,11 +646,16 @@ Window {
             backend.pressEscape()
             return
         }
-        if (appMenuOpen) {
-            if (appMenuQuery.length > 0) {
-                appMenuQuery = ""
+        if (optionsOpen) {
+            if (optionsQuery.length > 0) {
+                optionsQuery = ""
+                optionsSelected = 0
+                Qt.callLater(function() {
+                    root.ensureOptionSelection()
+                    root.focusOptionsSearch()
+                })
             } else {
-                appMenuOpen = false
+                optionsOpen = false
                 Qt.callLater(root.focusSearch)
             }
             return
@@ -546,15 +665,6 @@ Window {
                 emojiMenuQuery = ""
             } else {
                 emojiMenuOpen = false
-                Qt.callLater(root.focusSearch)
-            }
-            return
-        }
-        if (backend.actionsOpen) {
-            if (backend.actionQuery.length > 0) {
-                backend.actionQuery = ""
-            } else {
-                backend.closeActions()
                 Qt.callLater(root.focusSearch)
             }
             return
@@ -720,15 +830,7 @@ Window {
         enabled: !backend.settingsOpen
         onActivated: {
             backend.markKeyEventStart()
-            if (backend.actionsOpen) {
-                backend.closeActions()
-                root.focusSearch()
-            } else {
-                root.appMenuOpen = false
-                root.emojiMenuOpen = false
-                backend.openActions()
-                Qt.callLater(root.focusActionSearch)
-            }
+            root.toggleOptions()
         }
     }
 
@@ -747,11 +849,17 @@ Window {
         enabled: !backend.settingsOpen
         onActivated: {
             backend.markKeyEventStart()
-            backend.clearActiveQuery()
-            if (backend.actionsOpen)
-                Qt.callLater(root.focusActionSearch)
-            else
+            if (root.optionsOpen) {
+                root.optionsQuery = ""
+                root.optionsSelected = 0
+                Qt.callLater(function() {
+                    root.ensureOptionSelection()
+                    root.focusOptionsSearch()
+                })
+            } else {
+                backend.clearActiveQuery()
                 root.focusSearch()
+            }
         }
     }
 
@@ -794,15 +902,6 @@ Window {
                 Qt.callLater(root.focusSearch)
             }
         }
-        function onActionsOpenChanged() {
-            if (backend.actionsOpen) {
-                root.appMenuOpen = false
-                root.emojiMenuOpen = false
-                Qt.callLater(root.focusActionSearch)
-            } else if (!backend.settingsOpen) {
-                Qt.callLater(root.focusSearch)
-            }
-        }
         function onQueryChanged() {
             if (!backend.emojiMode)
                 root.emojiMenuOpen = false
@@ -820,16 +919,23 @@ Window {
                 return
             // Hiding the palette should not preserve transient in-window menus
             // or HUD/scroll state for the next open.
-            root.appMenuOpen = false
+            root.optionsOpen = false
             root.emojiMenuOpen = false
-            root.appMenuQuery = ""
+            root.optionsQuery = ""
             root.emojiMenuQuery = ""
-            root.appMenuSelected = 0
+            root.optionsSelected = 0
             root.emojiMenuSelected = 0
             root.hudMessage = ""
             root.scrollThumbActive = false
             root.emojiScrollActive = false
         }
+    }
+
+    onOptionsRowsChanged: {
+        if (!root.optionsOpen)
+            return
+        if (!root.optionRowSelectable(root.optionsSelected))
+            root.ensureOptionSelection()
     }
 
     // ── Root surface ──────────────────────────────────────────────────────
@@ -857,6 +963,8 @@ Window {
             objectName: "resultList"
             Accessible.name: "Results"
             anchors.fill: parent
+            anchors.topMargin: root.headerExtent
+            anchors.bottomMargin: root.footerReservedHeight + 4
             clip: true
             model: !backend.emojiMode ? backend.results : []
             currentIndex: backend.selectedIndex
@@ -879,14 +987,18 @@ Window {
                     scrollThumbTimer.restart()
                 }
             }
+            onCurrentIndexChanged: {
+                if (visible && currentIndex >= 0 && currentIndex < count)
+                    positionViewAtIndex(currentIndex, ListView.Contain)
+            }
 
             header: Item {
                 width: resultList.width
-                height: root.headerExtent + 4
+                height: 4
             }
             footer: Item {
                 width: resultList.width
-                height: root.bottomBarHeight + 8
+                height: 8
             }
 
             delegate: Item {
@@ -1244,7 +1356,7 @@ Window {
             anchors.top: parent.top
             anchors.bottom: parent.bottom
             anchors.topMargin: root.headerExtent + 30
-            anchors.bottomMargin: root.bottomBarHeight + 8
+            anchors.bottomMargin: root.footerReservedHeight + 8
             anchors.leftMargin: root.emojiGridInset
             anchors.rightMargin: 8
             clip: true
@@ -1385,9 +1497,10 @@ Window {
         // Calm empty state.
         Column {
             anchors.centerIn: parent
+            anchors.verticalCenterOffset: (root.headerExtent - root.footerReservedHeight) / 2
             width: Math.min(360, parent.width - 64)
             spacing: 8
-            visible: backend.resultCount === 0 && !backend.actionsOpen
+            visible: backend.resultCount === 0 && !root.optionsOpen
 
             IconView {
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -1502,12 +1615,12 @@ Window {
                     font.letterSpacing: -0.35
                     clip: true
                     focus: true
-                    enabled: !backend.actionsOpen
-                    opacity: backend.actionsOpen ? 0.55 : 1.0
+                    enabled: !root.optionsOpen
+                    opacity: root.optionsOpen ? 0.55 : 1.0
                     text: root.fieldText()
 
                     onTextEdited: {
-                        if (backend.actionsOpen)
+                        if (root.optionsOpen)
                             return
                         backend.markKeyEventStart()
                         root.applyFieldText(text)
@@ -1522,7 +1635,7 @@ Window {
                         backend.moveSelection(backend.emojiMode ? backend.emojiGridColumns : 1)
                     }
                     Keys.onLeftPressed: function(event) {
-                        if (backend.emojiMode && !backend.actionsOpen) {
+                        if (backend.emojiMode && !root.optionsOpen) {
                             backend.markKeyEventStart()
                             backend.moveSelection(-1)
                             event.accepted = true
@@ -1531,7 +1644,7 @@ Window {
                         }
                     }
                     Keys.onRightPressed: function(event) {
-                        if (backend.emojiMode && !backend.actionsOpen) {
+                        if (backend.emojiMode && !root.optionsOpen) {
                             backend.markKeyEventStart()
                             backend.moveSelection(1)
                             event.accepted = true
@@ -1640,194 +1753,87 @@ Window {
                 }
             }
 
-            // Settings shortcut button, mirroring Tinycast's header accessory.
-            Item {
-                id: headerSettingsHint
-                visible: !root.subScreen && !backend.actionsOpen && !backend.settingsOpen
-                Layout.preferredWidth: visible ? settingsHintButton.implicitWidth : 0
-                Layout.preferredHeight: root.headerHeight
-
-                Rectangle {
-                    id: settingsHintButton
-                    anchors.verticalCenter: parent.verticalCenter
-                    height: 28
-                    implicitWidth: settingsHintRow.implicitWidth + 16
-                    radius: 8
-                    color: settingsHintHover.hovered ? theme.tinyHover : "transparent"
-
-                    Accessible.role: Accessible.Button
-                    Accessible.name: "Open settings"
-                    Accessible.onPressAction: backend.openSettings()
-
-                    HoverHandler {
-                        id: settingsHintHover
-                        cursorShape: Qt.PointingHandCursor
-                    }
-                    TapHandler {
-                        gesturePolicy: TapHandler.WithinBounds
-                        onTapped: backend.openSettings()
-                    }
-
-                    Row {
-                        id: settingsHintRow
-                        anchors.centerIn: parent
-                        spacing: 6
-
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: "Settings"
-                            textFormat: Text.PlainText
-                            color: theme.tinyTextSecondary
-                            font.family: theme.uiFontFamily
-                            font.pixelSize: 12
-                            font.weight: Font.Medium
-                        }
-                        ShortcutCaps {
-                            anchors.verticalCenter: parent.verticalCenter
-                            shortcut: "Ctrl+,"
-                        }
-                    }
-                }
-            }
         }
     }
 
-    // ── Footer overlay ────────────────────────────────────────────────────
+    // ── Footer strip ─────────────────────────────────────────────────────
 
     Item {
-        id: footer
+        id: footerStrip
+        objectName: "footerStrip"
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        height: root.bottomBarHeight
-        visible: !backend.settingsOpen
+        height: root.footerStripHeight
+        visible: backend.showFooterStrip && !backend.settingsOpen
         z: 20
+        clip: true
 
-        // Menu button (rounded square with Tinycast's two-bar glyph).
         Rectangle {
-            id: menuCircle
-            objectName: "launcherMenuButton"
-            x: 8
-            y: 8
-            width: root.menuButtonSize
-            height: root.menuButtonSize
-            radius: 10
-            color: theme.tinyGlassFill
-            border.color: theme.tinyGlassBorder
-            border.width: 1
+            width: parent.width
+            height: root.height
+            y: -(root.height - root.footerStripHeight)
+            radius: root.panelRadius
+            color: theme.light ? Qt.rgba(0, 0, 0, 0.045) : Qt.rgba(1, 1, 1, 0.07)
+        }
 
-            Rectangle {
-                anchors.fill: parent
-                radius: parent.radius
-                color: theme.tinyHover
-                visible: menuCircleHover.hovered || root.appMenuOpen
-            }
+        Rectangle {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            height: 1
+            color: theme.tinySeparator
+        }
 
-            Rectangle {
-                x: 11
-                y: 15
-                width: 14
-                height: 1.5
-                radius: 0.75
-                color: theme.tinyTextSecondary
-            }
-            Rectangle {
-                x: 11
-                y: 19.5
-                width: 8
-                height: 1.5
-                radius: 0.75
-                color: theme.tinyTextSecondary
-            }
+        Rectangle {
+            id: optionsButton
+            objectName: "optionsButton"
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.verticalCenter: parent.verticalCenter
+            height: 28
+            implicitWidth: optionsButtonRow.implicitWidth + 22
+            radius: 8
+            color: optionsButtonHover.hovered || root.optionsOpen
+                   ? theme.tinyHover
+                   : "transparent"
 
             Accessible.role: Accessible.Button
-            Accessible.name: "Launcher menu"
-            Accessible.onPressAction: root.toggleAppMenu()
+            Accessible.name: "Options"
+            Accessible.onPressAction: root.toggleOptions()
 
             HoverHandler {
-                id: menuCircleHover
+                id: optionsButtonHover
                 cursorShape: Qt.PointingHandCursor
             }
             TapHandler {
                 gesturePolicy: TapHandler.WithinBounds
-                onTapped: root.toggleAppMenu()
+                onTapped: root.toggleOptions()
             }
-        }
-
-        // Glass action capsule: Actions.
-        Rectangle {
-            id: actionCapsule
-            visible: backend.resultCount > 0
-            anchors.right: parent.right
-            anchors.rightMargin: 8
-            y: 8
-            height: 36
-            width: capsuleContent.implicitWidth + 8
-            radius: 18
-            color: theme.tinyGlassFill
-            border.color: theme.tinyGlassBorder
-            border.width: 1
 
             Row {
-                id: capsuleContent
+                id: optionsButtonRow
                 anchors.centerIn: parent
-                spacing: 2
+                spacing: 6
 
-                Rectangle {
-                    id: actionsButton
-                    height: 28
-                    width: actionsContent.implicitWidth + 16
-                    radius: 14
-                    color: actionsHover.hovered || backend.actionsOpen
-                           ? theme.tinyHover
-                           : "transparent"
-
-                    Accessible.role: Accessible.Button
-                    Accessible.name: backend.actionsOpen ? "Close actions" : "Open actions"
-                    Accessible.onPressAction: {
-                        if (backend.actionsOpen) {
-                            backend.closeActions()
-                        } else {
-                            backend.markKeyEventStart()
-                            backend.openActions()
-                        }
-                    }
-
-                    HoverHandler {
-                        id: actionsHover
-                        cursorShape: Qt.PointingHandCursor
-                    }
-                    TapHandler {
-                        gesturePolicy: TapHandler.WithinBounds
-                        onTapped: {
-                            if (backend.actionsOpen) {
-                                backend.closeActions()
-                            } else {
-                                backend.markKeyEventStart()
-                                backend.openActions()
-                            }
-                        }
-                    }
-
-                    Row {
-                        id: actionsContent
-                        anchors.centerIn: parent
-                        spacing: 6
-
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: "Actions"
-                            textFormat: Text.PlainText
-                            color: theme.tinyTextSecondary
-                            font.family: theme.uiFontFamily
-                            font.pixelSize: 12
-                            font.weight: Font.Medium
-                        }
-                        ShortcutCaps {
-                            anchors.verticalCenter: parent.verticalCenter
-                            shortcut: "Ctrl+K"
-                        }
-                    }
+                IconView {
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "sliders"
+                    color: optionsButtonHover.hovered || root.optionsOpen
+                           ? theme.tinyTextPrimary
+                           : theme.tinyTextSecondary
+                    size: 14
+                    strokeWidth: 1.8
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Options"
+                    textFormat: Text.PlainText
+                    color: optionsButtonHover.hovered || root.optionsOpen
+                           ? theme.tinyTextPrimary
+                           : theme.tinyTextSecondary
+                    font.family: theme.uiFontFamily
+                    font.pixelSize: 12
+                    font.weight: Font.Medium
                 }
             }
         }
@@ -1848,166 +1854,36 @@ Window {
         }
     }
 
-    // ── Actions popover (Ctrl+K) ──────────────────────────────────────────
+    // ── Unified Options popover (footer strip / Ctrl+K) ──────────────────
 
     Item {
-        id: actionMenuLayer
+        id: optionsLayer
         anchors.fill: parent
-        visible: backend.actionsOpen
+        visible: root.optionsOpen
         z: 50
 
         MenuSurface {
-            id: actionPopover
-            objectName: "actionMenuPopover"
-            anchors.right: parent.right
+            id: optionsPopover
+            objectName: "optionsPopover"
+            anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
-            anchors.rightMargin: 8
-            anchors.bottomMargin: 8
-            width: 320
-            height: root.actionMenuHeight
-
-            // Selected item's title, as Tinycast's action menu header.
-            Text {
-                visible: root.actionMenuHeaderHeight > 0
-                anchors.left: parent.left
-                anchors.leftMargin: 18
-                anchors.top: parent.top
-                anchors.topMargin: 12
-                width: parent.width - 36
-                height: 16
-                text: backend.selectedEntryTitle
-                textFormat: Text.PlainText
-                color: theme.tinyTextSecondary
-                font.family: theme.uiFontFamily
-                font.pixelSize: 11
-                font.weight: Font.Medium
-                elide: Text.ElideRight
-            }
-
-            ListView {
-                id: actionList
-                objectName: "actionList"
-                Accessible.name: "Actions"
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.topMargin: root.actionMenuHeaderHeight + 8
-                anchors.bottom: actionSearchSeparator.top
-                anchors.leftMargin: 8
-                anchors.rightMargin: 8
-                anchors.bottomMargin: 8
-                clip: true
-                spacing: 1
-                model: backend.currentActions
-                currentIndex: backend.actionSelectedIndex
-                boundsBehavior: Flickable.StopAtBounds
-                highlightMoveDuration: 0
-                visible: backend.actionCount > 0
-
-                delegate: Rectangle {
-                    id: actRow
-                    required property int index
-                    required property var modelData
-                    readonly property bool isSelected: index === backend.actionSelectedIndex
-
-                    width: actionList.width
-                    height: root.menuRowHeight
-                    radius: 10
-                    color: isSelected ? theme.tinyMenuHover
-                                      : (actHover.hovered ? theme.tinyHover : "transparent")
-
-                    Accessible.role: Accessible.ListItem
-                    Accessible.name: actRow.modelData.title
-                    Accessible.description: actRow.modelData.detail
-                    Accessible.selectable: true
-                    Accessible.selected: actRow.isSelected
-                    Accessible.onPressAction: backend.activateIndex(actRow.index)
-
-                    HoverHandler {
-                        id: actHover
-                        cursorShape: Qt.PointingHandCursor
-                        onHoveredChanged: {
-                            if (hovered)
-                                backend.actionSelectedIndex = actRow.index
-                        }
-                    }
-                    TapHandler {
-                        gesturePolicy: TapHandler.WithinBounds
-                        onTapped: backend.activateIndex(actRow.index)
-                    }
-
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: 8
-                        anchors.rightMargin: 8
-                        spacing: 8
-
-                        Item {
-                            Layout.preferredWidth: root.menuIconSize
-                            Layout.preferredHeight: root.menuIconSize
-
-                            IconView {
-                                anchors.centerIn: parent
-                                name: actRow.modelData.iconName || "gear"
-                                color: theme.tinyMenuSymbol
-                                size: 16
-                                strokeWidth: 1.7
-                            }
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            text: actRow.modelData.title
-                            textFormat: Text.PlainText
-                            color: theme.tinyTextPrimary
-                            font.family: theme.uiFontFamily
-                            font.pixelSize: 13
-                            font.weight: Font.Normal
-                            elide: Text.ElideRight
-                        }
-
-                        ShortcutCaps {
-                            Layout.alignment: Qt.AlignVCenter
-                            shortcut: actRow.modelData.shortcut
-                        }
-                    }
-                }
-            }
-
-            Text {
-                visible: backend.actionCount === 0
-                anchors.horizontalCenter: parent.horizontalCenter
-                anchors.verticalCenter: actionList.verticalCenter
-                text: "No Results"
-                textFormat: Text.PlainText
-                color: theme.tinyTextTertiary
-                font.family: theme.uiFontFamily
-                font.pixelSize: 13
-            }
-
-            Rectangle {
-                id: actionSearchSeparator
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: actionSearchField.top
-                height: 1
-                color: theme.tinySeparator
-            }
+            anchors.bottomMargin: root.footerReservedHeight + 8
+            width: 356
+            height: root.optionsPopoverHeight
 
             Item {
-                id: actionSearchField
+                id: optionsSearchField
                 anchors.left: parent.left
                 anchors.right: parent.right
-                anchors.bottom: parent.bottom
+                anchors.top: parent.top
                 height: 38
 
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.left: parent.left
                     anchors.leftMargin: 18
-                    visible: actionInput.text.length === 0
-                    text: "Search for actions\u2026"
+                    visible: optionsInput.text.length === 0
+                    text: "Search options and actions\u2026"
                     textFormat: Text.PlainText
                     color: theme.tinyTextTertiary
                     font.family: theme.uiFontFamily
@@ -2015,9 +1891,9 @@ Window {
                 }
 
                 TextInput {
-                    id: actionInput
-                    objectName: "actionSearchInput"
-                    Accessible.name: "Search actions"
+                    id: optionsInput
+                    objectName: "optionsSearchInput"
+                    Accessible.name: "Search options and actions"
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.leftMargin: 18
@@ -2029,250 +1905,242 @@ Window {
                     font.family: theme.uiFontFamily
                     font.pixelSize: 13
                     clip: true
-                    text: backend.actionQuery
+                    text: root.optionsQuery
 
                     onTextEdited: {
-                        backend.markKeyEventStart()
-                        backend.actionQuery = text
+                        root.optionsQuery = text
+                        root.optionsSelected = 0
+                        Qt.callLater(root.ensureOptionSelection)
                     }
-
-                    Keys.onUpPressed: {
-                        backend.markKeyEventStart()
-                        backend.moveSelection(-1)
-                    }
-                    Keys.onDownPressed: {
-                        backend.markKeyEventStart()
-                        backend.moveSelection(1)
-                    }
-                    Keys.onReturnPressed: backend.activate()
-                    Keys.onEnterPressed: backend.activate()
+                    Keys.onUpPressed: root.moveOptionSelection(-1)
+                    Keys.onDownPressed: root.moveOptionSelection(1)
+                    Keys.onReturnPressed: root.activateOptionRow(root.optionsSelected)
+                    Keys.onEnterPressed: root.activateOptionRow(root.optionsSelected)
                     Keys.onPressed: function(event) {
                         if (event.key === Qt.Key_Backspace && (event.modifiers & Qt.ControlModifier)) {
-                            backend.markKeyEventStart()
-                            backend.backspaceWord()
-                            event.accepted = true
-                        } else if (event.key === Qt.Key_N && (event.modifiers & Qt.ControlModifier)) {
-                            backend.markKeyEventStart()
-                            backend.moveSelection(1)
-                            event.accepted = true
-                        } else if (event.key === Qt.Key_P && (event.modifiers & Qt.ControlModifier)) {
-                            backend.markKeyEventStart()
-                            backend.moveSelection(-1)
+                            root.optionsQuery = ""
+                            root.optionsSelected = 0
+                            Qt.callLater(function() {
+                                root.ensureOptionSelection()
+                                root.focusOptionsSearch()
+                            })
                             event.accepted = true
                         } else if ((event.modifiers & Qt.AltModifier)
                                    && !(event.modifiers & (Qt.ControlModifier | Qt.MetaModifier))
                                    && event.key >= Qt.Key_A && event.key <= Qt.Key_Z) {
                             const letter = String.fromCharCode(event.key)
-                            if (backend.triggerActionShortcut(letter))
+                            if (backend.triggerActionShortcut(letter)) {
+                                root.optionsOpen = false
                                 event.accepted = true
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // ── App menu popover (footer circle) ──────────────────────────────────
-
-    Item {
-        id: appMenuLayer
-        anchors.fill: parent
-        visible: root.appMenuOpen
-        z: 50
-
-        MenuSurface {
-            id: appMenuPopover
-            objectName: "appMenuPopover"
-            anchors.left: parent.left
-            anchors.bottom: parent.bottom
-            anchors.leftMargin: 8
-            anchors.bottomMargin: 8
-            width: 276
-            height: root.appMenuHeight
-
-            Text {
-                anchors.left: parent.left
-                anchors.leftMargin: 18
-                anchors.top: parent.top
-                anchors.topMargin: 12
-                width: parent.width - 36
-                height: 16
-                text: "Omarchy Launcher"
-                textFormat: Text.PlainText
-                color: theme.tinyTextSecondary
-                font.family: theme.uiFontFamily
-                font.pixelSize: 11
-                font.weight: Font.Medium
-                elide: Text.ElideRight
-            }
-
-            ListView {
-                id: appMenuList
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.topMargin: 22 + 8
-                anchors.bottom: appSearchSeparator.top
-                anchors.leftMargin: 8
-                anchors.rightMargin: 8
-                anchors.bottomMargin: 8
-                clip: true
-                spacing: 1
-                model: root.filteredAppMenuItems
-                currentIndex: root.appMenuSelected
-                boundsBehavior: Flickable.StopAtBounds
-                highlightMoveDuration: 0
-                visible: root.filteredAppMenuItems.length > 0
-
-                delegate: Rectangle {
-                    id: appRow
-                    required property int index
-                    required property var modelData
-                    readonly property bool isSelected: index === root.appMenuSelected
-
-                    width: appMenuList.width
-                    height: root.menuRowHeight
-                    radius: 10
-                    color: isSelected ? theme.tinyMenuHover
-                                      : (appRowHover.hovered ? theme.tinyHover : "transparent")
-
-                    Accessible.role: Accessible.ListItem
-                    Accessible.name: appRow.modelData.title
-                    Accessible.selectable: true
-                    Accessible.selected: appRow.isSelected
-                    Accessible.onPressAction: root.runAppMenuItem(appRow.modelData.id)
-
-                    HoverHandler {
-                        id: appRowHover
-                        cursorShape: Qt.PointingHandCursor
-                        onHoveredChanged: {
-                            if (hovered)
-                                root.appMenuSelected = appRow.index
-                        }
-                    }
-                    TapHandler {
-                        gesturePolicy: TapHandler.WithinBounds
-                        onTapped: root.runAppMenuItem(appRow.modelData.id)
-                    }
-
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: 8
-                        anchors.rightMargin: 8
-                        spacing: 8
-
-                        Item {
-                            Layout.preferredWidth: root.menuIconSize
-                            Layout.preferredHeight: root.menuIconSize
-
-                            IconView {
-                                anchors.centerIn: parent
-                                name: appRow.modelData.iconName || "gear"
-                                color: theme.tinyMenuSymbol
-                                size: 16
-                                strokeWidth: 1.7
                             }
                         }
-                        Text {
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            text: appRow.modelData.title
-                            textFormat: Text.PlainText
-                            color: theme.tinyTextPrimary
-                            font.family: theme.uiFontFamily
-                            font.pixelSize: 13
-                            elide: Text.ElideRight
-                        }
-                        ShortcutCaps {
-                            Layout.alignment: Qt.AlignVCenter
-                            shortcut: appRow.modelData.shortcut
-                        }
                     }
                 }
-            }
-
-            Text {
-                visible: root.filteredAppMenuItems.length === 0
-                anchors.horizontalCenter: parent.horizontalCenter
-                anchors.verticalCenter: appMenuList.verticalCenter
-                text: "No Results"
-                textFormat: Text.PlainText
-                color: theme.tinyTextTertiary
-                font.family: theme.uiFontFamily
-                font.pixelSize: 13
             }
 
             Rectangle {
-                id: appSearchSeparator
+                id: optionsSearchSeparator
                 anchors.left: parent.left
                 anchors.right: parent.right
-                anchors.bottom: appSearchField.top
+                anchors.top: optionsSearchField.bottom
                 height: 1
                 color: theme.tinySeparator
             }
 
-            Item {
-                id: appSearchField
+            ListView {
+                id: optionsList
+                objectName: "optionsList"
+                Accessible.name: "Options"
                 anchors.left: parent.left
                 anchors.right: parent.right
+                anchors.top: optionsSearchSeparator.bottom
                 anchors.bottom: parent.bottom
-                height: 38
-
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.left: parent.left
-                    anchors.leftMargin: 18
-                    visible: appMenuInput.text.length === 0
-                    text: "Search\u2026"
-                    textFormat: Text.PlainText
-                    color: theme.tinyTextTertiary
-                    font.family: theme.uiFontFamily
-                    font.pixelSize: 13
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
+                anchors.topMargin: 8
+                anchors.bottomMargin: 8
+                clip: true
+                spacing: 1
+                model: root.optionsRows
+                currentIndex: root.optionsSelected
+                boundsBehavior: Flickable.StopAtBounds
+                highlightMoveDuration: 0
+                visible: root.optionsRows.length > 0
+                onCurrentIndexChanged: {
+                    if (visible && currentIndex >= 0 && currentIndex < count)
+                        positionViewAtIndex(currentIndex, ListView.Contain)
                 }
 
-                TextInput {
-                    id: appMenuInput
-                    objectName: "appMenuSearchInput"
-                    Accessible.name: "Search launcher menu"
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.leftMargin: 18
-                    anchors.rightMargin: 18
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: theme.tinyTextPrimary
-                    selectionColor: theme.tinyControlHover
-                    selectedTextColor: theme.tinyTextPrimary
-                    font.family: theme.uiFontFamily
-                    font.pixelSize: 13
-                    clip: true
-                    text: root.appMenuQuery
+                delegate: Item {
+                    id: optionRow
+                    required property int index
+                    required property var modelData
+                    readonly property bool isSelectable: modelData.selectable === true
+                    readonly property bool isSelected: index === root.optionsSelected
 
-                    onTextEdited: {
-                        root.appMenuQuery = text
-                        root.appMenuSelected = 0
+                    width: optionsList.width
+                    height: modelData.type === "header" ? 26 : (modelData.type === "info" ? 28 : 42)
+
+                    // Section header
+                    Item {
+                        visible: optionRow.modelData.type === "header"
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
+
+                        RowLayout {
+                            anchors.fill: parent
+                            spacing: 6
+
+                            Text {
+                                Layout.alignment: Qt.AlignVCenter
+                                text: optionRow.modelData.title
+                                textFormat: Text.PlainText
+                                color: theme.tinyTextSecondary
+                                font.family: theme.uiFontFamily
+                                font.pixelSize: 11
+                                font.weight: Font.Medium
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                Layout.alignment: Qt.AlignVCenter
+                                visible: String(optionRow.modelData.count || "").length > 0
+                                text: optionRow.modelData.count || ""
+                                textFormat: Text.PlainText
+                                color: theme.tinyTextTertiary
+                                font.family: theme.uiFontFamily
+                                font.pixelSize: 11
+                                font.weight: Font.Medium
+                                elide: Text.ElideRight
+                            }
+                        }
                     }
 
-                    Keys.onUpPressed: {
-                        const n = root.filteredAppMenuItems.length
-                        if (n > 0)
-                            root.appMenuSelected = (root.appMenuSelected + n - 1) % n
+                    // Keyboard shortcut reference row
+                    Item {
+                        visible: optionRow.modelData.type === "info"
+                        anchors.fill: parent
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 10
+                            anchors.rightMargin: 10
+                            spacing: 8
+
+                            Text {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                text: optionRow.modelData.title
+                                textFormat: Text.PlainText
+                                color: theme.tinyTextSecondary
+                                font.family: theme.uiFontFamily
+                                font.pixelSize: 12
+                                elide: Text.ElideRight
+                            }
+                            ShortcutCaps {
+                                Layout.alignment: Qt.AlignVCenter
+                                shortcut: optionRow.modelData.shortcut || ""
+                            }
+                        }
                     }
-                    Keys.onDownPressed: {
-                        const n = root.filteredAppMenuItems.length
-                        if (n > 0)
-                            root.appMenuSelected = (root.appMenuSelected + 1) % n
-                    }
-                    Keys.onReturnPressed: {
-                        const items = root.filteredAppMenuItems
-                        if (root.appMenuSelected >= 0 && root.appMenuSelected < items.length)
-                            root.runAppMenuItem(items[root.appMenuSelected].id)
-                    }
-                    Keys.onEnterPressed: {
-                        const items = root.filteredAppMenuItems
-                        if (root.appMenuSelected >= 0 && root.appMenuSelected < items.length)
-                            root.runAppMenuItem(items[root.appMenuSelected].id)
+
+                    // Clickable action/menu row
+                    Rectangle {
+                        visible: optionRow.isSelectable
+                        anchors.fill: parent
+                        radius: 10
+                        color: optionRow.isSelected
+                               ? theme.tinyMenuHover
+                               : (optionHover.hovered ? theme.tinyHover : "transparent")
+
+                        Accessible.role: Accessible.ListItem
+                        Accessible.name: optionRow.modelData.title
+                        Accessible.description: optionRow.modelData.detail || ""
+                        Accessible.selectable: true
+                        Accessible.selected: optionRow.isSelected
+                        Accessible.onPressAction: root.activateOptionRow(optionRow.index)
+
+                        HoverHandler {
+                            id: optionHover
+                            cursorShape: optionRow.isSelectable ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            onHoveredChanged: {
+                                if (hovered && optionRow.isSelectable)
+                                    root.optionsSelected = optionRow.index
+                            }
+                        }
+                        TapHandler {
+                            gesturePolicy: TapHandler.WithinBounds
+                            enabled: optionRow.isSelectable
+                            onTapped: root.activateOptionRow(optionRow.index)
+                        }
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 8
+                            anchors.rightMargin: 8
+                            spacing: 9
+
+                            Item {
+                                Layout.preferredWidth: root.menuIconSize
+                                Layout.preferredHeight: root.menuIconSize
+
+                                IconView {
+                                    anchors.centerIn: parent
+                                    name: optionRow.modelData.iconName || "gear"
+                                    color: theme.tinyMenuSymbol
+                                    size: 16
+                                    strokeWidth: 1.7
+                                }
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                spacing: 0
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: optionRow.modelData.title
+                                    textFormat: Text.PlainText
+                                    color: theme.tinyTextPrimary
+                                    font.family: theme.uiFontFamily
+                                    font.pixelSize: 13
+                                    font.weight: Font.Normal
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    visible: String(optionRow.modelData.detail || "").length > 0
+                                    text: optionRow.modelData.detail || ""
+                                    textFormat: Text.PlainText
+                                    color: theme.tinyTextSecondary
+                                    font.family: theme.uiFontFamily
+                                    font.pixelSize: 11
+                                    elide: Text.ElideRight
+                                }
+                            }
+
+                            ShortcutCaps {
+                                Layout.alignment: Qt.AlignVCenter
+                                visible: String(optionRow.modelData.shortcut || "").length > 0
+                                shortcut: optionRow.modelData.shortcut || ""
+                            }
+                        }
                     }
                 }
+            }
+
+            Text {
+                visible: root.optionsRows.length === 0
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.top: optionsSearchSeparator.bottom
+                anchors.topMargin: 24
+                text: "No matching options"
+                textFormat: Text.PlainText
+                color: theme.tinyTextTertiary
+                font.family: theme.uiFontFamily
+                font.pixelSize: 13
             }
         }
     }
@@ -2471,11 +2339,11 @@ Window {
                                          ? backend.statusBanner
                                          : root.hudMessage
         readonly property bool isWarning: backend.statusBanner.length > 0
-        visible: message.length > 0 && !backend.settingsOpen && !backend.actionsOpen
+        visible: message.length > 0 && !backend.settingsOpen && !root.optionsOpen
         z: 30
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: root.bottomBarHeight + 8
+        anchors.bottomMargin: root.footerReservedHeight + 8
         height: 34
         width: Math.min(420, pillRow.implicitWidth + 28)
         radius: 17
