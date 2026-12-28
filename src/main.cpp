@@ -1,5 +1,6 @@
 #include "backend.h"
 #include "hyprland.h"
+#include "icon_provider.h"
 #include "ipc.h"
 #include "omarchy_controls.h"
 #include "theme.h"
@@ -203,6 +204,7 @@ int main(int argc, char *argv[]) {
     if (!opts.sampleMode)
         backend.hyprland()->startEventStream();
     QQmlApplicationEngine engine;
+    installIconImageProvider(engine);
     engine.addImageProvider(QStringLiteral("filepreview"), backend.createFilePreviewImageProvider());
     engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
     engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);

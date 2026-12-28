@@ -1,6 +1,4 @@
 import QtQuick
-import QtQuick.Shapes
-import "icons.js" as Icons
 
 // Right-hand file preview card for dedicated file search.
 // Metadata appears immediately; image/text content arrives later without
@@ -62,37 +60,6 @@ Item {
         if (kind === "text" && textTruncated)
             parts.push("excerpt")
         return parts.join(" \u00B7 ")
-    }
-
-    component IconView: Item {
-        id: iconRoot
-        property string name: "file"
-        property color color: theme.tinyTextSecondary
-        property real size: 18
-        property real strokeWidth: 1.7
-
-        implicitWidth: size
-        implicitHeight: size
-
-        Shape {
-            width: 24
-            height: 24
-            transform: Scale {
-                origin.x: 0
-                origin.y: 0
-                xScale: iconRoot.size / 24
-                yScale: iconRoot.size / 24
-            }
-
-            ShapePath {
-                fillColor: Icons.isFilled(iconRoot.name) ? iconRoot.color : "transparent"
-                strokeColor: Icons.isFilled(iconRoot.name) ? "transparent" : iconRoot.color
-                strokeWidth: iconRoot.strokeWidth * 24 / Math.max(1, iconRoot.size)
-                capStyle: ShapePath.RoundCap
-                joinStyle: ShapePath.RoundJoin
-                PathSvg { path: Icons.pathFor(iconRoot.name) }
-            }
-        }
     }
 
     // Faint vertical rule separating results from the preview column.
@@ -257,26 +224,18 @@ Item {
                 width: Math.min(parent.width, 240)
                 spacing: 12
 
-                Item {
+                IconTile {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    width: 88
-                    height: 88
-
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: 22
-                        color: theme.tinyControlSurface
-                        border.width: 1
-                        border.color: theme.tinyCardStroke
-                    }
-
-                    IconView {
-                        anchors.centerIn: parent
-                        name: paneRoot.placeholderIcon
-                        color: theme.tinyTextSecondary
-                        size: 38
-                        strokeWidth: 1.6
-                    }
+                    diameter: 88
+                    cornerRatio: 0.25
+                    iconRatio: 38 / 88
+                    strokeWidth: 1.6
+                    iconName: paneRoot.placeholderIcon
+                    iconColor: theme.tinyTextSecondary
+                    tintTop: theme.tinyControlSurface
+                    tintBottom: theme.tinyControlSurface
+                    borderColor: theme.tinyCardStroke
+                    borderWidth: 1
                 }
 
                 Text {

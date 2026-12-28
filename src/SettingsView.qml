@@ -1,7 +1,5 @@
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Shapes
-import "icons.js" as Icons
 
 // Settings mirrors Tinycast's macOS Settings window: a tinted sidebar with
 // search and sectional navigation, a toolbar with history controls and title,
@@ -71,37 +69,6 @@ FocusScope {
     }
 
     // ── Shared components ─────────────────────────────────────────────────
-
-    component IconView: Item {
-        id: iconRoot
-        property string name: "gear"
-        property color color: theme.tinyTextSecondary
-        property real size: 16
-        property real strokeWidth: 1.7
-
-        implicitWidth: size
-        implicitHeight: size
-
-        Shape {
-            width: 24
-            height: 24
-            transform: Scale {
-                origin.x: 0
-                origin.y: 0
-                xScale: iconRoot.size / 24
-                yScale: iconRoot.size / 24
-            }
-
-            ShapePath {
-                fillColor: Icons.isFilled(iconRoot.name) ? iconRoot.color : "transparent"
-                strokeColor: Icons.isFilled(iconRoot.name) ? "transparent" : iconRoot.color
-                strokeWidth: iconRoot.strokeWidth * 24 / Math.max(1, iconRoot.size)
-                capStyle: ShapePath.RoundCap
-                joinStyle: ShapePath.RoundJoin
-                PathSvg { path: Icons.pathFor(iconRoot.name) }
-            }
-        }
-    }
 
     component FocusRing: Rectangle {
         id: ringRoot
@@ -375,29 +342,18 @@ FocusScope {
             anchors.rightMargin: 8
             spacing: 8
 
-            Item {
+            IconTile {
                 Layout.preferredWidth: 20
                 Layout.preferredHeight: 20
                 Layout.alignment: Qt.AlignVCenter
-
-                Rectangle {
-                    anchors.fill: parent
-                    radius: 5
-                    gradient: Gradient {
-                        GradientStop { position: 0.0; color: navRoot.tintTop }
-                        GradientStop { position: 1.0; color: navRoot.tintBottom }
-                    }
-                    border.width: 1
-                    border.color: Qt.rgba(1, 1, 1, 0.20)
-
-                    IconView {
-                        anchors.centerIn: parent
-                        name: navRoot.iconName
-                        color: "#ffffff"
-                        size: 12
-                        strokeWidth: 2.0
-                    }
-                }
+                diameter: 20
+                cornerRatio: 0.25
+                iconRatio: 0.60
+                strokeWidth: 2.0
+                iconName: navRoot.iconName
+                tintTop: navRoot.tintTop
+                tintBottom: navRoot.tintBottom
+                iconColor: "#ffffff"
             }
 
             Text {
@@ -1096,21 +1052,23 @@ FocusScope {
                                         Layout.preferredHeight: 20
                                         Layout.alignment: Qt.AlignVCenter
 
-                                        Rectangle {
+                                        IconTile {
                                             anchors.fill: parent
                                             visible: !(bIconImg.visible)
-                                            radius: 5
-                                            color: modelData.enabled && modelData.detected
-                                                   ? theme.tinyAccent
-                                                   : theme.tinyControlSurface
-
-                                            IconView {
-                                                anchors.centerIn: parent
-                                                name: "globe"
-                                                color: theme.tinyTextPrimary
-                                                size: 13
-                                                strokeWidth: 1.7
-                                            }
+                                            diameter: 20
+                                            cornerRatio: 0.25
+                                            iconRatio: 0.65
+                                            strokeWidth: 1.7
+                                            iconName: "globe"
+                                            iconColor: theme.tinyTextPrimary
+                                            borderWidth: 0
+                                            borderColor: "transparent"
+                                            tintTop: modelData.enabled && modelData.detected
+                                                     ? theme.tinyAccent
+                                                     : theme.tinyControlSurface
+                                            tintBottom: modelData.enabled && modelData.detected
+                                                        ? theme.tinyAccent
+                                                        : theme.tinyControlSurface
                                         }
 
                                         Image {

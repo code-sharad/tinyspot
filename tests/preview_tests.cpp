@@ -1,6 +1,7 @@
 #include "backend.h"
 #include "file_index.h"
 #include "file_preview.h"
+#include "icon_provider.h"
 #include "hyprland.h"
 #include "omarchy_controls.h"
 #include "settings_store.h"
@@ -451,6 +452,7 @@ private slots:
         auto restoreHandler = qScopeGuard([&]() { qInstallMessageHandler(g_prevHandler); });
 
         QQmlApplicationEngine engine;
+        installIconImageProvider(engine);
         engine.addImageProvider(QStringLiteral("filepreview"), backend.createFilePreviewImageProvider());
         engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
         engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);

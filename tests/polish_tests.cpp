@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "icon_provider.h"
 #include "settings_store.h"
 #include "theme.h"
 
@@ -82,6 +83,7 @@ private slots:
         g_prevHandler = qInstallMessageHandler(warningCounter);
 
         QQmlApplicationEngine engine;
+        installIconImageProvider(engine);
         engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
         engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
         engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
