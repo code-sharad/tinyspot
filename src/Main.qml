@@ -175,7 +175,7 @@ Window {
             Item {
                 id: header
                 Layout.fillWidth: true
-                Layout.preferredHeight: 56
+                Layout.preferredHeight: root.t3 ? 72 : 56
 
                 // ReUI focus ring (3px at 50% ring color) behind the command input shell.
                 // T3 Code Dark keeps the search surface borderless.
@@ -202,9 +202,9 @@ Window {
                     anchors.bottom: parent.bottom
                     anchors.leftMargin: 12
                     anchors.rightMargin: 12
-                    anchors.topMargin: 10
-                    anchors.bottomMargin: 10
-                    radius: root.controlRadius
+                    anchors.topMargin: root.t3 ? 12 : 10
+                    anchors.bottomMargin: root.t3 ? 12 : 10
+                    radius: root.t3 ? 12 : root.controlRadius
                     color: root.t3 ? theme.surface : theme.background
                     border.width: root.t3 ? 0 : 1
                     border.color: searchInput.activeFocus
@@ -214,9 +214,9 @@ Window {
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: root.reui ? 22 : 18
-                    anchors.rightMargin: root.reui ? 20 : 16
-                    spacing: root.reui ? 8 : 12
+                    anchors.leftMargin: root.t3 ? 28 : (root.reui ? 22 : 18)
+                    anchors.rightMargin: root.t3 ? 28 : (root.reui ? 20 : 16)
+                    spacing: root.t3 ? 10 : (root.reui ? 8 : 12)
 
                     // Subtle search or active mode glyph
                     Text {
@@ -230,7 +230,7 @@ Window {
                                ? theme.accent
                                : (root.t3 ? theme.dim : (root.reui ? theme.muted : theme.dim))
                         font.family: root.reui ? theme.uiFontFamily : theme.monoFontFamily
-                        font.pixelSize: root.reui ? 16 : 17
+                        font.pixelSize: root.t3 ? 17 : (root.reui ? 16 : 17)
                         Layout.alignment: Qt.AlignVCenter
                     }
 
@@ -306,7 +306,7 @@ Window {
                             textFormat: Text.PlainText
                             color: root.t3 ? theme.dim : (root.reui ? theme.muted : theme.dim)
                             font.family: theme.uiFontFamily
-                            font.pixelSize: root.reui ? 14 : 15
+                            font.pixelSize: root.t3 ? 15 : (root.reui ? 14 : 15)
                             elide: Text.ElideRight
                         }
 
@@ -320,7 +320,7 @@ Window {
                             selectionColor: root.reui ? theme.accent : theme.pill
                             selectedTextColor: root.reui ? theme.accentForeground : theme.foregroundBright
                             font.family: theme.uiFontFamily
-                            font.pixelSize: root.reui ? 14 : 15
+                            font.pixelSize: root.t3 ? 15 : (root.reui ? 14 : 15)
                             clip: true
                             focus: true
                             text: backend.actionsOpen ? backend.actionQuery : backend.query
@@ -399,10 +399,10 @@ Window {
                     Rectangle {
                         visible: searchInput.text.length > 0
                         Layout.alignment: Qt.AlignVCenter
-                        Layout.preferredWidth: 24
-                        Layout.preferredHeight: 24
+                        Layout.preferredWidth: root.t3 ? 26 : 24
+                        Layout.preferredHeight: root.t3 ? 26 : 24
                         radius: root.reui ? Math.min(8, root.controlRadius) : root.keyRadius
-                        color: clearHover.hovered ? (root.reui ? theme.pill : theme.selection) : "transparent"
+                        color: clearHover.hovered ? theme.selection : "transparent"
 
                         Accessible.role: Accessible.Button
                         Accessible.name: "Clear query"
@@ -437,11 +437,11 @@ Window {
                     // Corner shortcut chip: ReUI outline button (32px scale -> 28px in 36px shell).
                     Rectangle {
                         Layout.alignment: Qt.AlignVCenter
-                        Layout.preferredWidth: Math.max(root.reui ? 32 : 30, headerBadgeText.implicitWidth + 12)
-                        Layout.preferredHeight: root.reui ? 28 : 26
+                        Layout.preferredWidth: Math.max(root.t3 ? 34 : (root.reui ? 32 : 30), headerBadgeText.implicitWidth + 12)
+                        Layout.preferredHeight: root.t3 ? 30 : (root.reui ? 28 : 26)
                         radius: root.reui ? Math.min(8, root.controlRadius) : root.keyRadius
                         color: root.t3
-                               ? (headerBadgeHover.hovered ? theme.pill : "transparent")
+                               ? (headerBadgeHover.hovered ? theme.selection : "transparent")
                                : (root.reui
                                    ? (headerBadgeHover.hovered ? theme.pill : theme.background)
                                    : (headerBadgeHover.hovered ? theme.pill : theme.surfaceElevated))
@@ -498,10 +498,10 @@ Window {
                     Rectangle {
                         objectName: "settingsHeaderButton"
                         Layout.alignment: Qt.AlignVCenter
-                        Layout.preferredWidth: root.reui ? 28 : 26
-                        Layout.preferredHeight: root.reui ? 28 : 26
+                        Layout.preferredWidth: root.t3 ? 30 : (root.reui ? 28 : 26)
+                        Layout.preferredHeight: root.t3 ? 30 : (root.reui ? 28 : 26)
                         radius: root.reui ? Math.min(8, root.controlRadius) : root.keyRadius
-                        color: settingsBtnHover.hovered ? theme.pill : "transparent"
+                        color: settingsBtnHover.hovered ? (root.t3 ? theme.selection : theme.pill) : "transparent"
                         border.color: settingsBtnHover.hovered ? (root.t3 ? "transparent" : (root.reui ? theme.border : theme.pillBorder)) : "transparent"
                         border.width: 1
 
@@ -523,7 +523,7 @@ Window {
                             textFormat: Text.PlainText
                             color: settingsBtnHover.hovered ? theme.foregroundBright : (root.t3 ? theme.dim : (root.reui ? theme.muted : theme.dim))
                             font.family: root.reui ? theme.uiFontFamily : theme.monoFontFamily
-                            font.pixelSize: 14
+                            font.pixelSize: root.t3 ? 15 : 14
                         }
                     }
                 }

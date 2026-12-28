@@ -84,7 +84,7 @@ For live focus/visibility checks, run `docs/HYPRLAND-CHECKLIST.md`; memory/laten
 Profile behavior (`theme.t3`, implemented in `Main.qml` and `SettingsView.qml`):
 
 - Single clean `#0a0a0a` window surface with a 1px `#191919` border and 12px window radius (the ReUI double-hairline frame is skipped).
-- Search/composer shell sits borderless on `#111111` with an 8px radius; no focus border or halo (the launcher input is always active).
+- Search/composer shell sits borderless on `#111111` with a 12px radius, 48px height inside a 72px header, and 16px inner breathing room; no focus border or halo (the launcher input is always active).
 - Result rows: 36px tall, 6px radius, 13px medium titles, `#818181` metadata, `#1a1b1b` selected fill, `#131313` hover; selected action pill is T3 blue with white text.
 - Navigation labels are sentence case, 12px medium, no wide tracking.
 - Settings sidebar is true black (`#000000`) with a `#191919` divider; cards are `#111111` with `#191919` hairlines; inputs are `#1e1e1e` with focus ring; checked switches and active chips use `#346bf1`.
