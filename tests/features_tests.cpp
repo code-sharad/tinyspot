@@ -272,18 +272,68 @@ private slots:
         const QVector<int> shipHits = EmojiCatalog::search(QStringLiteral("deploy ship"));
         QVERIFY(!shipHits.isEmpty());
 
+        const auto &categories = EmojiCatalog::categories();
+        QCOMPARE(categories.size(), 8);
+        int categorizedTotal = 0;
+        for (const EmojiCategory &cat : categories) {
+            QVERIFY(cat.id && cat.id[0] != '\0');
+            QVERIFY(cat.title && cat.title[0] != '\0');
+            QVERIFY(cat.icon && cat.icon[0] != '\0');
+            QVERIFY(!EmojiCatalog::categoryTitle(QString::fromUtf8(cat.id)).isEmpty());
+            const QVector<int> inCategory = EmojiCatalog::search({}, 500, QString::fromUtf8(cat.id));
+            QVERIFY(!inCategory.isEmpty());
+            categorizedTotal += inCategory.size();
+            for (int idx : inCategory)
+                QCOMPARE(QString::fromUtf8(all.at(idx).category), QString::fromUtf8(cat.id));
+        }
+        QCOMPARE(categorizedTotal, all.size());
+
         Backend backend(QStringLiteral("software"), Backend::Mode::Sample);
         backend.setQuery(QStringLiteral("em"));
         QVERIFY(backend.emojiMode());
-        QVERIFY(backend.resultCount() >= 100);
+        QCOMPARE(backend.emojiCategory(), QStringLiteral("Smileys"));
+        QCOMPARE(backend.emojiCategoryTitle(), QStringLiteral("Smileys & emotion"));
+        QVERIFY(!backend.emojiSearchActive());
+        QVERIFY(backend.resultCount() >= 60);
         QCOMPARE(backend.selectedEntryKind(), QStringLiteral("EMOJI"));
+        QCOMPARE(backend.emojiGridColumns(), 8);
+        QCOMPARE(backend.emojiCategories().size(), 8);
+        for (const QVariant &v : backend.results())
+            QCOMPARE(v.toMap().value(QStringLiteral("subtitle")).toString(), QStringLiteral("Smileys"));
 
         backend.setQuery(QStringLiteral("em rocket"));
         QVERIFY(backend.emojiMode());
+        QVERIFY(backend.emojiSearchActive());
         QVERIFY(backend.resultCount() >= 1);
         QCOMPARE(backend.selectedEntryTitle(), QStringLiteral("Rocket"));
         backend.activate();
         QCOMPARE(backend.lastOutcome().endsWith(QLatin1String(":copy-emoji")), true);
+
+        // Frequently used emojis are available as a category without duplicating labels in the grid.
+        const QVariantList freq = backend.frequentEmojis();
+        QVERIFY(!freq.isEmpty());
+        QCOMPARE(freq.first().toMap().value(QStringLiteral("label")).toString(), QStringLiteral("Rocket"));
+        backend.setQuery(QStringLiteral("em"));
+        QVERIFY(!backend.emojiSearchActive());
+        backend.selectEmojiCategory(QStringLiteral("Frequent"));
+        QVERIFY(!backend.emojiSearchActive());
+        QCOMPARE(backend.emojiCategory(), QStringLiteral("Frequent"));
+        QCOMPARE(backend.emojiCategoryTitle(), QStringLiteral("Frequently used"));
+        QCOMPARE(backend.resultCount(), freq.size());
+        QCOMPARE(backend.selectedEntryTitle(), QStringLiteral("Rocket"));
+
+        // Selecting a category while searching clears the search back to that category.
+        backend.setQuery(QStringLiteral("em rocket"));
+        QVERIFY(backend.emojiSearchActive());
+        backend.selectEmojiCategory(QStringLiteral("Travel"));
+        QCOMPARE(backend.query(), QStringLiteral("em "));
+        QVERIFY(!backend.emojiSearchActive());
+        QCOMPARE(backend.emojiCategory(), QStringLiteral("Travel"));
+        QCOMPARE(backend.emojiCategoryTitle(), QStringLiteral("Travel & places"));
+        QVERIFY(backend.resultCount() >= 10);
+        QCOMPARE(backend.selectedEntryTitle(), QStringLiteral("Rocket"));
+        backend.setEmojiCategory(QStringLiteral("NoSuchCategory"));
+        QCOMPARE(backend.emojiCategory(), QStringLiteral("Travel"));
     }
 
     void settingsPersistenceRoundTrip() {

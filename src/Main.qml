@@ -17,6 +17,21 @@ Window {
     readonly property int pillRadius: Math.max(0, Math.min(6, cardRadius > 0 ? cardRadius - 6 : 0))
     readonly property int keyRadius: Math.max(0, Math.min(6, cardRadius > 0 ? cardRadius - 6 : 0))
     readonly property int rowHeight: backend.compactRows ? 32 : 38
+    readonly property var emojiCategoryTabs: {
+        const tabs = []
+        if (backend.frequentEmojis.length > 0) {
+            tabs.push({
+                id: "Frequent",
+                title: "Frequently used",
+                icon: "\u{F02DA}",
+                count: backend.frequentEmojis.length
+            })
+        }
+        const cats = backend.emojiCategories
+        for (let i = 0; i < cats.length; ++i)
+            tabs.push(cats[i])
+        return tabs
+    }
 
     function focusSearch() {
         searchInput.forceActiveFocus()
@@ -458,38 +473,120 @@ Window {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
 
-                // Main Results View (ListView normally, 5-col GridView in emoji mode)
+                // Main Results View (ListView normally, icon category tabs + dense emoji grid in emoji mode)
                 Item {
                     anchors.fill: parent
                     visible: !backend.actionsOpen
 
-                    // Emoji Grid Header
+                    // Emoji category tabs (icon-only, with hairline below)
                     Item {
-                        visible: backend.emojiMode && backend.resultCount > 0
+                        id: emojiCategoryBar
+                        objectName: "emojiCategoryBar"
+                        visible: backend.emojiMode
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.top: parent.top
-                        anchors.topMargin: 8
+                        height: 42
+
+                        Row {
+                            anchors.centerIn: parent
+                            spacing: 6
+
+                            Repeater {
+                                model: root.emojiCategoryTabs
+
+                                delegate: Item {
+                                    id: emojiCategoryTab
+                                    required property var modelData
+                                    readonly property bool active: !backend.emojiSearchActive && backend.emojiCategory === modelData.id
+
+                                    width: 42
+                                    height: 38
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        anchors.topMargin: 3
+                                        anchors.bottomMargin: 5
+                                        radius: root.rowRadius
+                                        color: emojiCategoryTab.active
+                                               ? theme.selection
+                                               : (catHover.hovered ? theme.selectionHover : "transparent")
+                                        border.width: emojiCategoryTab.active ? 1 : 0
+                                        border.color: theme.borderSubtle
+                                    }
+
+                                    HoverHandler {
+                                        id: catHover
+                                        cursorShape: Qt.PointingHandCursor
+                                    }
+                                    TapHandler {
+                                        onTapped: {
+                                            backend.selectEmojiCategory(modelData.id)
+                                            root.focusSearch()
+                                        }
+                                    }
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        anchors.verticalCenterOffset: -2
+                                        text: emojiCategoryTab.modelData.icon
+                                        textFormat: Text.PlainText
+                                        color: emojiCategoryTab.active
+                                               ? theme.foregroundBright
+                                               : (catHover.hovered ? theme.foreground : theme.muted)
+                                        font.family: theme.monoFontFamily
+                                        font.pixelSize: 18
+                                    }
+
+                                    Rectangle {
+                                        visible: emojiCategoryTab.active
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        anchors.bottom: parent.bottom
+                                        width: 20
+                                        height: 2
+                                        radius: 1
+                                        color: theme.accent
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            height: 1
+                            color: theme.borderSubtle
+                        }
+                    }
+
+                    // Selected category title / search context row
+                    Item {
+                        id: emojiSectionHeader
+                        visible: backend.emojiMode
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: emojiCategoryBar.bottom
                         anchors.leftMargin: 18
                         anchors.rightMargin: 18
-                        height: 16
+                        height: 28
 
                         Text {
+                            objectName: "emojiSectionTitle"
                             anchors.left: parent.left
                             anchors.verticalCenter: parent.verticalCenter
-                            text: "EMOJIS · " + backend.resultCount
+                            text: backend.emojiSearchActive ? "Search results" : backend.emojiCategoryTitle
                             textFormat: Text.PlainText
-                            color: theme.dim
+                            color: theme.muted
                             font.family: theme.uiFontFamily
-                            font.pixelSize: 10
+                            font.pixelSize: 12
                             font.weight: Font.Medium
-                            font.letterSpacing: 0.7
                         }
 
                         Text {
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
-                            text: "← ↑ ↓ → to select · enter to copy"
+                            text: backend.resultCount + (backend.resultCount === 1 ? " emoji" : " emojis")
                             textFormat: Text.PlainText
                             color: theme.dim
                             font.family: theme.uiFontFamily
@@ -497,23 +594,40 @@ Window {
                         }
                     }
 
-                    // 5-Column Emoji GridView with labels
+                    // Dense 8-column emoji grid; labels appear in the bottom preview bar on hover
                     GridView {
                         id: emojiGrid
                         objectName: "emojiGrid"
-                        anchors.fill: parent
-                        anchors.topMargin: 28
-                        anchors.bottomMargin: 8
-                        anchors.leftMargin: 12
-                        anchors.rightMargin: 12
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: emojiSectionHeader.bottom
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: 6
+                        anchors.leftMargin: 8
+                        anchors.rightMargin: 8
                         clip: true
                         model: backend.emojiMode ? backend.results : []
                         currentIndex: backend.selectedIndex
                         cellWidth: Math.floor(width / backend.emojiGridColumns)
-                        cellHeight: 80
+                        cellHeight: 56
                         boundsBehavior: Flickable.StopAtBounds
                         highlightMoveDuration: 0
                         visible: backend.emojiMode && backend.resultCount > 0
+
+                        property int hoveredIndex: -1
+                        property string hoveredGlyph: ""
+                        property string hoveredLabel: ""
+
+                        function clearHover() {
+                            hoveredIndex = -1
+                            hoveredGlyph = ""
+                            hoveredLabel = ""
+                        }
+
+                        Connections {
+                            target: backend
+                            function onResultsChanged() { emojiGrid.clearHover() }
+                        }
 
                         onCurrentIndexChanged: {
                             if (visible && currentIndex >= 0 && currentIndex < count)
@@ -530,50 +644,42 @@ Window {
                             height: emojiGrid.cellHeight
 
                             Rectangle {
-                                anchors.fill: parent
-                                anchors.margins: 4
-                                radius: root.rowRadius
+                                anchors.centerIn: parent
+                                width: Math.max(32, Math.min(48, emojiGrid.cellWidth - 8))
+                                height: 46
+                                radius: root.rowRadius > 0 ? root.rowRadius + 2 : 0
                                 color: emojiCell.isSelected
                                        ? theme.selection
                                        : (emHover.hovered ? theme.selectionHover : "transparent")
                                 border.width: emojiCell.isSelected ? 1 : 0
                                 border.color: emojiCell.isSelected ? theme.accentBorder : "transparent"
+                            }
 
-                                HoverHandler {
-                                    id: emHover
-                                    cursorShape: Qt.PointingHandCursor
-                                }
-                                TapHandler {
-                                    onTapped: backend.activateIndex(emojiCell.index)
-                                }
-
-                                ColumnLayout {
-                                    anchors.fill: parent
-                                    anchors.margins: 6
-                                    spacing: 4
-
-                                    Text {
-                                        Layout.alignment: Qt.AlignHCenter | Qt.AlignVCenter
-                                        text: emojiCell.modelData.icon
-                                        textFormat: Text.PlainText
-                                        font.family: "Noto Color Emoji"
-                                        font.pixelSize: 28
-                                        horizontalAlignment: Text.AlignHCenter
-                                        verticalAlignment: Text.AlignVCenter
-                                    }
-
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: emojiCell.modelData.primaryTitle
-                                        textFormat: Text.PlainText
-                                        color: emojiCell.isSelected ? theme.foregroundBright : theme.muted
-                                        font.family: theme.uiFontFamily
-                                        font.pixelSize: 11
-                                        font.weight: emojiCell.isSelected ? Font.Medium : Font.Normal
-                                        horizontalAlignment: Text.AlignHCenter
-                                        elide: Text.ElideRight
+                            HoverHandler {
+                                id: emHover
+                                cursorShape: Qt.PointingHandCursor
+                                onHoveredChanged: {
+                                    if (hovered) {
+                                        emojiGrid.hoveredIndex = emojiCell.index
+                                        emojiGrid.hoveredGlyph = emojiCell.modelData.icon
+                                        emojiGrid.hoveredLabel = emojiCell.modelData.primaryTitle
+                                    } else if (emojiGrid.hoveredIndex === emojiCell.index) {
+                                        emojiGrid.clearHover()
                                     }
                                 }
+                            }
+                            TapHandler {
+                                onTapped: backend.activateIndex(emojiCell.index)
+                            }
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: emojiCell.modelData.icon
+                                textFormat: Text.PlainText
+                                font.family: "Noto Color Emoji"
+                                font.pixelSize: 28
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
                             }
                         }
                     }
@@ -583,9 +689,9 @@ Window {
                         visible: backend.emojiMode && emojiGrid.contentHeight > emojiGrid.height + 2
                         anchors.right: parent.right
                         anchors.rightMargin: 3
-                        y: emojiGrid.visibleArea.yPosition * emojiGrid.height + 28
+                        y: emojiGrid.y + emojiGrid.visibleArea.yPosition * emojiGrid.height
                         width: 3
-                        height: Math.max(24, emojiGrid.visibleArea.heightRatio * emojiGrid.height - 12)
+                        height: Math.max(24, emojiGrid.visibleArea.heightRatio * emojiGrid.height - 8)
                         radius: 2
                         color: theme.dim
                         opacity: 0.45
@@ -1067,15 +1173,83 @@ Window {
 
             // Whisper hairline above footer
             Rectangle {
-                visible: backend.showFooterHints
+                visible: backend.showFooterHints || (backend.emojiMode && !backend.actionsOpen)
                 Layout.fillWidth: true
                 Layout.preferredHeight: 1
                 color: theme.borderSubtle
             }
 
+            // Emoji hover / selection preview bar (replaces key hints while picking emoji)
+            Item {
+                id: emojiPreviewBar
+                objectName: "emojiPreviewBar"
+                readonly property bool hasHover: emojiGrid.hoveredIndex >= 0 && emojiGrid.hoveredLabel.length > 0
+                readonly property bool hasSelection: backend.resultCount > 0 && backend.selectedIndex >= 0 && backend.selectedIndex < backend.results.length
+                readonly property string previewGlyph: hasHover ? emojiGrid.hoveredGlyph : (hasSelection ? backend.selectedEntryIcon : "")
+                readonly property string previewLabel: hasHover ? emojiGrid.hoveredLabel : (hasSelection ? backend.selectedEntryTitle : "")
+
+                visible: backend.emojiMode && !backend.actionsOpen
+                Layout.fillWidth: true
+                Layout.preferredHeight: 46
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 16
+                    anchors.rightMargin: 16
+                    spacing: 11
+
+                    Rectangle {
+                        visible: emojiPreviewBar.previewGlyph.length > 0
+                        Layout.alignment: Qt.AlignVCenter
+                        Layout.preferredWidth: 34
+                        Layout.preferredHeight: 34
+                        radius: root.rowRadius > 0 ? root.rowRadius + 2 : 0
+                        color: theme.surface
+                        border.color: theme.borderSubtle
+                        border.width: 1
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: emojiPreviewBar.previewGlyph
+                            textFormat: Text.PlainText
+                            font.family: "Noto Color Emoji"
+                            font.pixelSize: 22
+                        }
+                    }
+
+                    Text {
+                        objectName: "emojiPreviewLabel"
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        text: emojiPreviewBar.previewLabel.length > 0 ? emojiPreviewBar.previewLabel : "No matching emoji"
+                        textFormat: Text.PlainText
+                        color: emojiPreviewBar.previewLabel.length > 0 ? theme.foregroundBright : theme.dim
+                        font.family: theme.uiFontFamily
+                        font.pixelSize: 13
+                        font.weight: Font.Medium
+                        elide: Text.ElideRight
+                    }
+
+                    RowLayout {
+                        visible: emojiPreviewBar.hasSelection
+                        Layout.alignment: Qt.AlignVCenter
+                        spacing: 6
+
+                        KeyCap { label: "\u{F0311}" }
+                        Text {
+                            text: "copy"
+                            textFormat: Text.PlainText
+                            color: theme.dim
+                            font.family: theme.uiFontFamily
+                            font.pixelSize: 12
+                        }
+                    }
+                }
+            }
+
             // ── Calm Monochrome Keycap Footer (inspired by reference bar) ──
             Item {
-                visible: backend.showFooterHints
+                visible: backend.showFooterHints && !(backend.emojiMode && !backend.actionsOpen)
                 Layout.fillWidth: true
                 Layout.preferredHeight: 42
 

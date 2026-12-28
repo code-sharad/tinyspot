@@ -33,6 +33,11 @@ class Backend : public QObject {
     Q_PROPERTY(bool clipboardMode READ clipboardMode NOTIFY resultsChanged)
     Q_PROPERTY(bool emojiMode READ emojiMode NOTIFY resultsChanged)
     Q_PROPERTY(int emojiGridColumns READ emojiGridColumns CONSTANT)
+    Q_PROPERTY(QVariantList emojiCategories READ emojiCategories CONSTANT)
+    Q_PROPERTY(QString emojiCategory READ emojiCategory WRITE setEmojiCategory NOTIFY resultsChanged)
+    Q_PROPERTY(QString emojiCategoryTitle READ emojiCategoryTitle NOTIFY resultsChanged)
+    Q_PROPERTY(bool emojiSearchActive READ emojiSearchActive NOTIFY resultsChanged)
+    Q_PROPERTY(QVariantList frequentEmojis READ frequentEmojis NOTIFY usageChanged)
     Q_PROPERTY(bool bookmarksScanning READ bookmarksScanning NOTIFY bookmarksChanged)
     Q_PROPERTY(int bookmarkCount READ bookmarkCount NOTIFY bookmarksChanged)
     Q_PROPERTY(bool filesScanning READ filesScanning NOTIFY filesChanged)
@@ -123,7 +128,13 @@ public:
     bool fileMode() const { return m_fileMode; }
     bool clipboardMode() const { return m_clipboardMode; }
     bool emojiMode() const { return m_emojiMode; }
-    int emojiGridColumns() const { return 5; }
+    int emojiGridColumns() const { return 8; }
+    QVariantList emojiCategories() const;
+    QString emojiCategory() const { return m_emojiCategory; }
+    QString emojiCategoryTitle() const;
+    bool emojiSearchActive() const { return m_emojiSearchActive; }
+    void setEmojiCategory(const QString &category);
+    QVariantList frequentEmojis() const;
     bool bookmarksScanning() const { return m_bookmarksScanning; }
     int bookmarkCount() const { return static_cast<int>(m_bookmarks.size()); }
     bool filesScanning() const { return m_filesScanning; }
@@ -278,6 +289,7 @@ public:
     Q_INVOKABLE void enterFileMode();
     Q_INVOKABLE void enterClipboardMode();
     Q_INVOKABLE void enterEmojiMode();
+    Q_INVOKABLE void selectEmojiCategory(const QString &category);
     Q_INVOKABLE void clearActiveQuery();
     Q_INVOKABLE void backspaceWord();
     Q_INVOKABLE void appendNormalizedText(const QString &text);
@@ -382,6 +394,8 @@ private:
     bool m_clipboardLoaded = false;
     bool m_clipboardMode = false;
     bool m_emojiMode = false;
+    bool m_emojiSearchActive = false;
+    QString m_emojiCategory = QStringLiteral("Smileys");
 
     QVector<Entry> m_transientEntries;
     QVector<Entry> m_entries;

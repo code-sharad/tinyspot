@@ -326,12 +326,34 @@ const QVector<EmojiEntry> &EmojiCatalog::all() {
     return kEmojis;
 }
 
+const QVector<EmojiCategory> &EmojiCatalog::categories() {
+    static const QVector<EmojiCategory> kCategories = {
+        {"Smileys", "Smileys & emotion", "\U000F01F5"},
+        {"Gestures", "Hands & gestures", "\U000F0E47"},
+        {"Nature", "Animals & nature", "\U000F032A"},
+        {"Food", "Food & drink", "\U000F0176"},
+        {"Travel", "Travel & places", "\U000F010B"},
+        {"Tech", "Tech & objects", "\U000F0336"},
+        {"Hearts", "Hearts & love", "\U000F02D5"},
+        {"Symbols", "Symbols & flags", "\U000F023D"},
+    };
+    return kCategories;
+}
+
+QString EmojiCatalog::categoryTitle(const QString &categoryId) {
+    for (const EmojiCategory &cat : categories()) {
+        if (categoryId == QLatin1String(cat.id))
+            return QString::fromUtf8(cat.title);
+    }
+    return {};
+}
+
 QString EmojiCatalog::stableId(const char *emojiUtf8) {
     const QByteArray hash = QCryptographicHash::hash(QByteArray(emojiUtf8), QCryptographicHash::Sha1).toHex().left(12);
     return QStringLiteral("emoji:%1").arg(QString::fromLatin1(hash));
 }
 
-QVector<int> EmojiCatalog::search(const QString &query, int maxResults) {
+QVector<int> EmojiCatalog::search(const QString &query, int maxResults, const QString &category) {
     const auto &items = all();
     QVector<int> out;
     if (maxResults <= 0 || items.isEmpty())
@@ -339,10 +361,11 @@ QVector<int> EmojiCatalog::search(const QString &query, int maxResults) {
 
     const QString trimmed = query.trimmed().toLower();
     if (trimmed.isEmpty()) {
-        const int limit = std::min(maxResults, static_cast<int>(items.size()));
-        out.reserve(limit);
-        for (int i = 0; i < limit; ++i)
-            out.push_back(i);
+        out.reserve(std::min(maxResults, static_cast<int>(items.size())));
+        for (int i = 0; i < items.size() && out.size() < maxResults; ++i) {
+            if (category.isEmpty() || category == QLatin1String(items.at(i).category))
+                out.push_back(i);
+        }
         return out;
     }
 
@@ -356,6 +379,8 @@ QVector<int> EmojiCatalog::search(const QString &query, int maxResults) {
 
     for (int i = 0; i < items.size(); ++i) {
         const EmojiEntry &e = items.at(i);
+        if (!category.isEmpty() && category != QLatin1String(e.category))
+            continue;
         const QString label = QString::fromUtf8(e.label).toLower();
         const QString kw = QString::fromUtf8(e.keywords).toLower();
         const QString cat = QString::fromUtf8(e.category).toLower();

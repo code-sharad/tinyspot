@@ -210,6 +210,39 @@ private slots:
         QCOMPARE(backend.lastOutcome(), QStringLiteral("window:chrome:new-incognito"));
         QVERIFY(!backend.actionsOpen());
 
+        // Emoji mode renders category tabs, an unlabeled grid, and a bottom preview label.
+        backend.resetForOpen();
+        backend.setQuery(QStringLiteral("em "));
+        QVERIFY(backend.emojiMode());
+        auto *grid = win->findChild<QQuickItem *>(QStringLiteral("emojiGrid"));
+        auto *preview = win->findChild<QQuickItem *>(QStringLiteral("emojiPreviewLabel"));
+        auto *categoryBar = win->findChild<QQuickItem *>(QStringLiteral("emojiCategoryBar"));
+        QVERIFY(grid != nullptr);
+        QVERIFY(preview != nullptr);
+        QVERIFY(categoryBar != nullptr);
+        QTRY_COMPARE(preview->property("text").toString(), backend.selectedEntryTitle());
+        QTRY_VERIFY(grid->width() > 0 && grid->height() > 0);
+
+        // Hovering a different emoji updates the bottom label without changing keyboard selection.
+        const QPointF secondCellCenter(grid->width() / backend.emojiGridColumns() * 1.5, 28);
+        QTest::mouseMove(win, grid->mapToScene(secondCellCenter).toPoint());
+        const QString secondTitle = backend.results().at(1).toMap().value(QStringLiteral("title")).toString();
+        QTRY_COMPARE(preview->property("text").toString(), secondTitle);
+
+        // Switching category updates the grid and the bottom preview falls back to the selection.
+        backend.selectEmojiCategory(QStringLiteral("Travel"));
+        QTRY_COMPARE(preview->property("text").toString(), QStringLiteral("Rocket"));
+        QCOMPARE(backend.selectedEntryTitle(), QStringLiteral("Rocket"));
+
+        // Copying an emoji populates the dynamic "Frequently used" category tab.
+        backend.setQuery(QStringLiteral("em rocket"));
+        backend.activate();
+        backend.resetForOpen();
+        backend.setQuery(QStringLiteral("em "));
+        backend.selectEmojiCategory(QStringLiteral("Frequent"));
+        QCOMPARE(backend.emojiCategory(), QStringLiteral("Frequent"));
+        QTRY_COMPARE(preview->property("text").toString(), QStringLiteral("Rocket"));
+
         qInstallMessageHandler(g_prevHandler);
         QCOMPARE(g_qmlWarnings, 0);
     }
