@@ -310,6 +310,7 @@ private slots:
         QVERIFY(topLeft.y() >= 8.0);
         QVERIFY(bottomRight.x() <= win->width() - 8.0);
         QVERIFY(bottomRight.y() <= win->height() - 8.0);
+        QVERIFY(qAbs(bottomRight.x() - (win->width() - 8.0)) < 1.0);
 
         QStringList rowTitles;
         const QVariantList rows = win->property("optionsRows").toList();
@@ -319,6 +320,10 @@ private slots:
                                       QStringLiteral("Emoji & symbols"), QStringLiteral("Clipboard history"),
                                       QStringLiteral("Search bookmarks"), QStringLiteral("Search Google")}) {
             QVERIFY2(rowTitles.contains(needle), qPrintable(needle));
+        }
+        for (const QString &unneeded : {QStringLiteral("Refresh index"), QStringLiteral("Reset ranking"),
+                                        QStringLiteral("Keyboard")}) {
+            QVERIFY2(!rowTitles.contains(unneeded), qPrintable(unneeded));
         }
 
         qInstallMessageHandler(g_prevHandler);
@@ -385,9 +390,15 @@ private slots:
         QTest::keyClick(win, Qt::Key_Escape);
         QCOMPARE(dismissed, 1);
 
-        // Ctrl+K opens the unified Options panel with its own search field.
+        auto *resultList = win->findChild<QQuickItem *>(QStringLiteral("resultList"));
+        QVERIFY(resultList != nullptr);
+        QVERIFY(resultList->property("interactive").toBool());
+
+        // Ctrl+K opens the unified Options panel with its own search field and
+        // pauses the background list so wheel events only scroll the panel.
         QTest::keyClick(win, Qt::Key_K, Qt::ControlModifier);
         QTRY_VERIFY(win->property("optionsOpen").toBool());
+        QVERIFY(!resultList->property("interactive").toBool());
         auto *optionsInput = win->findChild<QQuickItem *>(QStringLiteral("optionsSearchInput"));
         auto *optionsList = win->findChild<QQuickItem *>(QStringLiteral("optionsList"));
         auto *optionsPopover = win->findChild<QQuickItem *>(QStringLiteral("optionsPopover"));
@@ -407,6 +418,7 @@ private slots:
         QVERIFY(win->property("optionsOpen").toBool());
         QTest::keyClick(win, Qt::Key_Escape);
         QTRY_VERIFY(!win->property("optionsOpen").toBool());
+        QTRY_VERIFY(resultList->property("interactive").toBool());
 
         auto clickItemCenter = [&](QQuickItem *item) {
             const QPointF pt = item->mapToScene(QPointF(item->width() / 2.0, item->height() / 2.0));
@@ -415,8 +427,6 @@ private slots:
 
         // Result rows scroll inside a clipped viewport between the header and footer
         // strip so scrolled rows cannot draw over the search field.
-        auto *resultList = win->findChild<QQuickItem *>(QStringLiteral("resultList"));
-        QVERIFY(resultList != nullptr);
         QCOMPARE(resultList->y(), win->property("headerExtent").toReal());
         QVERIFY(resultList->y() + resultList->height()
                 <= win->height() - win->property("footerReservedHeight").toReal());

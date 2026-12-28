@@ -64,9 +64,7 @@ Window {
 
     readonly property var appMenuItems: {
         const items = [
-            { id: "settings", section: "Launcher", title: "Settings", detail: "Theme, appearance, search sources, shortcuts", iconName: "gear", shortcut: "Ctrl+," },
-            { id: "refresh", section: "Launcher", title: "Refresh index", detail: "Rescan files and browser bookmarks", iconName: "refresh", shortcut: "" },
-            { id: "reset", section: "Launcher", title: "Reset ranking", detail: "Clear learned usage ranking", iconName: "restore", shortcut: "" }
+            { id: "settings", section: "Launcher", title: "Settings", detail: "Theme, appearance, search sources, shortcuts", iconName: "gear", shortcut: "Ctrl+," }
         ]
         if (backend.fileSearchEnabled)
             items.push({ id: "mode:file", section: "Search", title: "Search files", detail: "Find files and folders by name", iconName: "search", shortcut: backend.filePrefix })
@@ -127,25 +125,6 @@ Window {
                         title: String(item.title || ""), detail: String(item.detail || ""),
                         shortcut: String(item.shortcut || ""), iconName: String(item.iconName || "gear") })
         }
-        const help = [
-            { title: "Activate selected result", shortcut: "Enter" },
-            { title: "Next result", shortcut: "Tab" },
-            { title: "Move selection", shortcut: "Up/Down" },
-            { title: "Open options & actions", shortcut: "Ctrl+K" },
-            { title: "Open settings", shortcut: "Ctrl+," },
-            { title: "Clear query / close", shortcut: "Esc" }
-        ]
-        const helpMatches = []
-        for (let i = 0; i < help.length; ++i) {
-            if (root.optionMatches(q, help[i]))
-                helpMatches.push(help[i])
-        }
-        if (helpMatches.length > 0) {
-            rows.push({ type: "header", selectable: false, title: "Keyboard", count: "" })
-            for (let i = 0; i < helpMatches.length; ++i)
-                rows.push({ type: "info", selectable: false, title: helpMatches[i].title,
-                            detail: "", shortcut: helpMatches[i].shortcut, iconName: "" })
-        }
         return rows
     }
 
@@ -154,7 +133,7 @@ Window {
         let h = 0
         for (let i = 0; i < rows.length; ++i) {
             const t = rows[i].type
-            h += t === "header" ? 26 : (t === "info" ? 28 : 42)
+            h += t === "header" ? 26 : 42
         }
         if (rows.length > 1)
             h += rows.length - 1
@@ -966,6 +945,7 @@ Window {
             anchors.topMargin: root.headerExtent
             anchors.bottomMargin: root.footerReservedHeight + 4
             clip: true
+            interactive: !root.anyMenuOpen
             model: !backend.emojiMode ? backend.results : []
             currentIndex: backend.selectedIndex
             boundsBehavior: Flickable.StopAtBounds
@@ -1360,6 +1340,7 @@ Window {
             anchors.leftMargin: root.emojiGridInset
             anchors.rightMargin: 8
             clip: true
+            interactive: !root.anyMenuOpen
             visible: backend.emojiMode && backend.resultCount > 0
             model: backend.emojiMode ? backend.results : []
             currentIndex: backend.selectedIndex
@@ -1866,7 +1847,8 @@ Window {
         MenuSurface {
             id: optionsPopover
             objectName: "optionsPopover"
-            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.right: parent.right
+            anchors.rightMargin: 8
             anchors.bottom: parent.bottom
             anchors.bottomMargin: root.footerReservedHeight + 8
             width: 356
@@ -1958,7 +1940,7 @@ Window {
                 anchors.bottom: parent.bottom
                 anchors.leftMargin: 8
                 anchors.rightMargin: 8
-                anchors.topMargin: 8
+                anchors.topMargin: 0
                 anchors.bottomMargin: 8
                 clip: true
                 spacing: 1
@@ -1970,6 +1952,15 @@ Window {
                 onCurrentIndexChanged: {
                     if (visible && currentIndex >= 0 && currentIndex < count)
                         positionViewAtIndex(currentIndex, ListView.Contain)
+                }
+
+                header: Item {
+                    width: optionsList.width
+                    height: 18
+                }
+                footer: Item {
+                    width: optionsList.width
+                    height: 18
                 }
 
                 delegate: Item {
@@ -2132,6 +2123,35 @@ Window {
                 }
             }
 
+            Rectangle {
+                visible: root.optionsRows.length > 0
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: optionsSearchSeparator.bottom
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
+                height: 18
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: theme.tinyMenuBackground }
+                    GradientStop { position: 1.0; color: "transparent" }
+                }
+            }
+
+            Rectangle {
+                visible: root.optionsRows.length > 0
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
+                anchors.bottomMargin: 8
+                height: 18
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: "transparent" }
+                    GradientStop { position: 1.0; color: theme.tinyMenuBackground }
+                }
+            }
+
             Text {
                 visible: root.optionsRows.length === 0
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -2237,7 +2257,7 @@ Window {
                 anchors.bottom: parent.bottom
                 anchors.leftMargin: 8
                 anchors.rightMargin: 8
-                anchors.topMargin: 8
+                anchors.topMargin: 0
                 anchors.bottomMargin: 8
                 clip: true
                 spacing: 1
