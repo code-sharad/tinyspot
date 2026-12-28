@@ -76,4 +76,12 @@ target_compile_options(tinyspot_polish_tests PRIVATE -Wall -Wextra -Wpedantic)
 target_link_libraries(tinyspot_polish_tests PRIVATE tinyspot_lib Qt6::Test)
 add_test(NAME tinyspot_polish_tests COMMAND tinyspot_polish_tests)
 
+add_executable(tinyspot_interaction_tests
+    tests/interaction_design_tests.cpp
+    src/resources.qrc
+)
+target_compile_options(tinyspot_interaction_tests PRIVATE -Wall -Wextra -Wpedantic)
+target_link_libraries(tinyspot_interaction_tests PRIVATE tinyspot_lib Qt6::Test)
+add_test(NAME tinyspot_interaction_tests COMMAND tinyspot_interaction_tests)
+
 install(TARGETS tinyspot RUNTIME DESTINATION bin)

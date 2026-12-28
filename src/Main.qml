@@ -1654,8 +1654,14 @@ Window {
                         backend.markKeyEventStart()
                         backend.moveSelection(-1)
                     }
-                    Keys.onReturnPressed: backend.activate()
-                    Keys.onEnterPressed: backend.activate()
+                    Keys.onReturnPressed: function(event) {
+                        if (!event.isAutoRepeat)
+                            backend.activate()
+                    }
+                    Keys.onEnterPressed: function(event) {
+                        if (!event.isAutoRepeat)
+                            backend.activate()
+                    }
                     Keys.onPressed: function(event) {
                         if (event.key === Qt.Key_Backspace && !(event.modifiers & Qt.ControlModifier)
                                 && searchInput.text.length === 0 && root.modePrefix().length > 0) {
@@ -1978,16 +1984,32 @@ Window {
                             }
                         }
 
-                        Text {
+                        ColumnLayout {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
-                            text: actRow.modelData.title
-                            textFormat: Text.PlainText
-                            color: theme.tinyTextPrimary
-                            font.family: theme.uiFontFamily
-                            font.pixelSize: 13
-                            font.weight: Font.Normal
-                            elide: Text.ElideRight
+                            spacing: 0
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: actRow.modelData.title
+                                textFormat: Text.PlainText
+                                color: theme.tinyTextPrimary
+                                font.family: theme.uiFontFamily
+                                font.pixelSize: 13
+                                font.weight: Font.Normal
+                                elide: Text.ElideRight
+                            }
+
+                            Text {
+                                visible: String(actRow.modelData.detail || "").length > 0
+                                Layout.fillWidth: true
+                                text: actRow.modelData.detail || ""
+                                textFormat: Text.PlainText
+                                color: theme.tinyTextSecondary
+                                font.family: theme.uiFontFamily
+                                font.pixelSize: 11
+                                elide: Text.ElideRight
+                            }
                         }
 
                         ShortcutCaps {
@@ -2067,8 +2089,14 @@ Window {
                         backend.markKeyEventStart()
                         backend.moveSelection(1)
                     }
-                    Keys.onReturnPressed: backend.activate()
-                    Keys.onEnterPressed: backend.activate()
+                    Keys.onReturnPressed: function(event) {
+                        if (!event.isAutoRepeat)
+                            backend.activate()
+                    }
+                    Keys.onEnterPressed: function(event) {
+                        if (!event.isAutoRepeat)
+                            backend.activate()
+                    }
                     Keys.onPressed: function(event) {
                         if (event.key === Qt.Key_Backspace && (event.modifiers & Qt.ControlModifier)) {
                             backend.markKeyEventStart()
@@ -2156,8 +2184,14 @@ Window {
                     }
                     Keys.onUpPressed: root.moveOptionSelection(-1)
                     Keys.onDownPressed: root.moveOptionSelection(1)
-                    Keys.onReturnPressed: root.activateOptionRow(root.optionsSelected)
-                    Keys.onEnterPressed: root.activateOptionRow(root.optionsSelected)
+                    Keys.onReturnPressed: function(event) {
+                        if (!event.isAutoRepeat)
+                            root.activateOptionRow(root.optionsSelected)
+                    }
+                    Keys.onEnterPressed: function(event) {
+                        if (!event.isAutoRepeat)
+                            root.activateOptionRow(root.optionsSelected)
+                    }
                     Keys.onPressed: function(event) {
                         if (event.key === Qt.Key_Backspace && (event.modifiers & Qt.ControlModifier)) {
                             root.optionsQuery = ""
@@ -2167,14 +2201,6 @@ Window {
                                 root.focusOptionsSearch()
                             })
                             event.accepted = true
-                        } else if ((event.modifiers & Qt.AltModifier)
-                                   && !(event.modifiers & (Qt.ControlModifier | Qt.MetaModifier))
-                                   && event.key >= Qt.Key_A && event.key <= Qt.Key_Z) {
-                            const letter = String.fromCharCode(event.key)
-                            if (backend.triggerActionShortcut(letter)) {
-                                root.optionsOpen = false
-                                event.accepted = true
-                            }
                         }
                     }
                 }
@@ -2494,8 +2520,14 @@ Window {
                         if (n > 0)
                             root.emojiMenuSelected = (root.emojiMenuSelected + 1) % n
                     }
-                    Keys.onReturnPressed: root.selectEmojiMenuIndex(root.emojiMenuSelected)
-                    Keys.onEnterPressed: root.selectEmojiMenuIndex(root.emojiMenuSelected)
+                    Keys.onReturnPressed: function(event) {
+                        if (!event.isAutoRepeat)
+                            root.selectEmojiMenuIndex(root.emojiMenuSelected)
+                    }
+                    Keys.onEnterPressed: function(event) {
+                        if (!event.isAutoRepeat)
+                            root.selectEmojiMenuIndex(root.emojiMenuSelected)
+                    }
                 }
             }
 

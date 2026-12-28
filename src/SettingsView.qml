@@ -2051,8 +2051,13 @@ Item {
         Rectangle {
             id: statusNote
             objectName: "settingsStatusNote"
-            readonly property string message: backend.prefixError.length > 0 ? backend.prefixError : settingsRoot.systemApplyNote
+            readonly property string message: backend.prefixError.length > 0
+                                               ? backend.prefixError
+                                               : (backend.settingsSaveError.length > 0
+                                                  ? backend.settingsSaveError
+                                                  : settingsRoot.systemApplyNote)
             readonly property bool isError: backend.prefixError.length > 0
+                                            || backend.settingsSaveError.length > 0
             visible: message.length > 0
             anchors.left: parent.left
             anchors.right: parent.right
