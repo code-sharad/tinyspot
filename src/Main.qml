@@ -82,6 +82,7 @@ Window {
 
     property bool optionsOpen: false
     property bool emojiMenuOpen: false
+    property bool emojiJumping: false
     property var settingsViewRef: null
     property string optionsQuery: ""
     property string emojiMenuQuery: ""
@@ -184,6 +185,41 @@ Window {
                 out.push(emojiMenuItems[i])
         }
         return out
+    }
+
+    readonly property var emojiSectionGroups: {
+        if (!root.emojiGridMode)
+            return []
+        const secs = backend.emojiSections
+        const res = backend.results
+        const groups = []
+        for (let s = 0; s < secs.length; ++s) {
+            const sec = secs[s]
+            const start = sec.startIndex
+            const count = sec.count
+            if (count <= 0)
+                continue
+            const end = Math.min(res.length, start + count)
+            const items = []
+            for (let i = start; i < end; ++i) {
+                const entry = res[i]
+                items.push({
+                    index: i,
+                    icon: entry.icon,
+                    primaryTitle: entry.primaryTitle
+                })
+            }
+            if (items.length > 0) {
+                groups.push({
+                    id: sec.id,
+                    title: sec.title,
+                    count: items.length,
+                    isFirst: groups.length === 0,
+                    items: items
+                })
+            }
+        }
+        return groups
     }
 
     readonly property int emojiMenuRowHeight: 29
@@ -637,6 +673,100 @@ Window {
             backend.enterGoogleMode()
             Qt.callLater(root.focusSearch)
         }
+    }
+
+    function emojiHeaderRowIndex(sectionId) {
+        const secs = backend.emojiSections
+        for (let i = 0; i < secs.length; ++i) {
+            if (secs[i].id === sectionId)
+                return i
+        }
+        return -1
+    }
+
+    function emojiSectionY(sectionId) {
+        const idx = root.emojiHeaderRowIndex(sectionId)
+        if (idx < 0 || idx >= emojiSectionsRepeater.count)
+            return -1
+        const item = emojiSectionsRepeater.itemAt(idx)
+        return item ? item.y : -1
+    }
+
+    function emojiSelectionItem() {
+        return emojiGrid.selectedCellItem
+    }
+
+    function jumpEmojiGridToCategory(sectionId) {
+        if (!root.emojiGridMode)
+            return
+        root.emojiJumping = true
+        emojiGrid.clearHover()
+        Qt.callLater(function() {
+            if (!root.emojiGridMode) {
+                root.emojiJumping = false
+                return
+            }
+            const y = root.emojiSectionY(sectionId)
+            if (y >= 0) {
+                const maxY = Math.max(0, emojiGrid.contentHeight - emojiGrid.height)
+                emojiGrid.contentY = Math.min(maxY, Math.max(0, y))
+            }
+            emojiGrid.clearHover()
+            Qt.callLater(function() {
+                emojiGrid.clearHover()
+                root.emojiJumping = false
+            })
+        })
+    }
+
+    function syncEmojiSelectionVisible() {
+        if (!root.emojiGridMode || root.emojiJumping)
+            return
+        Qt.callLater(function() {
+            if (!root.emojiGridMode || root.emojiJumping)
+                return
+            const cell = emojiGrid.selectedCellItem
+            if (!cell)
+                return
+            const top = cell.mapToItem(emojiSectionsColumn, 0, 0).y
+            const bottom = top + cell.height
+            const viewTop = emojiGrid.contentY
+            const viewBottom = viewTop + emojiGrid.height
+            if (backend.selectedIndex < backend.emojiGridColumns) {
+                emojiGrid.contentY = 0
+            } else if (top < viewTop) {
+                emojiGrid.contentY = Math.max(0, top)
+            } else if (bottom > viewBottom) {
+                const maxY = Math.max(0, emojiGrid.contentHeight - emojiGrid.height)
+                emojiGrid.contentY = Math.min(maxY, bottom - emojiGrid.height)
+            }
+        })
+    }
+
+    function syncEmojiCategoryFromScroll() {
+        if (!root.emojiGridMode || root.emojiJumping || root.emojiMenuOpen)
+            return
+        const n = emojiSectionsRepeater.count
+        if (n === 0)
+            return
+        const probeY = Math.max(0, emojiGrid.contentY) + 12
+        let foundId = ""
+        for (let i = 0; i < n; ++i) {
+            const item = emojiSectionsRepeater.itemAt(i)
+            if (!item)
+                continue
+            if (item.y <= probeY)
+                foundId = item.sectionId
+            else
+                break
+        }
+        if (foundId.length === 0) {
+            const first = emojiSectionsRepeater.itemAt(0)
+            if (first)
+                foundId = first.sectionId
+        }
+        if (foundId.length > 0 && foundId !== backend.emojiCategory)
+            backend.emojiCategory = foundId
     }
 
     function moveEmojiMenuSelection(delta) {
@@ -1414,10 +1544,12 @@ Window {
             anchors.right: parent.right
             anchors.top: parent.top
             anchors.bottom: parent.bottom
-            anchors.topMargin: root.headerExtent + 30
+            anchors.topMargin: root.headerExtent + 4
             anchors.bottomMargin: root.footerReservedHeight + 8
             anchors.leftMargin: root.emojiGridInset
             anchors.rightMargin: 8
+            contentWidth: width
+            contentHeight: emojiSectionsColumn.implicitHeight
             layer.enabled: visible && (!atYBeginning || !atYEnd)
             layer.sourceRect: emojiGridFade.sourceRect
             layer.effect: emojiGridFade.effect
@@ -1425,12 +1557,9 @@ Window {
             clip: true
             interactive: !root.anyMenuOpen
             visible: root.emojiGridMode && backend.resultCount > 0
-            model: root.emojiGridMode ? backend.results : []
-            currentIndex: backend.selectedIndex
-            cellWidth: width / backend.emojiGridColumns
-            cellHeight: cellWidth
             boundsBehavior: Flickable.StopAtBounds
-            highlightMoveDuration: 0
+            readonly property real cellWidth: width / backend.emojiGridColumns
+            property Item selectedCellItem: null
 
             WheelScroll { flickable: emojiGrid }
 
@@ -1438,6 +1567,7 @@ Window {
                 if (root.scrollReady) {
                     root.emojiScrollActive = true
                     emojiScrollThumbTimer.restart()
+                    root.syncEmojiCategoryFromScroll()
                 }
             }
             onMovementStarted: {
@@ -1459,81 +1589,163 @@ Window {
 
             Connections {
                 target: backend
-                function onResultsChanged() { emojiGrid.clearHover() }
-            }
-
-            onCurrentIndexChanged: {
-                if (visible && currentIndex >= 0 && currentIndex < count)
-                    positionViewAtIndex(currentIndex, GridView.Contain)
-            }
-
-            delegate: Item {
-                id: emojiCell
-                required property int index
-                required property var modelData
-                readonly property bool isSelected: index === backend.selectedIndex
-
-                width: emojiGrid.cellWidth
-                height: emojiGrid.cellHeight
-
-                Accessible.role: Accessible.ListItem
-                Accessible.name: emojiCell.modelData.primaryTitle
-                Accessible.selectable: true
-                Accessible.selected: emojiCell.isSelected
-                Accessible.onPressAction: backend.activateIndex(emojiCell.index)
-
-                Rectangle {
-                    x: 0
-                    y: 0
-                    width: parent.width - root.emojiSpacing
-                    height: parent.height - root.emojiSpacing
-                    radius: root.emojiCellRadius
-                    color: emojiCell.isSelected
-                           ? theme.uiRowSelected
-                           : (emHover.hovered ? theme.uiRowHover : theme.uiEmojiCell)
-                    border.width: emojiCell.isSelected || emHover.hovered ? 2 : 0
-                    border.color: emojiCell.isSelected
-                                  ? theme.uiEmojiSelectionBorder
-                                  : theme.uiEmojiHoverBorder
-
-                    Rectangle {
-                        visible: emojiCell.isSelected || emHover.hovered
-                        anchors.fill: parent
-                        anchors.margins: 2
-                        radius: Math.max(0, root.emojiCellRadius - 2)
-                        color: "transparent"
-                        border.width: 1
-                        border.color: theme.uiEmojiInnerBorder
-                    }
+                function onResultsChanged() {
+                    emojiGrid.clearHover()
                 }
+                function onSelectionChanged() {
+                    root.syncEmojiSelectionVisible()
+                }
+                function onEmojiCategoryJumpRequested(category) {
+                    root.jumpEmojiGridToCategory(category)
+                }
+            }
 
-                HoverHandler {
-                    id: emHover
-                    cursorShape: Qt.PointingHandCursor
-                    onHoveredChanged: {
-                        if (hovered) {
-                            emojiGrid.hoveredIndex = emojiCell.index
-                            emojiGrid.hoveredGlyph = emojiCell.modelData.icon
-                            emojiGrid.hoveredLabel = emojiCell.modelData.primaryTitle
-                        } else if (emojiGrid.hoveredIndex === emojiCell.index) {
-                            emojiGrid.clearHover()
+            Column {
+                id: emojiSectionsColumn
+                width: emojiGrid.width
+                spacing: 0
+
+                Repeater {
+                    id: emojiSectionsRepeater
+                    model: root.emojiGridMode ? root.emojiSectionGroups : []
+
+                    delegate: Column {
+                        id: emojiSectionBlock
+                        required property var modelData
+                        readonly property string sectionId: modelData.id
+                        width: emojiSectionsColumn.width
+                        spacing: 0
+
+                        // Clean inline category header (Variant A).
+                        Item {
+                            width: parent.width
+                            height: emojiSectionBlock.modelData.isFirst ? 20 : 32
+
+                            Row {
+                                anchors.left: parent.left
+                                anchors.bottom: parent.bottom
+                                anchors.bottomMargin: 6
+                                spacing: 6
+
+                                Text {
+                                    objectName: "emojiSectionTitle"
+                                    height: root.sectionLineHeight
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: emojiSectionBlock.modelData.title
+                                    textFormat: Text.PlainText
+                                    color: theme.uiTextSecondary
+                                    font.family: theme.uiFontFamily
+                                    font.pixelSize: 11
+                                    font.weight: Font.Medium
+                                }
+                                Text {
+                                    height: root.sectionLineHeight
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: String(emojiSectionBlock.modelData.count)
+                                    textFormat: Text.PlainText
+                                    color: theme.uiTextTertiary
+                                    font.family: theme.uiFontFamily
+                                    font.pixelSize: 11
+                                    font.weight: Font.Medium
+                                }
+                            }
+                        }
+
+                        // 8-column grid of square emoji tiles.
+                        Grid {
+                            width: parent.width
+                            columns: backend.emojiGridColumns
+                            spacing: 0
+
+                            Repeater {
+                                model: emojiSectionBlock.modelData.items
+
+                                delegate: Item {
+                                    id: emojiCell
+                                    required property var modelData
+                                    readonly property int resultIndex: modelData.index
+                                    readonly property bool isSelected: resultIndex === backend.selectedIndex
+                                    width: emojiGrid.cellWidth
+                                    height: emojiGrid.cellWidth
+
+                                    onIsSelectedChanged: {
+                                        if (isSelected)
+                                            emojiGrid.selectedCellItem = emojiCell
+                                        else if (emojiGrid.selectedCellItem === emojiCell)
+                                            emojiGrid.selectedCellItem = null
+                                    }
+                                    Component.onCompleted: {
+                                        if (isSelected)
+                                            emojiGrid.selectedCellItem = emojiCell
+                                    }
+                                    Component.onDestruction: {
+                                        if (emojiGrid.selectedCellItem === emojiCell)
+                                            emojiGrid.selectedCellItem = null
+                                    }
+
+                                    Accessible.role: Accessible.ListItem
+                                    Accessible.name: emojiCell.modelData.primaryTitle
+                                    Accessible.selectable: true
+                                    Accessible.selected: emojiCell.isSelected
+                                    Accessible.onPressAction: backend.activateIndex(emojiCell.resultIndex)
+
+                                    Rectangle {
+                                        x: 0
+                                        y: 0
+                                        width: parent.width - root.emojiSpacing
+                                        height: parent.height - root.emojiSpacing
+                                        radius: root.emojiCellRadius
+                                        color: emojiCell.isSelected
+                                               ? theme.uiRowSelected
+                                               : (emHover.hovered ? theme.uiRowHover : theme.uiEmojiCell)
+                                        border.width: emojiCell.isSelected || emHover.hovered ? 2 : 0
+                                        border.color: emojiCell.isSelected
+                                                      ? theme.uiEmojiSelectionBorder
+                                                      : theme.uiEmojiHoverBorder
+
+                                        Rectangle {
+                                            visible: emojiCell.isSelected || emHover.hovered
+                                            anchors.fill: parent
+                                            anchors.margins: 2
+                                            radius: Math.max(0, root.emojiCellRadius - 2)
+                                            color: "transparent"
+                                            border.width: 1
+                                            border.color: theme.uiEmojiInnerBorder
+                                        }
+                                    }
+
+                                    HoverHandler {
+                                        id: emHover
+                                        cursorShape: Qt.PointingHandCursor
+                                        onHoveredChanged: {
+                                            if (hovered && !root.emojiJumping) {
+                                                emojiGrid.hoveredIndex = emojiCell.resultIndex
+                                                emojiGrid.hoveredGlyph = emojiCell.modelData.icon
+                                                emojiGrid.hoveredLabel = emojiCell.modelData.primaryTitle
+                                            } else if (emojiGrid.hoveredIndex === emojiCell.resultIndex) {
+                                                emojiGrid.clearHover()
+                                            }
+                                        }
+                                    }
+                                    TapHandler {
+                                        onTapped: backend.activateIndex(emojiCell.resultIndex)
+                                    }
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        anchors.horizontalCenterOffset: -root.emojiSpacing / 2
+                                        anchors.verticalCenterOffset: -root.emojiSpacing / 2
+                                        text: emojiCell.modelData.icon
+                                        textFormat: Text.PlainText
+                                        font.family: "Noto Color Emoji"
+                                        font.pixelSize: Math.min(52, Math.max(30, Math.round((emojiGrid.cellWidth - root.emojiSpacing) * 0.48)))
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                    }
+                                }
+                            }
                         }
                     }
-                }
-                TapHandler {
-                    onTapped: backend.activateIndex(emojiCell.index)
-                }
-
-                Text {
-                    anchors.centerIn: parent
-                    anchors.horizontalCenterOffset: -root.emojiSpacing / 2
-                    anchors.verticalCenterOffset: -root.emojiSpacing / 2
-                    text: emojiCell.modelData.icon
-                    textFormat: Text.PlainText
-                    font.family: "Noto Color Emoji"
-                    font.pixelSize: Math.min(52, Math.max(30, Math.round((emojiGrid.cellWidth - root.emojiSpacing) * 0.48)))
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
                 }
             }
         }
@@ -1764,7 +1976,10 @@ Window {
 
                     Keys.onUpPressed: {
                         backend.markKeyEventStart()
-                        backend.moveSelection(root.emojiGridMode ? -backend.emojiGridColumns : -1)
+                        if (root.emojiGridMode)
+                            backend.moveEmojiRow(-1)
+                        else
+                            backend.moveSelection(-1)
                     }
                     Keys.onDownPressed: function(event) {
                         if (root.emojiGridMode && (event.modifiers & Qt.AltModifier)
@@ -1774,7 +1989,10 @@ Window {
                             return
                         }
                         backend.markKeyEventStart()
-                        backend.moveSelection(root.emojiGridMode ? backend.emojiGridColumns : 1)
+                        if (root.emojiGridMode)
+                            backend.moveEmojiRow(1)
+                        else
+                            backend.moveSelection(1)
                     }
                     Keys.onLeftPressed: function(event) {
                         const noSelection = searchInput.selectionStart === searchInput.selectionEnd

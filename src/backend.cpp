@@ -1299,6 +1299,7 @@ void Backend::clearSensitiveCaches() {
     if (m_clipboardMode) {
         m_clipboardMode = false;
         m_transientEntries.clear();
+    m_emojiSections.clear();
         m_query.clear();
         ++m_queryGen;
         emit queryChanged();
@@ -1914,8 +1915,10 @@ void Backend::rescanFiles() {
 void Backend::resetUsageHistory() {
     if (m_usage) {
         m_usage->reset();
-        if (m_emojiCategory == QLatin1String("Frequent"))
+        if (m_emojiCategory == QLatin1String("Frequent")) {
             m_emojiCategory = QStringLiteral("Smileys");
+            emit emojiCategoryChanged();
+        }
         emit usageChanged();
     }
     m_lastStatus = QStringLiteral("Usage ranking cleared");
@@ -1973,22 +1976,66 @@ void Backend::setEmojiCategory(const QString &category) {
     if (id.isEmpty() || m_emojiCategory == id)
         return;
     m_emojiCategory = id;
-    if (m_emojiMode) {
-        recomputeFilter(true);
-    } else {
-        emit resultsChanged();
+    emit emojiCategoryChanged();
+}
+
+int Backend::emojiCategoryStartIndex(const QString &category) const {
+    const QString id = normalizedEmojiCategory(category);
+    for (const QVariant &v : m_emojiSections) {
+        const QVariantMap map = v.toMap();
+        if (map.value(QStringLiteral("id")).toString() == id)
+            return map.value(QStringLiteral("startIndex")).toInt();
     }
+    return -1;
+}
+
+void Backend::moveEmojiRow(int rowDelta) {
+    if (m_actionsOpen || m_filtered.isEmpty() || m_emojiSections.isEmpty() || rowDelta == 0)
+        return;
+    const int cols = emojiGridColumns();
+    struct RowSpan {
+        int start;
+        int count;
+        QString id;
+    };
+    QVector<RowSpan> rows;
+    rows.reserve(m_emojiSections.size() * 6);
+    int curRow = -1;
+    int curCol = 0;
+    for (const QVariant &v : m_emojiSections) {
+        const QVariantMap m = v.toMap();
+        const int secStart = m.value(QStringLiteral("startIndex")).toInt();
+        const int secCount = m.value(QStringLiteral("count")).toInt();
+        const QString secId = m.value(QStringLiteral("id")).toString();
+        for (int off = 0; off < secCount; off += cols) {
+            const int len = std::min(cols, secCount - off);
+            const int rowStart = secStart + off;
+            if (m_selected >= rowStart && m_selected < rowStart + len) {
+                curRow = static_cast<int>(rows.size());
+                curCol = m_selected - rowStart;
+            }
+            rows.push_back({rowStart, len, secId});
+        }
+    }
+    if (curRow < 0 || rows.isEmpty())
+        return;
+    const int nRows = static_cast<int>(rows.size());
+    const int targetRow = std::clamp(curRow + rowDelta, 0, nRows - 1);
+    const RowSpan &target = rows.at(targetRow);
+    const int targetIdx = target.start + std::min(curCol, target.count - 1);
+    setSelectedIndex(targetIdx);
+    setEmojiCategory(target.id);
 }
 
 void Backend::selectEmojiCategory(const QString &category) {
     const QString id = normalizedEmojiCategory(category);
     if (id.isEmpty())
         return;
-    const bool changed = (m_emojiCategory != id);
-    m_emojiCategory = id;
+    const QString prevCategory = m_emojiCategory;
     if (!m_emojiMode) {
-        if (changed)
-            emit resultsChanged();
+        m_emojiCategory = id;
+        if (m_emojiCategory != prevCategory)
+            emit emojiCategoryChanged();
         return;
     }
     const QString prefix = m_settings
@@ -1997,10 +2044,22 @@ void Backend::selectEmojiCategory(const QString &category) {
     const QString base = prefix + QLatin1Char(' ');
     if (m_query != base) {
         setQuery(base);
-        return;
-    }
-    if (changed)
+    } else if (m_emojiSections.isEmpty()) {
         recomputeFilter(true);
+    }
+    const int startIdx = emojiCategoryStartIndex(id);
+    if (startIdx >= 0 && startIdx < m_filtered.size()) {
+        m_emojiCategory = id;
+        m_userMovedSelection = true;
+        if (m_selected != startIdx) {
+            m_selected = startIdx;
+            emit selectionChanged();
+            recomputeActions();
+        }
+    }
+    if (m_emojiCategory != prevCategory)
+        emit emojiCategoryChanged();
+    emit emojiCategoryJumpRequested(m_emojiCategory);
 }
 
 QVariantList Backend::frequentEmojis() const {
@@ -3004,6 +3063,17 @@ void Backend::setSelectedIndex(int idx) {
     if (m_selected == clamped)
         return;
     m_selected = clamped;
+    if (m_emojiMode && !m_emojiSections.isEmpty()) {
+        for (const QVariant &v : m_emojiSections) {
+            const QVariantMap m = v.toMap();
+            const int start = m.value(QStringLiteral("startIndex")).toInt();
+            const int count = m.value(QStringLiteral("count")).toInt();
+            if (m_selected >= start && m_selected < start + count) {
+                setEmojiCategory(m.value(QStringLiteral("id")).toString());
+                break;
+            }
+        }
+    }
     emit selectionChanged();
     recomputeActions();
     syncPreviewSelection();
@@ -3253,6 +3323,7 @@ void Backend::recomputeFilter(bool preserveSelection,
     m_googleMode = gmMode;
     m_emojiSearchActive = emMode && !emojiSubQuery.isEmpty();
     m_transientEntries.clear();
+    m_emojiSections.clear();
 
     if (gmMode) {
         m_googleQuery = googleSubQuery;
@@ -3369,6 +3440,7 @@ void Backend::recomputeFilter(bool preserveSelection,
             }
         }
     } else if (emMode) {
+        m_emojiSections.clear();
         if (!m_settings || !m_settings->settings().emojiEnabled) {
             addDisabledSourceRow(QStringLiteral("launcher:disabled-emoji"),
                                  QStringLiteral("EMOJI"), QStringLiteral("EM"),
@@ -3379,34 +3451,8 @@ void Backend::recomputeFilter(bool preserveSelection,
             const auto &catalog = EmojiCatalog::all();
             const bool boostUsage = m_usage && (!m_settings || m_settings->settings().adaptiveRankingEnabled);
             const bool browsing = emojiSubQuery.isEmpty();
-            QVector<int> hits;
 
-            if (browsing && m_emojiCategory == QLatin1String("Frequent")) {
-                const QVariantList freq = frequentEmojis();
-                if (freq.isEmpty()) {
-                    m_emojiCategory = QStringLiteral("Smileys");
-                } else {
-                    hits.reserve(freq.size());
-                    for (const QVariant &v : freq) {
-                        const QString favId = v.toMap().value(QStringLiteral("id")).toString();
-                        for (int i = 0; i < catalog.size(); ++i) {
-                            if (EmojiCatalog::stableId(catalog.at(i).emoji) == favId) {
-                                hits.push_back(i);
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
-            if (!(browsing && m_emojiCategory == QLatin1String("Frequent"))) {
-                const QString category = browsing ? m_emojiCategory : QString();
-                hits = EmojiCatalog::search(emojiSubQuery, 200, category);
-            }
-            m_transientEntries.reserve(hits.size());
-            matches.reserve(hits.size());
-
-            for (int rank = 0; rank < hits.size(); ++rank) {
-                const EmojiEntry &em = catalog.at(hits.at(rank));
+            auto appendEmojiEntry = [&](const EmojiEntry &em, int score) {
                 const QString id = EmojiCatalog::stableId(em.emoji);
                 const QString glyph = QString::fromUtf8(em.emoji);
                 const QString label = QString::fromUtf8(em.label);
@@ -3428,12 +3474,105 @@ void Backend::recomputeFilter(bool preserveSelection,
                     {QStringLiteral("copy-label"), QStringLiteral("Copy label"),
                      label, QStringLiteral("Alt+N"), {}, {}},
                 };
-                const int usageBoost = (boostUsage && !browsing)
-                    ? m_usage->scoreBoost(id, emojiSubQuery)
-                    : 0;
                 const int idx = static_cast<int>(m_transientEntries.size());
                 m_transientEntries.push_back(std::move(ee));
-                matches.push_back({transBase + idx, 10000 - rank + usageBoost * 20});
+                matches.push_back({transBase + idx, score});
+            };
+
+            int runningStart = 0;
+            const auto &cats = EmojiCatalog::categories();
+            const int catalogCap = std::max(512, static_cast<int>(catalog.size()));
+            m_transientEntries.reserve(catalog.size() + 32);
+            matches.reserve(catalog.size() + 32);
+
+            if (browsing) {
+                const QVariantList freq = frequentEmojis();
+                int freqCount = 0;
+                for (const QVariant &v : freq) {
+                    const QString favId = v.toMap().value(QStringLiteral("id")).toString();
+                    for (int i = 0; i < catalog.size(); ++i) {
+                        if (EmojiCatalog::stableId(catalog.at(i).emoji) == favId) {
+                            appendEmojiEntry(catalog.at(i), 100000 - runningStart - freqCount);
+                            ++freqCount;
+                            break;
+                        }
+                    }
+                }
+                if (freqCount > 0) {
+                    m_emojiSections.push_back(QVariantMap{
+                        {QStringLiteral("id"), QStringLiteral("Frequent")},
+                        {QStringLiteral("title"), QStringLiteral("Frequently used")},
+                        {QStringLiteral("startIndex"), runningStart},
+                        {QStringLiteral("count"), freqCount},
+                    });
+                    runningStart += freqCount;
+                }
+                for (const EmojiCategory &cat : cats) {
+                    const QString catId = QString::fromUtf8(cat.id);
+                    const QVector<int> hits = EmojiCatalog::search(QString(), catalogCap, catId);
+                    if (hits.isEmpty())
+                        continue;
+                    for (int rank = 0; rank < hits.size(); ++rank) {
+                        appendEmojiEntry(catalog.at(hits.at(rank)), 100000 - runningStart - rank);
+                    }
+                    m_emojiSections.push_back(QVariantMap{
+                        {QStringLiteral("id"), catId},
+                        {QStringLiteral("title"), QString::fromUtf8(cat.title)},
+                        {QStringLiteral("startIndex"), runningStart},
+                        {QStringLiteral("count"), static_cast<int>(hits.size())},
+                    });
+                    runningStart += static_cast<int>(hits.size());
+                }
+            } else {
+                const QVector<int> hits = EmojiCatalog::search(emojiSubQuery, catalogCap, QString());
+                // Preserve category order across sections, and match score + usage inside each.
+                for (const EmojiCategory &cat : cats) {
+                    const QString catId = QString::fromUtf8(cat.id);
+                    struct HitScore {
+                        int catalogIndex;
+                        int rankScore;
+                    };
+                    QVector<HitScore> catHits;
+                    for (int rank = 0; rank < hits.size(); ++rank) {
+                        const int cidx = hits.at(rank);
+                        if (QLatin1String(catalog.at(cidx).category) != catId)
+                            continue;
+                        const QString id = EmojiCatalog::stableId(catalog.at(cidx).emoji);
+                        const int usageBoost = boostUsage ? m_usage->scoreBoost(id, emojiSubQuery) : 0;
+                        catHits.push_back({cidx, 10000 - rank + usageBoost * 20});
+                    }
+                    if (catHits.isEmpty())
+                        continue;
+                    std::stable_sort(catHits.begin(), catHits.end(),
+                                     [](const HitScore &a, const HitScore &b) {
+                                         return a.rankScore > b.rankScore;
+                                     });
+                    for (int i = 0; i < catHits.size(); ++i) {
+                        appendEmojiEntry(catalog.at(catHits.at(i).catalogIndex),
+                                         100000 - runningStart - i);
+                    }
+                    m_emojiSections.push_back(QVariantMap{
+                        {QStringLiteral("id"), catId},
+                        {QStringLiteral("title"), QString::fromUtf8(cat.title)},
+                        {QStringLiteral("startIndex"), runningStart},
+                        {QStringLiteral("count"), static_cast<int>(catHits.size())},
+                    });
+                    runningStart += static_cast<int>(catHits.size());
+                }
+            }
+
+            if (!m_emojiSections.isEmpty()) {
+                bool foundCurrent = false;
+                for (const QVariant &v : m_emojiSections) {
+                    if (v.toMap().value(QStringLiteral("id")).toString() == m_emojiCategory) {
+                        foundCurrent = true;
+                        break;
+                    }
+                }
+                if (!foundCurrent) {
+                    m_emojiCategory = m_emojiSections.first().toMap().value(QStringLiteral("id")).toString();
+                    emit emojiCategoryChanged();
+                }
             }
         }
     } else if (gmMode) {
@@ -3594,11 +3733,13 @@ void Backend::recomputeFilter(bool preserveSelection,
     });
 
     // Bound rendered list size so typing and scrolling remain instant.
-    const int maxRows = (bmMode || fMode || cbMode || emMode || gmMode)
-        ? 200
-        : ((q.isEmpty() && m_settings)
-               ? std::max(5, m_settings->settings().maxVisibleResults)
-               : (m_mode == Mode::Live ? 60 : static_cast<int>(matches.size())));
+    const int maxRows = emMode
+        ? static_cast<int>(matches.size())
+        : ((bmMode || fMode || cbMode || gmMode)
+               ? 200
+               : ((q.isEmpty() && m_settings)
+                      ? std::max(5, m_settings->settings().maxVisibleResults)
+                      : (m_mode == Mode::Live ? 60 : static_cast<int>(matches.size()))));
     if (matches.size() > maxRows)
         matches.resize(maxRows);
 
@@ -3710,6 +3851,22 @@ void Backend::recomputeFilter(bool preserveSelection,
         }
     }
 
+    if (emMode && !m_emojiSections.isEmpty()) {
+        for (const QVariant &v : m_emojiSections) {
+            const QVariantMap m = v.toMap();
+            const int start = m.value(QStringLiteral("startIndex")).toInt();
+            const int count = m.value(QStringLiteral("count")).toInt();
+            if (m_selected >= start && m_selected < start + count) {
+                const QString secId = m.value(QStringLiteral("id")).toString();
+                if (m_emojiCategory != secId) {
+                    m_emojiCategory = secId;
+                    emit emojiCategoryChanged();
+                }
+                break;
+            }
+        }
+    }
+
     if (m_actionsOpen && selectedEntryId() != prevId) {
         closeActions();
         setStatusBanner(QStringLiteral("Selected item is no longer available — choose again"));
@@ -3776,6 +3933,17 @@ void Backend::moveSelection(int delta) {
             return;
         m_userMovedSelection = true;
         m_selected = (m_selected + delta % n + n) % n;
+        if (m_emojiMode && !m_emojiSections.isEmpty()) {
+            for (const QVariant &v : m_emojiSections) {
+                const QVariantMap m = v.toMap();
+                const int start = m.value(QStringLiteral("startIndex")).toInt();
+                const int count = m.value(QStringLiteral("count")).toInt();
+                if (m_selected >= start && m_selected < start + count) {
+                    setEmojiCategory(m.value(QStringLiteral("id")).toString());
+                    break;
+                }
+            }
+        }
         emit selectionChanged();
         recomputeActions();
         syncPreviewSelection();

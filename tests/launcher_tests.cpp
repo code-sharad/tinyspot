@@ -637,7 +637,7 @@ private slots:
         checkFade(grid, true, true);
 
         // The same selected tile's vertical border crosses the entire fade.
-        auto *cell = qvariant_cast<QQuickItem *>(grid->property("currentItem"));
+        auto *cell = qvariant_cast<QQuickItem *>(grid->property("selectedCellItem"));
         QVERIFY(cell && cell->property("isSelected").toBool());
         const QImage frame = win->grabWindow();
         const auto border = [&](int y) {
@@ -815,17 +815,18 @@ private slots:
         QVERIFY(qAbs(previewCenter.y() - stripCenter.y()) < 2.0);
 
         // Hovering a different emoji updates the footer label without changing keyboard selection.
-        const QPointF secondCellCenter(grid->width() / backend.emojiGridColumns() * 1.5, 28);
+        const QPointF secondCellCenter(grid->width() / backend.emojiGridColumns() * 1.5, 20 + 28);
         QTest::mouseMove(win, grid->mapToScene(secondCellCenter).toPoint());
         const QString secondTitle = backend.results().at(1).toMap().value(QStringLiteral("title")).toString();
         QTRY_COMPARE(preview->property("text").toString(), secondTitle);
 
-        // Switching category updates the grid and the footer preview falls back to the selection.
+        // Jumping to a category scrolls to its section and updates the selection.
         backend.selectEmojiCategory(QStringLiteral("Travel"));
         QTRY_COMPARE(preview->property("text").toString(), QStringLiteral("Rocket"));
         QCOMPARE(backend.selectedEntryTitle(), QStringLiteral("Rocket"));
+        QTRY_VERIFY(grid->property("contentY").toReal() > 0.0);
 
-        // Copying an emoji populates the dynamic "Frequently used" category tab.
+        // Copying an emoji populates the dynamic "Frequently used" section at the top.
         backend.setQuery(QStringLiteral("em rocket"));
         backend.activate();
         backend.resetForOpen();

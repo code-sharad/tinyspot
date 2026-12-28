@@ -46,8 +46,9 @@ class Backend : public QObject {
     Q_PROPERTY(bool googleMode READ googleMode NOTIFY resultsChanged)
     Q_PROPERTY(int emojiGridColumns READ emojiGridColumns CONSTANT)
     Q_PROPERTY(QVariantList emojiCategories READ emojiCategories CONSTANT)
-    Q_PROPERTY(QString emojiCategory READ emojiCategory WRITE setEmojiCategory NOTIFY resultsChanged)
-    Q_PROPERTY(QString emojiCategoryTitle READ emojiCategoryTitle NOTIFY resultsChanged)
+    Q_PROPERTY(QString emojiCategory READ emojiCategory WRITE setEmojiCategory NOTIFY emojiCategoryChanged)
+    Q_PROPERTY(QString emojiCategoryTitle READ emojiCategoryTitle NOTIFY emojiCategoryChanged)
+    Q_PROPERTY(QVariantList emojiSections READ emojiSections NOTIFY resultsChanged)
     Q_PROPERTY(bool emojiSearchActive READ emojiSearchActive NOTIFY resultsChanged)
     Q_PROPERTY(QVariantList frequentEmojis READ frequentEmojis NOTIFY usageChanged)
     Q_PROPERTY(bool bookmarksScanning READ bookmarksScanning NOTIFY bookmarksChanged)
@@ -160,8 +161,11 @@ public:
     QVariantList emojiCategories() const;
     QString emojiCategory() const { return m_emojiCategory; }
     QString emojiCategoryTitle() const;
+    QVariantList emojiSections() const { return m_emojiSections; }
     bool emojiSearchActive() const { return m_emojiSearchActive; }
     void setEmojiCategory(const QString &category);
+    Q_INVOKABLE int emojiCategoryStartIndex(const QString &category) const;
+    Q_INVOKABLE void moveEmojiRow(int rowDelta);
     QVariantList frequentEmojis() const;
     bool bookmarksScanning() const { return m_bookmarksScanning; }
     int bookmarkCount() const { return static_cast<int>(m_bookmarks.size()); }
@@ -492,6 +496,7 @@ private:
     bool m_emojiMode = false;
     bool m_emojiSearchActive = false;
     QString m_emojiCategory = QStringLiteral("Smileys");
+    QVariantList m_emojiSections;
 
     FilePreviewService *m_preview = nullptr;
     bool m_previewPaneAvailable = true;

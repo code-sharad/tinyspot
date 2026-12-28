@@ -436,43 +436,68 @@ private slots:
         QCOMPARE(backend.emojiCategory(), QStringLiteral("Smileys"));
         QCOMPARE(backend.emojiCategoryTitle(), QStringLiteral("Smileys & emotion"));
         QVERIFY(!backend.emojiSearchActive());
-        QVERIFY(backend.resultCount() >= 60);
+        QCOMPARE(backend.resultCount(), all.size());
         QCOMPARE(backend.selectedEntryKind(), QStringLiteral("EMOJI"));
         QCOMPARE(backend.emojiGridColumns(), 8);
         QCOMPARE(backend.emojiCategories().size(), 8);
-        for (const QVariant &v : backend.results())
-            QCOMPARE(v.toMap().value(QStringLiteral("subtitle")).toString(), QStringLiteral("Smileys"));
+        QCOMPARE(backend.emojiSections().size(), 8);
+        QCOMPARE(backend.emojiSections().first().toMap().value(QStringLiteral("id")).toString(),
+                 QStringLiteral("Smileys"));
+        // Verify entries stay grouped contiguously in section order.
+        for (const QVariant &secVar : backend.emojiSections()) {
+            const QVariantMap sec = secVar.toMap();
+            const QString id = sec.value(QStringLiteral("id")).toString();
+            const int start = sec.value(QStringLiteral("startIndex")).toInt();
+            const int count = sec.value(QStringLiteral("count")).toInt();
+            QVERIFY(count > 0);
+            for (int i = start; i < start + count; ++i)
+                QCOMPARE(backend.results().at(i).toMap().value(QStringLiteral("subtitle")).toString(), id);
+        }
+
+        // Up/Down clamps cleanly across a short trailing row into the next section.
+        backend.setSelectedIndex(77); // Smileys row 9, col 5 (81 emojis -> row 10 has 1 item)
+        backend.moveEmojiRow(1);
+        QCOMPARE(backend.selectedIndex(), 80);
+        backend.moveEmojiRow(1);
+        QCOMPARE(backend.selectedIndex(), 81);
+        QCOMPARE(backend.emojiCategory(), backend.emojiSections().at(1).toMap().value(QStringLiteral("id")).toString());
 
         backend.setQuery(QStringLiteral("em rocket"));
         QVERIFY(backend.emojiMode());
         QVERIFY(backend.emojiSearchActive());
         QVERIFY(backend.resultCount() >= 1);
+        QVERIFY(!backend.emojiSections().isEmpty());
         QCOMPARE(backend.selectedEntryTitle(), QStringLiteral("Rocket"));
         backend.activate();
         QCOMPARE(backend.lastOutcome().endsWith(QLatin1String(":copy-emoji")), true);
 
-        // Frequently used emojis are available as a category without duplicating labels in the grid.
+        // Frequently used emojis appear as the first section without hiding other categories.
         const QVariantList freq = backend.frequentEmojis();
         QVERIFY(!freq.isEmpty());
         QCOMPARE(freq.first().toMap().value(QStringLiteral("label")).toString(), QStringLiteral("Rocket"));
         backend.setQuery(QStringLiteral("em "));
         QVERIFY(!backend.emojiSearchActive());
+        QCOMPARE(backend.emojiSections().size(), 9);
+        QCOMPARE(backend.emojiSections().first().toMap().value(QStringLiteral("id")).toString(),
+                 QStringLiteral("Frequent"));
+        QCOMPARE(backend.emojiSections().first().toMap().value(QStringLiteral("count")).toInt(), freq.size());
+        QCOMPARE(backend.resultCount(), all.size() + freq.size());
         backend.selectEmojiCategory(QStringLiteral("Frequent"));
         QVERIFY(!backend.emojiSearchActive());
         QCOMPARE(backend.emojiCategory(), QStringLiteral("Frequent"));
         QCOMPARE(backend.emojiCategoryTitle(), QStringLiteral("Frequently used"));
-        QCOMPARE(backend.resultCount(), freq.size());
         QCOMPARE(backend.selectedEntryTitle(), QStringLiteral("Rocket"));
 
-        // Selecting a category while searching clears the search back to that category.
-        backend.setQuery(QStringLiteral("em rocket"));
+        // Selecting a category while searching clears the search and jumps to that section.
+        backend.setQuery(QStringLiteral("em love"));
         QVERIFY(backend.emojiSearchActive());
+        QVERIFY(backend.emojiSections().size() >= 2);
         backend.selectEmojiCategory(QStringLiteral("Travel"));
         QCOMPARE(backend.query(), QStringLiteral("em "));
         QVERIFY(!backend.emojiSearchActive());
         QCOMPARE(backend.emojiCategory(), QStringLiteral("Travel"));
         QCOMPARE(backend.emojiCategoryTitle(), QStringLiteral("Travel & places"));
-        QVERIFY(backend.resultCount() >= 10);
+        QCOMPARE(backend.resultCount(), all.size() + freq.size());
         QCOMPARE(backend.selectedEntryTitle(), QStringLiteral("Rocket"));
         backend.setEmojiCategory(QStringLiteral("NoSuchCategory"));
         QCOMPARE(backend.emojiCategory(), QStringLiteral("Travel"));
