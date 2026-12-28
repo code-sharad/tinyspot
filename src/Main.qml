@@ -925,7 +925,7 @@ Window {
                                 width: rowWrap.width - 16
                                 // T3 rows leave a 4px breathing gap between adjacent hover/selected bars.
                                 height: root.t3 ? root.rowHeight - 4 : root.rowHeight
-                                radius: root.rowRadius
+                                radius: root.t3 ? 10 : root.rowRadius
                                 color: rowWrap.isSelected
                                        ? theme.selection
                                        : (rowHover.hovered ? theme.selectionHover : "transparent")
@@ -950,7 +950,7 @@ Window {
                                 RowLayout {
                                     anchors.fill: parent
                                     anchors.leftMargin: root.t3 ? 16 : (root.reui ? 8 : 10)
-                                    anchors.rightMargin: root.t3 ? 16 : (root.reui ? 8 : 10)
+                                    anchors.rightMargin: root.t3 ? 4 : (root.reui ? 8 : 10)
                                     spacing: root.t3 ? 10 : (root.reui ? 8 : 11)
 
                                     // Real app icon when resolved, else crisp monochrome glyph
@@ -1051,7 +1051,7 @@ Window {
                                     Rectangle {
                                         visible: rowWrap.isSelected && rowWrap.modelData.verb.length > 0
                                         Layout.alignment: Qt.AlignVCenter
-                                        radius: root.reui ? Math.min(8, root.controlRadius) : root.pillRadius
+                                        radius: root.t3 ? 6 : (root.reui ? Math.min(8, root.controlRadius) : root.pillRadius)
                                         color: root.reui ? theme.accent : theme.pill
                                         border.color: root.reui ? theme.accent : theme.pillBorder
                                         border.width: 1
@@ -1076,6 +1076,7 @@ Window {
                                     Text {
                                         visible: !rowWrap.isSelected
                                         Layout.preferredWidth: 14
+                                        Layout.rightMargin: root.t3 ? 8 : 0
                                         horizontalAlignment: Text.AlignRight
                                         Layout.alignment: Qt.AlignVCenter
                                         text: "\u{F0142}"
@@ -1237,7 +1238,7 @@ Window {
                                 y: 0
                                 width: actWrap.width - 16
                                 height: root.t3 ? 32 : (root.reui ? 36 : 40)
-                                radius: root.rowRadius
+                                radius: root.t3 ? 10 : root.rowRadius
                                 color: actWrap.isSelected
                                        ? theme.selection
                                        : (actHover.hovered ? theme.selectionHover : "transparent")
@@ -1262,7 +1263,7 @@ Window {
                                 RowLayout {
                                     anchors.fill: parent
                                     anchors.leftMargin: root.t3 ? 16 : (root.reui ? 8 : 10)
-                                    anchors.rightMargin: root.t3 ? 16 : (root.reui ? 8 : 10)
+                                    anchors.rightMargin: root.t3 ? 8 : (root.reui ? 8 : 10)
                                     spacing: root.t3 ? 10 : (root.reui ? 8 : 11)
 
                                     // Naked monochrome outline glyph
