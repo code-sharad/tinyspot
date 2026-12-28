@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep the first and last result rows crisp at rest, increase the list top inset, and never fade the selected row; edge dissolve now applies only while scrolling past an edge.
 - Add dimensional illustrated result icons for files, clipboard entries, system controls and launcher kinds, omitting redundant row type descriptors while icons are shown and restoring them when icons are disabled.
 - Align the footer strip tint to the panel's superellipse bottom corners, removing the dark crescent/break at the bottom rim.
 - Add a first-launch Welcome Guide (Welcome feature tiles, opt-in source switches, interactive shortcut test/record, launch-at-login switch) with reduced-motion support, Settings replay, `680×480` modal surface, conflict-safe Hyprland updates, and an app launcher `.desktop` entry fallback; `tinyspot open`/`tinyspot onboarding` work with or without a bound shortcut.

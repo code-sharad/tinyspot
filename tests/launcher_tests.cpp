@@ -436,6 +436,74 @@ private slots:
                  QStringLiteral("Clipboard text · #1"));
     }
 
+    void resultRowsStayCrispAtEdgesAndSelectedRowNeverFades() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        Theme theme(dir.filePath(QStringLiteral("missing.toml")));
+        theme.setThemeSelection(QStringLiteral("t3-dark"));
+        Backend backend(QStringLiteral("software"));
+
+        g_qmlWarnings = 0;
+        g_prevHandler = qInstallMessageHandler(warningCounter);
+        auto restoreHandler = qScopeGuard([&]() { qInstallMessageHandler(g_prevHandler); });
+
+        QQmlApplicationEngine engine;
+        installIconImageProvider(engine);
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *win = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+        QVERIFY(win != nullptr);
+        win->show();
+        QVERIFY(QTest::qWaitForWindowExposed(win));
+        backend.setPanelVisible(true);
+
+        auto *resultList = win->findChild<QQuickItem *>(QStringLiteral("resultList"));
+        QVERIFY(resultList != nullptr);
+        QTRY_VERIFY(visualItemsUnder(resultList, QStringLiteral("resultRowSurface")).size() >= 2);
+
+        auto sortedRowDelegates = [resultList]() {
+            QList<QQuickItem *> delegates;
+            const QList<QQuickItem *> rows = visualItemsUnder(resultList, QStringLiteral("resultRowSurface"));
+            for (QQuickItem *row : rows) {
+                if (row->parentItem())
+                    delegates.push_back(row->parentItem());
+            }
+            std::sort(delegates.begin(), delegates.end(), [](QQuickItem *a, QQuickItem *b) {
+                return a->mapToScene(QPointF(0, 0)).y() < b->mapToScene(QPointF(0, 0)).y();
+            });
+            return delegates;
+        };
+
+        // First row + section header are opaque at rest (no top fade), including
+        // when the selection moves off it; the selected row is always opaque.
+        QList<QQuickItem *> delegates = sortedRowDelegates();
+        QVERIFY(!delegates.isEmpty());
+        QQuickItem *firstDelegate = delegates.constFirst();
+        QCOMPARE(firstDelegate->opacity(), 1.0);
+        backend.setSelectedIndex(1);
+        QTRY_COMPARE(firstDelegate->opacity(), 1.0);
+        QTRY_COMPARE(sortedRowDelegates().constFirst()->opacity(), 1.0);
+
+        // Scrolling activates the top dissolve for unselected edge rows, but
+        // never washes out the selected row.
+        resultList->setProperty("contentY", 40.0);
+        QTRY_VERIFY(firstDelegate->opacity() < 1.0);
+        backend.setSelectedIndex(0);
+        QTRY_COMPARE(firstDelegate->opacity(), 1.0);
+
+        // Reaching the bottom keeps the last row crisp instead of fading an
+        // end-of-list row with no content below it.
+        const qreal maxY = resultList->property("contentHeight").toReal() - resultList->height();
+        QVERIFY(maxY > 0.0);
+        resultList->setProperty("contentY", maxY);
+        QTRY_VERIFY(qAbs(resultList->property("contentY").toReal() - maxY) < 1.0);
+        QTRY_VERIFY(!sortedRowDelegates().isEmpty());
+        QTRY_COMPARE(sortedRowDelegates().constLast()->opacity(), 1.0);
+        QCOMPARE(g_qmlWarnings, 0);
+    }
+
     void qmlWindowUsesDimensionalIconsAndRestoresLabelsWhenIconsAreOff() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());

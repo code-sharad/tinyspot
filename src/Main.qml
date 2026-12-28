@@ -61,6 +61,7 @@ Window {
     readonly property int footerStripHeight: 40
     readonly property int footerReservedHeight: backend.showFooterStrip ? footerStripHeight : 0
     readonly property int listInset: 8
+    readonly property int listTopInset: 10
     readonly property int rowIconSize: 26
     readonly property int rowHeight: 38
     readonly property int rowGap: 4
@@ -458,30 +459,36 @@ Window {
     }
 
     // Approximate Tinycast's scroll-driven edge dissolve per visible row.
+    // Fade bands only activate while content is actually scrolled past an
+    // edge, so the first and last rows stay crisp at rest.
     function rowOpacity(viewportY, rowH, list, contentY) {
         if (!list || list.contentHeight <= list.height + 1)
             return 1
         const H = list.height
         const topBand = 78
         const bottomBand = 80
-        const topAlpha = 1 - 0.85 * Math.min(Math.max(contentY, 0) / topBand, 1)
+        const topDistance = Math.max(contentY, 0)
         const bottomDistance = Math.max(0, list.contentHeight - list.height - contentY)
-        const bottomAlpha = 1 - 0.80 * Math.min(bottomDistance / bottomBand, 1)
         const center = viewportY + rowH / 2
-        if (center < topBand) {
+        let opacity = 1
+        if (topDistance > 0.5 && center < topBand) {
             const half = topBand / 2
+            const topAlpha = 1 - 0.85 * Math.min(topDistance / topBand, 1)
             if (center < half)
-                return Math.min(1, Math.max(0, center / half)) * topAlpha
-            return topAlpha + (1 - topAlpha) * ((center - half) / half)
+                opacity = Math.min(opacity, Math.max(0, center / half) * topAlpha)
+            else
+                opacity = Math.min(opacity, topAlpha + (1 - topAlpha) * ((center - half) / half))
         }
-        if (center > H - bottomBand) {
+        if (bottomDistance > 0.5 && center > H - bottomBand) {
             const d = H - center
             const half = bottomBand / 2
+            const bottomAlpha = 1 - 0.80 * Math.min(bottomDistance / bottomBand, 1)
             if (d < half)
-                return Math.min(1, Math.max(0, d / half)) * bottomAlpha
-            return bottomAlpha + (1 - bottomAlpha) * ((d - half) / half)
+                opacity = Math.min(opacity, Math.max(0, d / half) * bottomAlpha)
+            else
+                opacity = Math.min(opacity, bottomAlpha + (1 - bottomAlpha) * ((d - half) / half))
         }
-        return 1
+        return Math.max(0, Math.min(1, opacity))
     }
 
     function focusSearch() {
@@ -1021,7 +1028,7 @@ Window {
 
             header: Item {
                 width: resultList.width
-                height: 4
+                height: root.listTopInset
             }
             footer: Item {
                 width: resultList.width
@@ -1049,8 +1056,10 @@ Window {
                 readonly property int rowContentHeight: isCalc ? root.calcCardHeight : root.rowHeight
                 width: resultList.width
                 height: headerBlockHeight + rowContentHeight + root.rowGap
-                opacity: root.rowOpacity(rowWrap.y - resultList.contentY,
-                                         rowWrap.height, resultList, resultList.contentY)
+                opacity: rowWrap.isSelected
+                         ? 1
+                         : root.rowOpacity(rowWrap.y - resultList.contentY,
+                                           rowWrap.height, resultList, resultList.contentY)
 
                 // Section header (shared grammar across all lists).
                 Item {
