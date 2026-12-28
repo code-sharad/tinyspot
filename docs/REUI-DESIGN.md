@@ -548,3 +548,5 @@ Open the launcher, press `Ctrl+,`, go to **Appearance → Theme**, and select **
 - [ ] Shadows stay at `shadow-xs` for panels; popovers only use `0 4px 6px / 0 2px 4px` at 10%.
 - [ ] Colored hues are restricted to semantic status, charts, destructive states, and brand marks.
 - [ ] Dark mode relies on alpha borders (`#ffffff1a`, `#ffffff26`) and surface steps (`#0a0a0a → #171717 → #262626 → #404040`).
+
+For interaction, focus, and accessibility checks derived from T3 Code's UI principles, see [T3 UI checklist](T3-UI-CHECKLIST.md).

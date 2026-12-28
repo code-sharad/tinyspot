@@ -291,6 +291,7 @@ Window {
                         TextInput {
                             id: searchInput
                             objectName: "searchInput"
+                            Accessible.name: "Search"
                             anchors.verticalCenter: parent.verticalCenter
                             width: parent.width
                             color: theme.foregroundBright
@@ -381,6 +382,14 @@ Window {
                         radius: root.reui ? Math.min(8, root.controlRadius) : root.keyRadius
                         color: clearHover.hovered ? (root.reui ? theme.pill : theme.selection) : "transparent"
 
+                        Accessible.role: Accessible.Button
+                        Accessible.name: "Clear query"
+                        Accessible.onPressAction: {
+                            backend.markKeyEventStart()
+                            backend.clearActiveQuery()
+                            root.focusSearch()
+                        }
+
                         HoverHandler {
                             id: clearHover
                             cursorShape: Qt.PointingHandCursor
@@ -414,6 +423,19 @@ Window {
                                : (headerBadgeHover.hovered ? theme.pill : theme.surfaceElevated)
                         border.color: root.reui ? theme.border : theme.pillBorder
                         border.width: 1
+
+                        Accessible.role: Accessible.Button
+                        Accessible.name: backend.actionsOpen ? "Close actions" : "Open actions"
+                        Accessible.onPressAction: {
+                            if (backend.actionsOpen) {
+                                backend.closeActions()
+                                root.focusSearch()
+                            } else if (backend.resultCount > 0) {
+                                backend.markKeyEventStart()
+                                backend.openActions()
+                                root.focusSearch()
+                            }
+                        }
 
                         HoverHandler {
                             id: headerBadgeHover
@@ -456,6 +478,10 @@ Window {
                         color: settingsBtnHover.hovered ? theme.pill : "transparent"
                         border.color: settingsBtnHover.hovered ? (root.reui ? theme.border : theme.pillBorder) : "transparent"
                         border.width: 1
+
+                        Accessible.role: Accessible.Button
+                        Accessible.name: "Open settings"
+                        Accessible.onPressAction: backend.openSettings()
 
                         HoverHandler {
                             id: settingsBtnHover
@@ -566,6 +592,12 @@ Window {
                                     width: 42
                                     height: 38
 
+                                    Accessible.role: Accessible.PageTab
+                                    Accessible.name: emojiCategoryTab.modelData.title
+                                    Accessible.selectable: true
+                                    Accessible.selected: emojiCategoryTab.active
+                                    Accessible.onPressAction: backend.selectEmojiCategory(modelData.id)
+
                                     Rectangle {
                                         anchors.fill: parent
                                         anchors.topMargin: 3
@@ -574,7 +606,8 @@ Window {
                                         color: emojiCategoryTab.active
                                                ? theme.selection
                                                : (catHover.hovered ? theme.selectionHover : "transparent")
-                                        border.width: emojiCategoryTab.active ? 1 : 0
+                                        // T3 one-state model: selection is a fill, not a border.
+                                        border.width: emojiCategoryTab.active && !root.reui ? 1 : 0
                                         border.color: theme.borderSubtle
                                     }
 
@@ -661,6 +694,7 @@ Window {
                     GridView {
                         id: emojiGrid
                         objectName: "emojiGrid"
+                        Accessible.name: "Emoji grid"
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.top: emojiSectionHeader.bottom
@@ -706,6 +740,12 @@ Window {
                             width: emojiGrid.cellWidth
                             height: emojiGrid.cellHeight
 
+                            Accessible.role: Accessible.ListItem
+                            Accessible.name: emojiCell.modelData.primaryTitle
+                            Accessible.selectable: true
+                            Accessible.selected: emojiCell.isSelected
+                            Accessible.onPressAction: backend.activateIndex(emojiCell.index)
+
                             Rectangle {
                                 anchors.centerIn: parent
                                 width: Math.max(32, Math.min(48, emojiGrid.cellWidth - 8))
@@ -714,8 +754,9 @@ Window {
                                 color: emojiCell.isSelected
                                        ? theme.selection
                                        : (emHover.hovered ? theme.selectionHover : "transparent")
-                                border.width: emojiCell.isSelected ? 1 : 0
-                                border.color: emojiCell.isSelected ? theme.accentBorder : "transparent"
+                                // T3 one-state model: selection uses the neutral fill with no accent border.
+                                border.width: emojiCell.isSelected && !root.reui ? 1 : 0
+                                border.color: theme.accentBorder
                             }
 
                             HoverHandler {
@@ -763,6 +804,7 @@ Window {
                     ListView {
                         id: resultList
                         objectName: "resultList"
+                        Accessible.name: "Results"
                         anchors.fill: parent
                         anchors.topMargin: root.reui ? 8 : 6
                         anchors.bottomMargin: root.reui ? 8 : 6
@@ -827,6 +869,14 @@ Window {
                                     font.pixelSize: root.reui ? 11 : 10
                                     font.weight: Font.Medium
 
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: "Clear query"
+                                    Accessible.onPressAction: {
+                                        backend.markKeyEventStart()
+                                        backend.clearActiveQuery()
+                                        root.focusSearch()
+                                    }
+
                                     HoverHandler {
                                         id: clearSectionHover
                                         cursorShape: Qt.PointingHandCursor
@@ -854,6 +904,13 @@ Window {
                                        : (rowHover.hovered ? theme.selectionHover : "transparent")
                                 border.width: rowWrap.isSelected && !root.reui ? 1 : 0
                                 border.color: theme.borderSubtle
+
+                                Accessible.role: Accessible.ListItem
+                                Accessible.name: rowWrap.modelData.primaryTitle
+                                Accessible.description: rowWrap.modelData.detail
+                                Accessible.selectable: true
+                                Accessible.selected: rowWrap.isSelected
+                                Accessible.onPressAction: backend.activateIndex(rowWrap.index)
 
                                 HoverHandler {
                                     id: rowHover
@@ -1127,6 +1184,7 @@ Window {
                     ListView {
                         id: actionList
                         objectName: "actionList"
+                        Accessible.name: "Actions"
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         clip: true
@@ -1158,6 +1216,13 @@ Window {
                                        : (actHover.hovered ? theme.selectionHover : "transparent")
                                 border.width: actWrap.isSelected && !root.reui ? 1 : 0
                                 border.color: theme.borderSubtle
+
+                                Accessible.role: Accessible.ListItem
+                                Accessible.name: actWrap.modelData.title
+                                Accessible.description: actWrap.modelData.detail
+                                Accessible.selectable: true
+                                Accessible.selected: actWrap.isSelected
+                                Accessible.onPressAction: backend.activateIndex(actWrap.index)
 
                                 HoverHandler {
                                     id: actHover
@@ -1395,6 +1460,14 @@ Window {
                         visible: !backend.actionsOpen && backend.resultCount > 0
                         spacing: 6
 
+                        Accessible.role: Accessible.Button
+                        Accessible.name: "Show actions"
+                        Accessible.onPressAction: {
+                            backend.markKeyEventStart()
+                            backend.openActions()
+                            root.focusSearch()
+                        }
+
                         HoverHandler {
                             id: actionsHintHover
                             cursorShape: Qt.PointingHandCursor
@@ -1420,6 +1493,13 @@ Window {
                     RowLayout {
                         visible: backend.actionsOpen
                         spacing: 6
+
+                        Accessible.role: Accessible.Button
+                        Accessible.name: "Back to results"
+                        Accessible.onPressAction: {
+                            backend.closeActions()
+                            root.focusSearch()
+                        }
 
                         HoverHandler {
                             id: parentHintHover
@@ -1449,6 +1529,13 @@ Window {
                         visible: !backend.actionsOpen && backend.fileSearchEnabled && !backend.fileMode && !backend.emojiMode && !backend.bookmarkMode && !backend.clipboardMode && !backend.googleMode && backend.lastStatus.length === 0
                         spacing: 5
 
+                        Accessible.role: Accessible.Button
+                        Accessible.name: "Search files"
+                        Accessible.onPressAction: {
+                            backend.enterFileMode()
+                            root.focusSearch()
+                        }
+
                         HoverHandler {
                             id: fileHintHover
                             cursorShape: Qt.PointingHandCursor
@@ -1473,6 +1560,13 @@ Window {
                     RowLayout {
                         visible: !backend.actionsOpen && backend.emojiEnabled && !backend.emojiMode && !backend.fileMode && !backend.bookmarkMode && !backend.clipboardMode && !backend.googleMode && backend.lastStatus.length === 0
                         spacing: 5
+
+                        Accessible.role: Accessible.Button
+                        Accessible.name: "Open emoji picker"
+                        Accessible.onPressAction: {
+                            backend.enterEmojiMode()
+                            root.focusSearch()
+                        }
 
                         HoverHandler {
                             id: emojiHintHover
@@ -1499,6 +1593,13 @@ Window {
                         visible: !backend.actionsOpen && backend.clipboardEnabled && !backend.clipboardMode && !backend.emojiMode && !backend.bookmarkMode && !backend.fileMode && !backend.googleMode && backend.lastStatus.length === 0
                         spacing: 5
 
+                        Accessible.role: Accessible.Button
+                        Accessible.name: "Open clipboard history"
+                        Accessible.onPressAction: {
+                            backend.enterClipboardMode()
+                            root.focusSearch()
+                        }
+
                         HoverHandler {
                             id: clipHintHover
                             cursorShape: Qt.PointingHandCursor
@@ -1524,6 +1625,13 @@ Window {
                         visible: !backend.actionsOpen && backend.bookmarksEnabled && !backend.bookmarkMode && !backend.emojiMode && !backend.fileMode && !backend.clipboardMode && !backend.googleMode && backend.lastStatus.length === 0
                         spacing: 5
 
+                        Accessible.role: Accessible.Button
+                        Accessible.name: "Search bookmarks"
+                        Accessible.onPressAction: {
+                            backend.enterBookmarkMode()
+                            root.focusSearch()
+                        }
+
                         HoverHandler {
                             id: bmHintHover
                             cursorShape: Qt.PointingHandCursor
@@ -1548,6 +1656,13 @@ Window {
                     RowLayout {
                         visible: !backend.actionsOpen && backend.googleSearchEnabled && !backend.googleMode && !backend.emojiMode && !backend.fileMode && !backend.bookmarkMode && !backend.clipboardMode && backend.lastStatus.length === 0
                         spacing: 5
+
+                        Accessible.role: Accessible.Button
+                        Accessible.name: "Search Google"
+                        Accessible.onPressAction: {
+                            backend.enterGoogleMode()
+                            root.focusSearch()
+                        }
 
                         HoverHandler {
                             id: googleHintHover

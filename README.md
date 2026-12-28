@@ -48,6 +48,7 @@ You have two branches of Atlas open, each in a different editor window. Press th
 | [Phase changelogs](docs/phases/README.md) | Per-phase context logs, decisions, files touched and verification results |
 | [UI stack decision](docs/BLOOD-WAYLAND.md) | Why we benchmarked Blood, GTK4, and Qt Quick and moved to Qt Quick + `layer-shell-qt` |
 | [ReUI design system](docs/REUI-DESIGN.md) | Full reui.io UI analysis (palette, typography, radius, spacing, motion, components) and the built-in ReUI Light/Dark launcher themes |
+| [T3 Code UI/UX checklist](docs/T3-UI-CHECKLIST.md) | T3 Code design principles mapped to concrete checks and states for the launcher QML (`Main.qml`, `SettingsView.qml`) |
 | [Architecture](docs/ARCHITECTURE.md) | Search, ranking, project identity, data boundaries and extensions |
 | [Performance](docs/PERFORMANCE.md) | Latency and memory goals, head-to-head toolkit benchmarks and Hyprland results |
 

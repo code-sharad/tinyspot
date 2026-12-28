@@ -420,6 +420,15 @@ private slots:
         QTest::keyClick(win, Qt::Key_Comma, Qt::ControlModifier);
         QVERIFY(backend.settingsOpen());
         QTRY_VERIFY(win->findChild<QQuickItem *>(QStringLiteral("settingsView")) != nullptr);
+        auto *settingsView = win->findChild<QQuickItem *>(QStringLiteral("settingsView"));
+        QTRY_VERIFY(settingsView->hasActiveFocus());
+
+        // T3 keyboard convention: Tab moves focus into the Settings controls.
+        QQuickItem *focusBeforeTab = win->activeFocusItem();
+        QTest::keyClick(win, Qt::Key_Tab);
+        QTRY_VERIFY(win->activeFocusItem() != nullptr);
+        QVERIFY(win->activeFocusItem() != focusBeforeTab);
+        QVERIFY(win->activeFocusItem() != settingsView);
 
         // First Escape closes Settings without dismissing launcher.
         int dismissed = 0;

@@ -4,6 +4,9 @@ import QtQuick.Layouts
 Item {
     id: settingsRoot
     objectName: "settingsView"
+    focus: true
+
+    Component.onCompleted: settingsRoot.forceActiveFocus()
 
     property int activeTab: 0
     readonly property bool reui: theme.reui
@@ -30,14 +33,45 @@ Item {
         return reui ? (theme.light ? Qt.darker(base, 1.05) : Qt.lighter(base, 1.18)) : theme.pill
     }
 
+    // T3 Code focus indicator: ring border + 3px outer ring at 50% opacity.
+    // Shown only on keyboard focus, never removed without a replacement.
+    component FocusRing: Rectangle {
+        id: ringRoot
+        property real baseRadius: 0
+        property bool shown: parent ? parent.activeFocus : false
+        anchors.fill: parent
+        anchors.margins: -3
+        radius: ringRoot.baseRadius + 3
+        color: "transparent"
+        border.width: 3
+        border.color: theme.ring
+        opacity: 0.5
+        visible: ringRoot.shown
+        z: 100
+    }
+
     // Inline toggle switch (ReUI: 32x18 track, 14px thumb, primary checked fill).
     component ToggleSwitch: Item {
         id: swRoot
         property bool checked: false
+        property string accessibleName: ""
+        readonly property bool focusable: false
         signal toggled(bool next)
 
         implicitWidth: settingsRoot.reui ? 32 : 34
         implicitHeight: settingsRoot.reui ? 18 : 20
+        activeFocusOnTab: swRoot.focusable
+
+        Accessible.role: Accessible.CheckBox
+        Accessible.name: swRoot.accessibleName
+        Accessible.checkable: true
+        Accessible.checked: swRoot.checked
+        Accessible.focusable: swRoot.focusable
+        Accessible.onPressAction: swRoot.toggled(!swRoot.checked)
+
+        Keys.onSpacePressed: swRoot.toggled(!swRoot.checked)
+        Keys.onReturnPressed: swRoot.toggled(!swRoot.checked)
+        Keys.onEnterPressed: swRoot.toggled(!swRoot.checked)
 
         Rectangle {
             id: swTrack
@@ -83,6 +117,21 @@ Item {
         color: rowHover.hovered ? theme.selectionHover : theme.surface
         border.color: settingsRoot.reui ? theme.border : theme.borderSubtle
         border.width: 1
+        activeFocusOnTab: sRow.interactiveToggle
+
+        Accessible.role: Accessible.CheckBox
+        Accessible.name: sRow.title
+        Accessible.description: sRow.description
+        Accessible.checkable: sRow.interactiveToggle
+        Accessible.checked: sRow.checked
+        Accessible.focusable: sRow.interactiveToggle
+        Accessible.onPressAction: if (sRow.interactiveToggle) sRow.toggled(!sRow.checked)
+
+        Keys.onSpacePressed: if (sRow.interactiveToggle) sRow.toggled(!sRow.checked)
+        Keys.onReturnPressed: if (sRow.interactiveToggle) sRow.toggled(!sRow.checked)
+        Keys.onEnterPressed: if (sRow.interactiveToggle) sRow.toggled(!sRow.checked)
+
+        FocusRing { baseRadius: settingsRoot.panelRadius }
 
         HoverHandler {
             id: rowHover
@@ -130,6 +179,7 @@ Item {
             ToggleSwitch {
                 visible: sRow.interactiveToggle
                 checked: sRow.checked
+                accessibleName: sRow.title
                 onToggled: function(next) { sRow.toggled(next) }
             }
         }
@@ -151,6 +201,7 @@ Item {
     component ActionChip: Rectangle {
         id: chipRoot
         property string label: ""
+        property string accessibleName: label
         property bool active: false
         signal clicked()
 
@@ -165,6 +216,18 @@ Item {
                       : (chipHover.hovered ? (settingsRoot.reui ? theme.border : theme.pillBorder)
                                            : (settingsRoot.reui ? "transparent" : theme.keycapBorder))
         border.width: 1
+        activeFocusOnTab: true
+
+        Accessible.role: Accessible.Button
+        Accessible.name: chipRoot.accessibleName
+        Accessible.focusable: true
+        Accessible.onPressAction: chipRoot.clicked()
+
+        Keys.onSpacePressed: chipRoot.clicked()
+        Keys.onReturnPressed: chipRoot.clicked()
+        Keys.onEnterPressed: chipRoot.clicked()
+
+        FocusRing { baseRadius: settingsRoot.reui ? settingsRoot.buttonRadius : settingsRoot.pillRadius }
 
         HoverHandler {
             id: chipHover
@@ -195,22 +258,38 @@ Item {
         property string label: ""
         readonly property bool isCurrent: settingsRoot.activeTab === tabIndex
 
+        function activate() {
+            settingsRoot.activeTab = navRoot.tabIndex
+            settingsRoot.systemApplyNote = ""
+        }
+
         Layout.fillWidth: true
         implicitHeight: settingsRoot.reui ? 36 : 34
         radius: settingsRoot.rowRadius
         color: navRoot.isCurrent ? theme.selection : (navHover.hovered ? theme.selectionHover : "transparent")
         border.color: settingsRoot.reui ? "transparent" : (navRoot.isCurrent ? theme.borderSubtle : "transparent")
         border.width: navRoot.isCurrent && !settingsRoot.reui ? 1 : 0
+        activeFocusOnTab: true
+
+        Accessible.role: Accessible.PageTab
+        Accessible.name: navRoot.label
+        Accessible.selectable: true
+        Accessible.selected: navRoot.isCurrent
+        Accessible.focusable: true
+        Accessible.onPressAction: navRoot.activate()
+
+        Keys.onSpacePressed: navRoot.activate()
+        Keys.onReturnPressed: navRoot.activate()
+        Keys.onEnterPressed: navRoot.activate()
+
+        FocusRing { baseRadius: settingsRoot.rowRadius }
 
         HoverHandler {
             id: navHover
             cursorShape: Qt.PointingHandCursor
         }
         TapHandler {
-            onTapped: {
-                settingsRoot.activeTab = navRoot.tabIndex
-                settingsRoot.systemApplyNote = ""
-            }
+            onTapped: navRoot.activate()
         }
 
         RowLayout {
@@ -283,6 +362,18 @@ Item {
                     color: backHover.hovered ? (settingsRoot.reui ? theme.pill : theme.selection) : "transparent"
                     border.color: backHover.hovered && !settingsRoot.reui ? theme.borderSubtle : "transparent"
                     border.width: 1
+                    activeFocusOnTab: true
+
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Back to launcher"
+                    Accessible.focusable: true
+                    Accessible.onPressAction: backend.closeSettings()
+
+                    Keys.onSpacePressed: backend.closeSettings()
+                    Keys.onReturnPressed: backend.closeSettings()
+                    Keys.onEnterPressed: backend.closeSettings()
+
+                    FocusRing { baseRadius: settingsRoot.reui ? settingsRoot.buttonRadius : settingsRoot.keyRadius }
 
                     HoverHandler {
                         id: backHover
@@ -328,6 +419,18 @@ Item {
                     color: escHover.hovered ? theme.pill : (settingsRoot.reui ? theme.background : theme.surfaceElevated)
                     border.color: settingsRoot.reui ? theme.border : theme.pillBorder
                     border.width: 1
+                    activeFocusOnTab: true
+
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Close settings"
+                    Accessible.focusable: true
+                    Accessible.onPressAction: backend.closeSettings()
+
+                    Keys.onSpacePressed: backend.closeSettings()
+                    Keys.onReturnPressed: backend.closeSettings()
+                    Keys.onEnterPressed: backend.closeSettings()
+
+                    FocusRing { baseRadius: settingsRoot.reui ? settingsRoot.buttonRadius : settingsRoot.keyRadius }
 
                     HoverHandler {
                         id: escHover
@@ -385,17 +488,32 @@ Item {
                         Layout.fillWidth: true
                         Layout.preferredHeight: settingsRoot.reui ? 32 : 30
                         radius: settingsRoot.rowRadius
-                        color: resetHover.hovered ? theme.selectionHover : "transparent"
+                        color: resetHover.hovered || resetRow.activeFocus ? theme.selectionHover : "transparent"
+                        activeFocusOnTab: true
+                        id: resetRow
+
+                        Accessible.role: Accessible.Button
+                        Accessible.name: "Reset defaults"
+                        Accessible.focusable: true
+                        Accessible.onPressAction: resetRow.activate()
+
+                        function activate() {
+                            backend.resetSettings()
+                            settingsRoot.systemApplyNote = "Defaults restored"
+                        }
+
+                        Keys.onSpacePressed: resetRow.activate()
+                        Keys.onReturnPressed: resetRow.activate()
+                        Keys.onEnterPressed: resetRow.activate()
+
+                        FocusRing { baseRadius: settingsRoot.rowRadius }
 
                         HoverHandler {
                             id: resetHover
                             cursorShape: Qt.PointingHandCursor
                         }
                         TapHandler {
-                            onTapped: {
-                                backend.resetSettings()
-                                settingsRoot.systemApplyNote = "Defaults restored"
-                            }
+                            onTapped: resetRow.activate()
                         }
 
                         RowLayout {
@@ -518,9 +636,16 @@ Item {
                                                           : (settingsRoot.reui ? theme.border : theme.keycapBorder)
                                             border.width: 1
 
+                                            FocusRing {
+                                                shown: prefixInput.activeFocus
+                                                baseRadius: settingsRoot.reui ? settingsRoot.controlRadius : settingsRoot.pillRadius
+                                            }
+
                                             TextInput {
                                                 id: prefixInput
                                                 objectName: "bookmarkPrefixInput"
+                                                activeFocusOnTab: true
+                                                Accessible.name: "Bookmark shortcut prefix"
                                                 anchors.fill: parent
                                                 anchors.leftMargin: 8
                                                 anchors.rightMargin: 8
@@ -650,6 +775,20 @@ Item {
                                     color: bHover.hovered ? theme.selectionHover : theme.surface
                                     border.color: settingsRoot.reui ? theme.border : theme.borderSubtle
                                     border.width: 1
+                                    activeFocusOnTab: true
+
+                                    Accessible.role: Accessible.CheckBox
+                                    Accessible.name: modelData.displayName
+                                    Accessible.checkable: true
+                                    Accessible.checked: modelData.enabled === true
+                                    Accessible.focusable: true
+                                    Accessible.onPressAction: backend.setBrowserEnabled(modelData.id, !modelData.enabled)
+
+                                    Keys.onSpacePressed: backend.setBrowserEnabled(modelData.id, !modelData.enabled)
+                                    Keys.onReturnPressed: backend.setBrowserEnabled(modelData.id, !modelData.enabled)
+                                    Keys.onEnterPressed: backend.setBrowserEnabled(modelData.id, !modelData.enabled)
+
+                                    FocusRing { baseRadius: settingsRoot.panelRadius }
 
                                     HoverHandler {
                                         id: bHover
@@ -731,6 +870,7 @@ Item {
 
                                         ToggleSwitch {
                                             checked: modelData.enabled === true
+                                            accessibleName: modelData.displayName
                                             onToggled: function(next) { backend.setBrowserEnabled(modelData.id, next) }
                                         }
                                     }
@@ -767,8 +907,15 @@ Item {
                                                           : (settingsRoot.reui ? theme.border : theme.keycapBorder)
                                             border.width: 1
 
+                                            FocusRing {
+                                                shown: customPathInput.activeFocus
+                                                baseRadius: settingsRoot.reui ? settingsRoot.controlRadius : settingsRoot.pillRadius
+                                            }
+
                                             TextInput {
                                                 id: customPathInput
+                                                activeFocusOnTab: true
+                                                Accessible.name: "Custom bookmark path"
                                                 anchors.fill: parent
                                                 anchors.leftMargin: 10
                                                 anchors.rightMargin: 10
@@ -833,6 +980,7 @@ Item {
 
                                             ActionChip {
                                                 label: "Remove"
+                                                accessibleName: "Remove " + modelData
                                                 onClicked: backend.removeCustomBookmarkPath(modelData)
                                             }
                                         }
@@ -858,23 +1006,54 @@ Item {
 
                                 Item { Layout.fillWidth: true }
 
-                                Text {
+                                Item {
+                                    id: applyDeskLink
                                     visible: theme.activeThemeId.startsWith("omarchy:")
-                                    text: "Apply to desktop"
-                                    textFormat: Text.PlainText
-                                    color: applyDeskHover.hovered ? theme.foregroundBright : theme.muted
-                                    font.family: theme.uiFontFamily
-                                    font.pixelSize: 11
+                                    Layout.preferredWidth: applyDeskTxt.implicitWidth
+                                    Layout.preferredHeight: applyDeskTxt.implicitHeight
+                                    activeFocusOnTab: true
+
+                                    function activate() {
+                                        const ok = theme.applyThemeToSystem(theme.activeThemeId)
+                                        settingsRoot.systemApplyNote = ok ? "Applied to Omarchy" : "omarchy-theme-set unavailable"
+                                    }
+
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: "Apply theme to desktop"
+                                    Accessible.focusable: true
+                                    Accessible.onPressAction: applyDeskLink.activate()
+
+                                    Keys.onSpacePressed: applyDeskLink.activate()
+                                    Keys.onReturnPressed: applyDeskLink.activate()
+                                    Keys.onEnterPressed: applyDeskLink.activate()
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        anchors.margins: -4
+                                        radius: settingsRoot.rowRadius + 3
+                                        color: "transparent"
+                                        border.width: 3
+                                        border.color: theme.ring
+                                        opacity: 0.5
+                                        visible: applyDeskLink.activeFocus
+                                    }
+
+                                    Text {
+                                        id: applyDeskTxt
+                                        anchors.centerIn: parent
+                                        text: "Apply to desktop"
+                                        textFormat: Text.PlainText
+                                        color: applyDeskHover.hovered ? theme.foregroundBright : theme.muted
+                                        font.family: theme.uiFontFamily
+                                        font.pixelSize: 11
+                                    }
 
                                     HoverHandler {
                                         id: applyDeskHover
                                         cursorShape: Qt.PointingHandCursor
                                     }
                                     TapHandler {
-                                        onTapped: {
-                                            const ok = theme.applyThemeToSystem(theme.activeThemeId)
-                                            settingsRoot.systemApplyNote = ok ? "Applied to Omarchy" : "omarchy-theme-set unavailable"
-                                        }
+                                        onTapped: applyDeskLink.activate()
                                     }
                                 }
                             }
@@ -892,22 +1071,41 @@ Item {
                                         required property var modelData
                                         readonly property bool selected: theme.activeThemeId === modelData.id
 
+                                        function choose() {
+                                            backend.themeId = modelData.id
+                                            settingsRoot.systemApplyNote = ""
+                                        }
+
                                         Layout.fillWidth: true
                                         implicitHeight: settingsRoot.reui ? 40 : 38
                                         radius: settingsRoot.reui ? settingsRoot.buttonRadius : settingsRoot.rowRadius
+                                        // T3 one-state model: selected is a neutral primary tint, never a louder border.
                                         color: selected ? theme.selection : (tHover.hovered ? theme.selectionHover : theme.surface)
-                                        border.color: selected ? theme.accent : (settingsRoot.reui ? theme.border : theme.borderSubtle)
+                                        border.color: settingsRoot.reui
+                                                      ? theme.border
+                                                      : (selected ? theme.accent : theme.borderSubtle)
                                         border.width: 1
+                                        activeFocusOnTab: true
+
+                                        Accessible.role: Accessible.RadioButton
+                                        Accessible.name: modelData.name
+                                        Accessible.checkable: true
+                                        Accessible.checked: selected
+                                        Accessible.focusable: true
+                                        Accessible.onPressAction: choose()
+
+                                        Keys.onSpacePressed: choose()
+                                        Keys.onReturnPressed: choose()
+                                        Keys.onEnterPressed: choose()
+
+                                        FocusRing { baseRadius: settingsRoot.reui ? settingsRoot.buttonRadius : settingsRoot.rowRadius }
 
                                         HoverHandler {
                                             id: tHover
                                             cursorShape: Qt.PointingHandCursor
                                         }
                                         TapHandler {
-                                            onTapped: {
-                                                backend.themeId = modelData.id
-                                                settingsRoot.systemApplyNote = ""
-                                            }
+                                            onTapped: choose()
                                         }
 
                                         RowLayout {
@@ -934,6 +1132,17 @@ Item {
                                                 font.pixelSize: settingsRoot.reui ? 13 : 11
                                                 font.weight: selected ? Font.Medium : Font.Normal
                                                 elide: Text.ElideRight
+                                            }
+
+                                            // Chosen tile: primary tint plus a check mark (T3 design-system rule).
+                                            Text {
+                                                visible: selected
+                                                Layout.alignment: Qt.AlignVCenter
+                                                text: "\u{F012C}"
+                                                textFormat: Text.PlainText
+                                                color: theme.accent
+                                                font.family: settingsRoot.reui ? theme.uiFontFamily : theme.monoFontFamily
+                                                font.pixelSize: settingsRoot.reui ? 14 : 12
                                             }
                                         }
                                     }
@@ -1328,8 +1537,15 @@ Item {
                                                           : (settingsRoot.reui ? theme.border : theme.keycapBorder)
                                             border.width: 1
 
+                                            FocusRing {
+                                                shown: fileRootInput.activeFocus
+                                                baseRadius: settingsRoot.reui ? settingsRoot.controlRadius : settingsRoot.pillRadius
+                                            }
+
                                             TextInput {
                                                 id: fileRootInput
+                                                activeFocusOnTab: true
+                                                Accessible.name: "File search root path"
                                                 anchors.fill: parent
                                                 anchors.leftMargin: 10
                                                 anchors.rightMargin: 10
@@ -1394,6 +1610,7 @@ Item {
 
                                             ActionChip {
                                                 label: "Remove"
+                                                accessibleName: "Remove " + modelData
                                                 onClicked: backend.removeFileSearchRoot(modelData)
                                             }
                                         }
