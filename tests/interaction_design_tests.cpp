@@ -1,6 +1,7 @@
 #include "backend.h"
 #include "file_index.h"
 #include "hyprland.h"
+#include "icon_provider.h"
 #include "omarchy_controls.h"
 #include "theme.h"
 
@@ -160,6 +161,7 @@ private slots:
         auto restoreHandler = qScopeGuard([&]() { qInstallMessageHandler(g_prevHandler); });
 
         QQmlApplicationEngine engine;
+        installIconImageProvider(engine);
         engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
         engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
         engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
@@ -210,6 +212,7 @@ private slots:
         auto restoreHandler = qScopeGuard([&]() { qInstallMessageHandler(g_prevHandler); });
 
         QQmlApplicationEngine engine;
+        installIconImageProvider(engine);
         engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
         engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
         engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
@@ -284,6 +287,7 @@ private slots:
         auto restoreHandler = qScopeGuard([&]() { qInstallMessageHandler(g_prevHandler); });
 
         QQmlApplicationEngine engine;
+        installIconImageProvider(engine);
         engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
         engine.rootContext()->setContextProperty(QStringLiteral("backend"), &qmlBackend);
         engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
@@ -329,6 +333,7 @@ private slots:
         auto restoreHandler = qScopeGuard([&]() { qInstallMessageHandler(g_prevHandler); });
 
         QQmlApplicationEngine engine;
+        installIconImageProvider(engine);
         engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
         engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
         engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
@@ -445,6 +450,7 @@ private slots:
         auto restoreHandler = qScopeGuard([&]() { qInstallMessageHandler(g_prevHandler); });
 
         QQmlApplicationEngine engine;
+        installIconImageProvider(engine);
         engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
         engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
         engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
@@ -526,6 +532,7 @@ private slots:
         auto restoreHandler = qScopeGuard([&]() { qInstallMessageHandler(g_prevHandler); });
 
         QQmlApplicationEngine engine;
+        installIconImageProvider(engine);
         engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
         engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
         engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
@@ -607,6 +614,7 @@ private slots:
         auto restoreHandler = qScopeGuard([&]() { qInstallMessageHandler(g_prevHandler); });
 
         QQmlApplicationEngine engine;
+        installIconImageProvider(engine);
         engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
         engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
         engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
@@ -670,6 +678,7 @@ private slots:
         auto restoreHandler = qScopeGuard([&]() { qInstallMessageHandler(g_prevHandler); });
 
         QQmlApplicationEngine engine;
+        installIconImageProvider(engine);
         engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
         engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
         engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
@@ -798,6 +807,7 @@ private slots:
         auto restoreHandler = qScopeGuard([&]() { qInstallMessageHandler(g_prevHandler); });
 
         QQmlApplicationEngine engine;
+        installIconImageProvider(engine);
         engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
         engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
         engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
@@ -864,6 +874,7 @@ private slots:
         auto restoreHandler = qScopeGuard([&]() { qInstallMessageHandler(g_prevHandler); });
 
         QQmlApplicationEngine engine;
+        installIconImageProvider(engine);
         engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
         engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
         engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
@@ -903,6 +914,7 @@ private slots:
         auto restoreHandler = qScopeGuard([&]() { qInstallMessageHandler(g_prevHandler); });
 
         QQmlApplicationEngine engine;
+        installIconImageProvider(engine);
         engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
         engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
         engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
