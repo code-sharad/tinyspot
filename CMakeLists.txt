@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 Test)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 DBus Test)
 find_package(LayerShellQt REQUIRED)
 find_package(SQLite3 REQUIRED)
 
@@ -25,6 +25,7 @@ target_link_libraries(omarchy_launcher_lib PUBLIC
     Qt6::Qml
     Qt6::Quick
     Qt6::QuickControls2
+    Qt6::DBus
     LayerShellQt::Interface
 )
 

@@ -3,12 +3,15 @@
 #include "ipc.h"
 #include "omarchy_controls.h"
 #include "theme.h"
+#include "tray_icon.h"
 
 #include <LayerShellQt/Window>
 #include <QColor>
 #include <QCoreApplication>
+#include <QDir>
 #include <QGuiApplication>
 #include <QImage>
+#include <QProcess>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickItem>
@@ -54,6 +57,7 @@ void printUsage() {
         << "  --sample                   Use M0 8-row sample dataset instead of live sources\n"
         << "  --start-hidden             Start daemon without mapping the panel\n"
         << "  --dismiss-on-blur          Hide panel when keyboard focus leaves\n"
+        << "  --no-tray                  Do not register a system tray icon\n"
         << "  --help, -h                 Show this help\n";
 }
 
@@ -66,6 +70,7 @@ struct Options {
     bool sampleMode = false;
     bool startHidden = false;
     bool dismissOnBlur = false;
+    bool noTray = false;
     bool showHelp = false;
 };
 
@@ -79,6 +84,8 @@ bool parseArgs(int argc, char *argv[], Options *out, QString *errOut) {
             out->startHidden = true;
         } else if (a == QStringLiteral("--dismiss-on-blur")) {
             out->dismissOnBlur = true;
+        } else if (a == QStringLiteral("--no-tray")) {
+            out->noTray = true;
         } else if (a == QStringLiteral("--sample")) {
             out->sampleMode = true;
         } else if (a == QStringLiteral("--socket")) {
@@ -317,6 +324,14 @@ int main(int argc, char *argv[]) {
             hidePanel();
     });
 
+    auto refreshAll = [&]() {
+        backend.reloadDesktopApps();
+        backend.rescanBookmarks();
+        backend.rescanFiles();
+        backend.omarchyControls()->refreshCommandAvailability();
+        backend.refreshLiveState();
+    };
+
     IpcServer server(opts.socketPath, [&](const QString &rawCmd) -> QString {
         const QStringList parts = rawCmd.contains(QLatin1Char('\t'))
             ? rawCmd.split(QLatin1Char('\t'), Qt::KeepEmptyParts)
@@ -345,11 +360,7 @@ int main(int argc, char *argv[]) {
             return QStringLiteral("ok hiding");
         }
         if (cmd == QStringLiteral("refresh")) {
-            backend.reloadDesktopApps();
-            backend.rescanBookmarks();
-            backend.rescanFiles();
-            backend.omarchyControls()->refreshCommandAvailability();
-            backend.refreshLiveState();
+            refreshAll();
             return QStringLiteral("ok refreshed");
         }
         if (cmd == QStringLiteral("register-worktree")) {
@@ -402,6 +413,77 @@ int main(int argc, char *argv[]) {
     if (!server.start(&ipcErr)) {
         QTextStream(stderr) << "error: " << ipcErr << '\n';
         return 1;
+    }
+
+    TrayIcon tray;
+    auto restartDaemon = [&]() {
+        // When supervised by the transient systemd user unit, ask systemd to restart it
+        // cleanly so the replacement is not torn down with the current cgroup.
+        if (qEnvironmentVariableIsSet("INVOCATION_ID")) {
+            QProcess check;
+            check.start(QStringLiteral("systemctl"),
+                        {QStringLiteral("--user"), QStringLiteral("show"),
+                         QStringLiteral("-p"), QStringLiteral("MainPID"),
+                         QStringLiteral("--value"), QStringLiteral("omarchy-launcher.service")});
+            if (check.waitForFinished(1500) && check.exitStatus() == QProcess::NormalExit && check.exitCode() == 0) {
+                const qint64 unitPid = QString::fromUtf8(check.readAllStandardOutput()).trimmed().toLongLong();
+                if (unitPid == QCoreApplication::applicationPid()) {
+                    QProcess::startDetached(QStringLiteral("systemctl"),
+                                            {QStringLiteral("--user"), QStringLiteral("restart"),
+                                             QStringLiteral("omarchy-launcher.service")},
+                                            QDir::homePath());
+                    return;
+                }
+            }
+        }
+
+        QStringList restartArgs{QStringLiteral("serve"), QStringLiteral("--start-hidden")};
+        if (opts.backendExplicit) {
+            restartArgs.push_back(QStringLiteral("--backend"));
+            restartArgs.push_back(opts.backend);
+        }
+        if (opts.sampleMode)
+            restartArgs.push_back(QStringLiteral("--sample"));
+        if (opts.dismissOnBlur)
+            restartArgs.push_back(QStringLiteral("--dismiss-on-blur"));
+        if (opts.noTray)
+            restartArgs.push_back(QStringLiteral("--no-tray"));
+        if (opts.socketPath != IpcServer::defaultSocketPath()) {
+            restartArgs.push_back(QStringLiteral("--socket"));
+            restartArgs.push_back(opts.socketPath);
+        }
+
+        tray.stop();
+        server.stop();
+        if (QProcess::startDetached(QCoreApplication::applicationFilePath(), restartArgs, QDir::homePath())) {
+            QTimer::singleShot(0, &app, &QCoreApplication::quit);
+        } else {
+            QTextStream(stderr) << "error: failed to restart omarchy-launcher\n";
+            server.start();
+            if (!opts.noTray)
+                tray.start();
+        }
+    };
+
+    if (!opts.noTray) {
+        tray.setPanelVisible(win->isVisible());
+        QObject::connect(&backend, &Backend::panelVisibleChanged, &tray, [&]() {
+            tray.setPanelVisible(backend.panelVisible());
+        });
+        QObject::connect(&tray, &TrayIcon::toggleRequested, &app, [&]() {
+            if (win->isVisible())
+                hidePanel();
+            else
+                showPanel();
+        });
+        QObject::connect(&tray, &TrayIcon::openSettingsRequested, &app, [&]() {
+            showPanel(false);
+            backend.openSettings();
+        });
+        QObject::connect(&tray, &TrayIcon::refreshRequested, &app, refreshAll);
+        QObject::connect(&tray, &TrayIcon::restartRequested, &app, restartDaemon);
+        QObject::connect(&tray, &TrayIcon::quitRequested, &app, &QCoreApplication::quit);
+        tray.start();
     }
 
     QTextStream(stderr) << "ready: socket=" << opts.socketPath

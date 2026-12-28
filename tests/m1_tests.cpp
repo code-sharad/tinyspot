@@ -2,6 +2,7 @@
 #include "desktop_apps.h"
 #include "hyprland.h"
 #include "omarchy_controls.h"
+#include "tray_icon.h"
 #include "worktree_store.h"
 
 #include <QDir>
@@ -612,6 +613,61 @@ private slots:
         QCOMPARE(lines.at(0), QFileInfo(homeDir).canonicalFilePath());
         QCOMPARE(lines.at(1), QStringLiteral("demo-cli"));
         QCOMPARE(lines.at(2), QStringLiteral("--flag"));
+    }
+
+    void trayIconMenuPixmapAndSignals() {
+        const TrayIconPixmap px = TrayIcon::buildIconPixmap(24);
+        QCOMPARE(px.width, 24);
+        QCOMPARE(px.height, 24);
+        QCOMPARE(px.data.size(), 24 * 24 * 4);
+        bool hasVisiblePixel = false;
+        for (int i = 0; i < px.data.size(); i += 4) {
+            if (static_cast<unsigned char>(px.data.at(i)) > 0) {
+                hasVisiblePixel = true;
+                break;
+            }
+        }
+        QVERIFY(hasVisiblePixel);
+
+        TrayIcon tray;
+        QCOMPARE(tray.toggleLabel(), QStringLiteral("Open Launcher"));
+        const DbusMenuLayoutItem root = tray.buildMenuLayout(TrayIcon::RootId, -1);
+        QCOMPARE(root.id, static_cast<int>(TrayIcon::RootId));
+        QCOMPARE(root.children.size(), 6);
+        QCOMPARE(tray.itemProperties(TrayIcon::SettingsId).value(QStringLiteral("label")).toString(),
+                 QStringLiteral("Settings"));
+        QCOMPARE(tray.itemProperties(TrayIcon::RefreshId).value(QStringLiteral("label")).toString(),
+                 QStringLiteral("Refresh Index"));
+        QCOMPARE(tray.itemProperties(TrayIcon::SeparatorId).value(QStringLiteral("type")).toString(),
+                 QStringLiteral("separator"));
+        QCOMPARE(tray.itemProperties(TrayIcon::RestartId).value(QStringLiteral("label")).toString(),
+                 QStringLiteral("Restart"));
+        QCOMPARE(tray.itemProperties(TrayIcon::QuitId).value(QStringLiteral("label")).toString(),
+                 QStringLiteral("Quit"));
+
+        const uint revBefore = tray.menuRevision();
+        tray.setPanelVisible(true);
+        QCOMPARE(tray.toggleLabel(), QStringLiteral("Hide Launcher"));
+        QVERIFY(tray.menuRevision() > revBefore);
+
+        QSignalSpy toggleSpy(&tray, &TrayIcon::toggleRequested);
+        QSignalSpy settingsSpy(&tray, &TrayIcon::openSettingsRequested);
+        QSignalSpy refreshSpy(&tray, &TrayIcon::refreshRequested);
+        QSignalSpy restartSpy(&tray, &TrayIcon::restartRequested);
+        QSignalSpy quitSpy(&tray, &TrayIcon::quitRequested);
+
+        tray.triggerMenuItem(TrayIcon::ToggleId);
+        tray.triggerMenuItem(TrayIcon::SettingsId);
+        tray.triggerMenuItem(TrayIcon::RefreshId);
+        tray.triggerMenuItem(TrayIcon::SeparatorId);
+        tray.triggerMenuItem(TrayIcon::RestartId);
+        tray.triggerMenuItem(TrayIcon::QuitId);
+
+        QCOMPARE(toggleSpy.count(), 1);
+        QCOMPARE(settingsSpy.count(), 1);
+        QCOMPARE(refreshSpy.count(), 1);
+        QCOMPARE(restartSpy.count(), 1);
+        QCOMPARE(quitSpy.count(), 1);
     }
 };
 

@@ -16,6 +16,10 @@ IpcServer::IpcServer(const QString &socketPath, Handler handler, QObject *parent
 }
 
 IpcServer::~IpcServer() {
+    stop();
+}
+
+void IpcServer::stop() {
     if (m_server.isListening()) {
         m_server.close();
         QFile::remove(m_socketPath);

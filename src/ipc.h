@@ -15,6 +15,7 @@ public:
     ~IpcServer() override;
 
     bool start(QString *errorOut = nullptr);
+    void stop();
     QString socketPath() const { return m_socketPath; }
 
     static QString defaultSocketPath();
