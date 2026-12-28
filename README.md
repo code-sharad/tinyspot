@@ -31,6 +31,27 @@ TinySpot stays in the background until you need it. Type a few letters to focus 
 
 Use an Omarchy or Arch Linux desktop running Hyprland. Omarchy-specific controls depend on the corresponding Omarchy tools.
 
+### Install with one command
+
+Paste this into a terminal:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/code-sharad/tinyspot/main/install.sh | bash
+```
+
+The installer installs missing Arch dependencies, clones TinySpot into `~/.local/share/tinyspot`, builds a Release binary and runs the offscreen tests. On Omarchy setups with `~/.config/hypr/bindings.lua` and `autostart.lua`, it backs up both files, binds **Alt+Space**, adds TinySpot to autostart, reloads Hyprland and starts the launcher. Re-running the command updates the checkout and rebuilds.
+
+<details>
+<summary>Skip automatic Hyprland setup</summary>
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/code-sharad/tinyspot/main/install.sh | bash -s -- --no-hyprland
+```
+
+</details>
+
+### Install manually
+
 ```bash
 sudo pacman -Syu --needed base-devel git cmake qt6-base qt6-declarative qt6-wayland layer-shell-qt sqlite xdg-utils
 git clone https://github.com/code-sharad/tinyspot.git
@@ -56,7 +77,7 @@ To explore with sample data, use `./build/tinyspot serve --sample` in place of t
 <summary><strong>Bind Alt+Space and start at login</strong></summary>
 
 
-On Omarchy installations with Lua configuration, run `realpath build/tinyspot` and substitute its output for the example path in both files.
+The one-command installer sets this up automatically. For a manual install, or to skip automatic setup, run `realpath build/tinyspot` and substitute its output for the example path in both files.
 
 ```lua
 -- ~/.config/hypr/bindings.lua

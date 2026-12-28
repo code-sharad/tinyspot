@@ -8,5 +8,6 @@
 - Optionally search clipboard history or use Google search and suggestions.
 - Adjust sources, prefixes, ranking and appearance in Settings. Toggle the panel from the tray.
 - Build and test the Qt Quick launcher on Arch Linux with GitHub Actions.
+- Install with one command using `install.sh` on Arch Linux and Omarchy.
 
 See the [engineering log](docs/phases/README.md) for implementation history and verification notes.
