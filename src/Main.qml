@@ -63,15 +63,15 @@ Window {
     readonly property int listInset: 8
     readonly property int listTopInset: 10
     readonly property int rowIconSize: 26
-    readonly property int rowHeight: 38
-    readonly property int rowGap: 4
+    readonly property int rowHeight: 36
+    readonly property int rowGap: 2
     readonly property int rowLeftInset: 8
     readonly property int rowRightInset: 14
     readonly property int scrollbarWidth: 4
     readonly property int scrollbarRightMargin: 4
     readonly property int rowRadius: 10
     readonly property int sectionSpacing: 12
-    readonly property int sectionHeaderBottom: 4
+    readonly property int sectionHeaderBottom: 6
     readonly property int sectionLineHeight: 14
     readonly property int calcCardHeight: 108
     readonly property int menuRowHeight: 36
@@ -1272,10 +1272,11 @@ Window {
                         anchors.fill: parent
                         anchors.leftMargin: 8
                         anchors.rightMargin: 8
-                        spacing: 10
+                        spacing: 12
 
                         Item {
                             visible: backend.showIcons
+                            Layout.rightMargin: 2
                             Layout.preferredWidth: root.rowIconSize
                             Layout.preferredHeight: root.rowIconSize
                             Layout.alignment: Qt.AlignVCenter
@@ -1302,6 +1303,7 @@ Window {
                         }
 
                         Text {
+                            objectName: "resultTitle"
                             Layout.maximumWidth: rowSurface.width * 0.52
                             text: rowWrap.modelData.primaryTitle
                             textFormat: Text.PlainText
@@ -1314,6 +1316,7 @@ Window {
 
                         Text {
                             id: rowSecondaryLine
+                            objectName: "resultDetail"
                             readonly property string subText: root.rowSecondaryText(rowWrap.modelData)
                             visible: subText.length > 0
                             Layout.fillWidth: true

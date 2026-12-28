@@ -58,7 +58,7 @@ Example with the default file prefix and file search enabled: `f report` → Ctr
 | Failed | Say what failed and how to recover. Preserve editable input. Never report a successful copy, launch or save after a known failure. |
 | Completed | Give brief feedback for actions that stay in the launcher. Let an opened destination provide its own feedback. |
 
-Keep the search header and optional footer fixed while results scroll. Keep controls under the pointer stable as content arrives. Elide secondary details before hiding the action or selection. Check long names, small displays, scaling and both theme appearances. Motion must be interruptible and must never delay input, execution or dismissal. Avoid continuous animation.
+Keep the search header and optional footer fixed while results scroll. With icons enabled, align result titles with the search text. Place details directly after each title and keep kind labels aligned at the right edge. Keep controls under the pointer stable as content arrives. Elide secondary details before hiding the action or selection. Check long names, small displays, scaling and both theme appearances. Motion must be interruptible and must never delay input, execution or dismissal. Avoid continuous animation.
 
 ## Background work and privacy
 

@@ -1041,7 +1041,7 @@ private slots:
         QVERIFY(resultList->y() + resultList->height()
                 <= win->height() - win->property("footerReservedHeight").toReal());
 
-        // Row pills are separated by a 4px gap so adjacent hover/selection
+        // Row pills are separated by a 2px gap so adjacent hover/selection
         // highlights never touch, and they stop before the slim scrollbar gutter.
         auto *scrollThumb = win->findChild<QQuickItem *>(QStringLiteral("resultScrollThumb"));
         QVERIFY(scrollThumb != nullptr);
@@ -1057,7 +1057,13 @@ private slots:
         const QQuickItem *secondRow = rowSurfaces.at(1);
         const qreal firstRowTop = firstRow->mapToScene(QPointF(0, 0)).y();
         const qreal secondRowTop = secondRow->mapToScene(QPointF(0, 0)).y();
-        QCOMPARE(secondRowTop - (firstRowTop + firstRow->height()), 4.0);
+        QCOMPARE(secondRowTop - firstRowTop, 38.0);
+        QCOMPARE(secondRowTop - (firstRowTop + firstRow->height()), 2.0);
+        auto *title = firstRow->findChild<QQuickItem *>(QStringLiteral("resultTitle"));
+        auto *detail = firstRow->findChild<QQuickItem *>(QStringLiteral("resultDetail"));
+        QVERIFY(title && detail && detail->isVisible());
+        QCOMPARE(title->mapToScene({}).x(), input->mapToScene({}).x());
+        QCOMPARE(detail->x() - title->x() - title->width(), 12.0);
         const qreal firstRowRight = firstRow->mapToScene(QPointF(firstRow->width(), 0)).x();
         QVERIFY(scrollThumb->x() - firstRowRight >= 6.0 - 0.01);
 
