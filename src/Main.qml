@@ -1057,7 +1057,7 @@ Window {
                                     Rectangle {
                                         visible: rowWrap.isSelected && rowWrap.modelData.verb.length > 0
                                         Layout.alignment: Qt.AlignVCenter
-                                        radius: root.t3 ? 6 : (root.reui ? Math.min(8, root.controlRadius) : root.pillRadius)
+                                        radius: root.t3 ? 4 : (root.reui ? Math.min(8, root.controlRadius) : root.pillRadius)
                                         color: root.reui ? theme.accent : theme.pill
                                         border.color: root.reui ? theme.accent : theme.pillBorder
                                         border.width: 1
