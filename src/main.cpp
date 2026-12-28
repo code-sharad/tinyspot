@@ -25,8 +25,8 @@
 
 namespace {
 
-constexpr int kPanelWidth = 680;
-constexpr int kPanelHeight = 520;
+constexpr int kPanelWidth = 750;
+constexpr int kPanelHeight = 475;
 
 qint64 monotonicNs() {
     using namespace std::chrono;
@@ -228,6 +228,13 @@ int main(int argc, char *argv[]) {
             backend.openActions();
         if (qEnvironmentVariableIntValue("OMARCHY_LOOK_SETTINGS") > 0)
             backend.openSettings();
+        if (qEnvironmentVariableIntValue("OMARCHY_LOOK_OPTIONS") > 0
+            || qEnvironmentVariableIntValue("OMARCHY_LOOK_APP_MENU") > 0)
+            QMetaObject::invokeMethod(win, "toggleOptions");
+        if (qEnvironmentVariableIntValue("OMARCHY_LOOK_HIDE_FOOTER") > 0)
+            backend.setShowFooterStrip(false);
+        if (qEnvironmentVariableIntValue("OMARCHY_LOOK_EMOJI_MENU") > 0)
+            QMetaObject::invokeMethod(win, "toggleEmojiMenu");
         if (const int lookTab = qEnvironmentVariableIntValue("OMARCHY_LOOK_TAB"); lookTab > 0) {
             QTimer::singleShot(60, win, [win, lookTab]() {
                 if (auto *settingsView = win->findChild<QQuickItem *>(QStringLiteral("settingsView")))
@@ -244,7 +251,7 @@ int main(int argc, char *argv[]) {
                 else if (tok.compare(QStringLiteral("Ctrl+K"), Qt::CaseInsensitive) == 0)
                     backend.toggleActions();
                 else if (tok.compare(QStringLiteral("Escape"), Qt::CaseInsensitive) == 0)
-                    backend.pressEscape();
+                    QMetaObject::invokeMethod(win, "handleEscape");
             }
         }
         win->setColor(Qt::transparent);

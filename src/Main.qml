@@ -1,68 +1,440 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Shapes
+import "icons.js" as Icons
 
+// TinySpot — Tinycast-derived floating command palette.
+// Geometry, type scale and the monochrome alpha ramp mirror Tinycast's design
+// system (docs/TINYCAST-UI.md): a translucent scrim over compositor blur, a
+// borderless search header, floating list rows that dissolve at the bars, and
+// a compact footer strip holding the unified Options menu.
 Window {
     id: root
-    width: 680
-    height: 520
+    width: 750
+    height: 475
     visible: false
     color: "transparent"
     title: "TinySpot"
     flags: Qt.FramelessWindowHint | Qt.Window
 
-    // Every theme uses the T3 Code layout/geometry profile; themes only swap the
-    // color tokens from Theme. (The old ReUI/legacy layout forks are no longer selected.)
-    readonly property bool reui: true
-    readonly property bool t3: true
+    // Kept as the effective theme radius for diagnostics and existing settings;
+    // the Tinycast palette itself defaults to its native 26px corner until the
+    // user explicitly overrides the corner radius.
     readonly property int cardRadius: Math.min(16, Math.max(0, theme.radius))
-    readonly property int rowRadius: t3
-        ? 6
-        : (reui
-            ? Math.max(0, Math.min(8, cardRadius - 8))
-            : Math.max(0, Math.min(8, cardRadius > 0 ? cardRadius - 4 : 0)))
-    readonly property int pillRadius: t3
-        ? 8
-        : (reui
-            ? Math.max(0, Math.min(8, cardRadius - 6))
-            : Math.max(0, Math.min(6, cardRadius > 0 ? cardRadius - 6 : 0)))
-    readonly property int keyRadius: t3
-        ? 6
-        : (reui
-            ? Math.max(0, Math.min(6, cardRadius - 8))
-            : Math.max(0, Math.min(6, cardRadius > 0 ? cardRadius - 6 : 0)))
-    readonly property int controlRadius: t3 ? 8 : (reui ? Math.min(10, cardRadius) : rowRadius)
-    // T3 selected/hover bars are 40px tall so a 24px action pill has 8px padding
-    // top, bottom and right, nesting pill radius 6 inside bar radius 14 (14 - 8 = 6).
-    readonly property int rowBarHeight: t3
-        ? (backend.compactRows ? 36 : 40)
-        : (backend.compactRows ? 32 : (reui ? 36 : 38))
-    readonly property int rowHeight: t3 ? rowBarHeight + 4 : rowBarHeight
+    readonly property int panelRadius: theme.radiusOverride >= 0
+                                       ? Math.min(26, Math.max(0, theme.radius))
+                                       : 26
 
-    // T3 Code keeps navigation labels in sentence case instead of tracked caps.
-    function sectionTitle(label) {
-        if (!root.t3 || !label)
-            return label
-        const lower = String(label).toLowerCase()
-        return lower.charAt(0).toUpperCase() + lower.slice(1)
+    // Tinycast geometry tokens.
+    readonly property int headerHeight: 36
+    readonly property int headerPadding: 10
+    readonly property int headerExtent: headerHeight + headerPadding
+    readonly property int footerStripHeight: 40
+    readonly property int footerReservedHeight: backend.showFooterStrip ? footerStripHeight : 0
+    readonly property int listInset: 8
+    readonly property int rowIconSize: 26
+    readonly property int rowHeight: 38
+    readonly property int rowRadius: 10
+    readonly property int sectionSpacing: 12
+    readonly property int sectionHeaderBottom: 4
+    readonly property int sectionLineHeight: 14
+    readonly property int calcCardHeight: 108
+    readonly property int menuRowHeight: 36
+    readonly property int menuIconSize: 20
+    readonly property int emojiGridInset: 16
+    readonly property int emojiSpacing: 8
+    readonly property int emojiCellRadius: 12
+
+    property bool optionsOpen: false
+    property bool emojiMenuOpen: false
+    property string optionsQuery: ""
+    property string emojiMenuQuery: ""
+    property int optionsSelected: 0
+    property int emojiMenuSelected: 0
+    property string hudMessage: ""
+    property bool scrollThumbActive: false
+    property bool emojiScrollActive: false
+    property bool scrollReady: false
+    property real lastScrollY: 0
+
+    readonly property bool subScreen: backend.bookmarkMode || backend.fileMode
+                                      || backend.clipboardMode || backend.emojiMode
+                                      || backend.googleMode
+    readonly property bool anyMenuOpen: optionsOpen || emojiMenuOpen || backend.actionsOpen
+
+    readonly property var appMenuItems: {
+        const items = [
+            { id: "settings", section: "Launcher", title: "Settings", detail: "Theme, appearance, search sources, shortcuts", iconName: "gear", shortcut: "Ctrl+," }
+        ]
+        if (backend.fileSearchEnabled)
+            items.push({ id: "mode:file", section: "Search", title: "Search files", detail: "Find files and folders by name", iconName: "search", shortcut: backend.filePrefix })
+        if (backend.emojiEnabled)
+            items.push({ id: "mode:emoji", section: "Search", title: "Emoji & symbols", detail: "Browse and search emoji", iconName: "face", shortcut: backend.emojiPrefix })
+        if (backend.clipboardEnabled)
+            items.push({ id: "mode:clipboard", section: "Search", title: "Clipboard history", detail: "Filter recent clipboard entries", iconName: "clipboard", shortcut: backend.clipboardPrefix })
+        if (backend.bookmarksEnabled)
+            items.push({ id: "mode:bookmarks", section: "Search", title: "Search bookmarks", detail: "Search imported browser bookmarks", iconName: "bookmark", shortcut: backend.bookmarkPrefix })
+        if (backend.googleSearchEnabled)
+            items.push({ id: "mode:google", section: "Search", title: "Search Google", detail: "Search the web with suggestions", iconName: "search", shortcut: backend.googleSearchPrefix })
+        return items
     }
-    readonly property Gradient legacyCardGradient: Gradient {
-        GradientStop { position: 0.0; color: theme.background }
-        GradientStop { position: 1.0; color: theme.backgroundBottom }
-    }
-    readonly property var emojiCategoryTabs: {
-        const tabs = []
-        if (backend.frequentEmojis.length > 0) {
-            tabs.push({
-                id: "Frequent",
-                title: "Frequently used",
-                icon: "\u{F02DA}",
-                count: backend.frequentEmojis.length
-            })
+
+    function optionMatches(q, row) {
+        if (!q)
+            return true
+        const hay = (String(row.title || "") + " " + String(row.detail || "") + " " + String(row.shortcut || "")).toLowerCase()
+        const parts = q.split(/\s+/)
+        for (let i = 0; i < parts.length; ++i) {
+            if (parts[i].length > 0 && hay.indexOf(parts[i]) < 0)
+                return false
         }
+        return true
+    }
+
+    readonly property var optionsRows: {
+        const q = optionsQuery.trim().toLowerCase()
+        const rows = []
+        const menuItems = root.appMenuItems || []
+        let currentSection = ""
+        for (let i = 0; i < menuItems.length; ++i) {
+            const item = menuItems[i]
+            if (!root.optionMatches(q, item))
+                continue
+            const section = String(item.section || "Launcher")
+            if (section !== currentSection) {
+                rows.push({ type: "header", selectable: false, title: section, count: "" })
+                currentSection = section
+            }
+            rows.push({ type: "menu", selectable: true, id: String(item.id || ""),
+                        title: String(item.title || ""), detail: String(item.detail || ""),
+                        shortcut: String(item.shortcut || ""), iconName: String(item.iconName || "gear") })
+        }
+        return rows
+    }
+
+    readonly property int optionsContentHeight: {
+        const rows = root.optionsRows
+        let h = 0
+        for (let i = 0; i < rows.length; ++i) {
+            const t = rows[i].type
+            h += t === "header" ? 26 : 42
+        }
+        if (rows.length > 1)
+            h += rows.length - 1
+        return h
+    }
+    readonly property int optionsMaxHeight: Math.max(120, Math.min(392, root.height - root.footerReservedHeight - 16))
+    readonly property int optionsPopoverHeight: Math.min(root.optionsMaxHeight, Math.max(96, 39 + 16 + root.optionsContentHeight))
+
+    readonly property var emojiMenuItems: {
+        const out = []
+        if (backend.frequentEmojis.length > 0)
+            out.push({ id: "Frequent", title: "Frequently used", iconName: "clock", count: backend.frequentEmojis.length })
         const cats = backend.emojiCategories
-        for (let i = 0; i < cats.length; ++i)
-            tabs.push(cats[i])
-        return tabs
+        for (let i = 0; i < cats.length; ++i) {
+            const c = cats[i]
+            out.push({ id: c.id, title: c.title, iconName: root.emojiCategoryIcon(c.id), count: c.count })
+        }
+        return out
+    }
+
+    readonly property var filteredEmojiMenuItems: {
+        const q = emojiMenuQuery.trim().toLowerCase()
+        if (q.length === 0)
+            return emojiMenuItems
+        const out = []
+        for (let i = 0; i < emojiMenuItems.length; ++i) {
+            if (String(emojiMenuItems[i].title).toLowerCase().indexOf(q) >= 0)
+                out.push(emojiMenuItems[i])
+        }
+        return out
+    }
+
+    readonly property int emojiMenuListBody: {
+        const n = Math.max(1, filteredEmojiMenuItems.length)
+        return Math.min(n * menuRowHeight + Math.max(0, n - 1), 204)
+    }
+    readonly property int emojiMenuHeight: 1 + 38 + (emojiMenuListBody + 16)
+
+    readonly property int actionMenuListBody: {
+        const n = Math.max(1, backend.actionCount)
+        return Math.min(n * menuRowHeight + Math.max(0, n - 1), 204)
+    }
+    readonly property int actionMenuHeaderHeight: backend.selectedEntryTitle.length > 0 ? 22 : 0
+    readonly property int actionMenuHeight: actionMenuHeaderHeight + (actionMenuListBody + 16) + 1 + 38
+
+    // ── Helper functions ───────────────────────────────────────────────────
+
+    function capitalize(text) {
+        if (!text)
+            return ""
+        return text.charAt(0).toUpperCase() + text.slice(1)
+    }
+
+    function sentenceCase(label) {
+        if (!label)
+            return ""
+        return capitalize(String(label).toLowerCase())
+    }
+
+    function sectionTitle(label) {
+        const s = sentenceCase(label)
+        const idx = s.indexOf(" \u00B7 ")
+        return idx >= 0 ? s.slice(0, idx) : s
+    }
+
+    function sectionCount(label) {
+        const raw = String(label || "")
+        const idx = raw.indexOf(" \u00B7 ")
+        return idx >= 0 ? raw.slice(idx + 3) : ""
+    }
+
+    function rowSectionTitle(modelData, isCalc) {
+        if (isCalc)
+            return "Calculator"
+        if (modelData && modelData.showGroup === true)
+            return sectionTitle(modelData.groupLabel)
+        return "Results"
+    }
+
+    function rowSectionCount(modelData, isCalc) {
+        if (isCalc || !modelData || modelData.showGroup !== true)
+            return ""
+        return sectionCount(modelData.groupLabel)
+    }
+
+    function shortcutKeys(shortcut) {
+        if (!shortcut)
+            return []
+        const s = String(shortcut).trim()
+        if (s === "Enter" || s === "Return")
+            return ["\u21B5"]
+        if (s === "Esc" || s === "Escape")
+            return ["esc"]
+        if (s === "Up/Down")
+            return ["\u2191", "\u2193"]
+        if (s === "Ctrl+K")
+            return ["Ctrl", "K"]
+        const parts = s.split("+").filter(function(p) { return p.length > 0 })
+        return parts.length > 0 ? parts : [s]
+    }
+
+    function kindTintTop(kind, id) {
+        if (kind === "WORKTREE")
+            return "#8583ff"
+        if (kind === "WINDOW")
+            return "#4aa3ff"
+        if (kind === "TERMINAL")
+            return "#56d6c4"
+        if (kind === "APP")
+            return "#5cdd70"
+        if (kind === "BOOKMARK")
+            return "#ffad42"
+        if (kind === "FILE")
+            return "#a9a9af"
+        if (kind === "CALC")
+            return "#5cc8f7"
+        if (kind === "CLIP")
+            return "#c96bf7"
+        if (kind === "EMOJI")
+            return "#ffd43b"
+        if (kind === "GOOGLE")
+            return "#4aa3ff"
+        if (kind === "OMARCHY") {
+            if (id === "omarchy:night-light")
+                return "#ffd43b"
+            if (id === "omarchy:theme")
+                return "#c96bf7"
+            return "#ffad42"
+        }
+        if (kind === "LAUNCHER")
+            return "#55555b"
+        return "#a9a9af"
+    }
+
+    function kindTintBottom(kind, id) {
+        if (kind === "WORKTREE")
+            return "#5451e0"
+        if (kind === "WINDOW")
+            return "#0b6bf5"
+        if (kind === "TERMINAL")
+            return "#12b2a0"
+        if (kind === "APP")
+            return "#2dbb49"
+        if (kind === "BOOKMARK")
+            return "#ff8600"
+        if (kind === "FILE")
+            return "#77777d"
+        if (kind === "CALC")
+            return "#ffc600"
+        if (kind === "CLIP")
+            return "#a235db"
+        if (kind === "EMOJI")
+            return "#f5ab00"
+        if (kind === "GOOGLE")
+            return "#0b6bf5"
+        if (kind === "OMARCHY") {
+            if (id === "omarchy:night-light")
+                return "#f5ab00"
+            if (id === "omarchy:theme")
+                return "#a235db"
+            return "#ff8600"
+        }
+        if (kind === "LAUNCHER")
+            return "#1f1f22"
+        return "#77777d"
+    }
+
+    function emojiCategoryIcon(id) {
+        switch (id) {
+        case "Frequent": return "clock"
+        case "Smileys": return "face"
+        case "Gestures": return "hand"
+        case "Nature": return "leaf"
+        case "Food": return "cup"
+        case "Travel": return "plane"
+        case "Tech": return "laptop"
+        case "Hearts": return "heart"
+        case "Symbols": return "shapes"
+        default: return "shapes"
+        }
+    }
+
+    function modePrefix() {
+        if (backend.emojiMode)
+            return String(backend.emojiPrefix) + " "
+        if (backend.clipboardMode)
+            return String(backend.clipboardPrefix) + " "
+        if (backend.fileMode)
+            return String(backend.filePrefix) + " "
+        if (backend.bookmarkMode)
+            return String(backend.bookmarkPrefix) + " "
+        if (backend.googleMode)
+            return String(backend.googleSearchPrefix) + " "
+        return ""
+    }
+
+    function fieldText() {
+        const p = modePrefix()
+        if (p.length > 0 && backend.query.startsWith(p))
+            return backend.query.slice(p.length)
+        return backend.query
+    }
+
+    function applyFieldText(text) {
+        const p = modePrefix()
+        if (p.length > 0)
+            backend.query = p + text
+        else
+            backend.query = text
+    }
+
+    function calcExpressionText() {
+        return backend.query.trim().replace(/^=/, "").trim().replace(/\s+(?:to|in)\s+.*$/i, "")
+    }
+
+    function calcUnitLabel(unit) {
+        const key = String(unit).toLowerCase()
+        const names = {
+            km: "Kilometers", m: "Meters", cm: "Centimeters", mm: "Millimeters",
+            mi: "Miles", mile: "Miles", miles: "Miles", in: "Inches", inch: "Inches", inches: "Inches",
+            ft: "Feet", foot: "Feet", feet: "Feet", yd: "Yards", yard: "Yards", yards: "Yards",
+            kg: "Kilograms", g: "Grams", gram: "Grams", grams: "Grams", mg: "Milligrams",
+            oz: "Ounces", lb: "Pounds", lbs: "Pounds",
+            kb: "Kilobytes", mb: "Megabytes", gb: "Gigabytes", tb: "Terabytes",
+            kib: "Kibibytes", mib: "Mebibytes", gib: "Gibibytes", tib: "Tebibytes",
+            ms: "Milliseconds", s: "Seconds", sec: "Seconds", min: "Minutes", mins: "Minutes",
+            h: "Hours", hr: "Hours", hrs: "Hours", d: "Days", day: "Days", days: "Days",
+            c: "Celsius", celsius: "Celsius", f: "Fahrenheit", fahrenheit: "Fahrenheit",
+            k: "Kelvin", kelvin: "Kelvin"
+        }
+        return names[key] || capitalize(key)
+    }
+
+    function kindLabelFor(modelData) {
+        if (!modelData)
+            return ""
+        if (modelData.kind === "APP")
+            return "Application"
+        if (modelData.kind === "LAUNCHER")
+            return "System Setting"
+        if (modelData.kind === "OMARCHY")
+            return modelData.id === "omarchy:theme" ? "System Setting" : "System Action"
+        if (modelData.kind === "GOOGLE")
+            return "Search"
+        return modelData.kindLabel || ""
+    }
+
+    function calcSourceBadge() {
+        const q = backend.query.trim().replace(/^=/, "").trim()
+        const m = q.match(/^[-+]?[\d.,_]+(?:[eE][-+]?\d+)?\s*°?([A-Za-z]+)\s+(?:to|in)\s+°?[A-Za-z]+$/)
+        if (m)
+            return calcUnitLabel(m[1])
+        return "Expression"
+    }
+
+    function calcTargetBadge(detail) {
+        const q = backend.query.trim().replace(/^=/, "").trim()
+        const m = q.match(/^[-+]?[\d.,_]+(?:[eE][-+]?\d+)?\s*°?[A-Za-z]+\s+(?:to|in)\s+°?([A-Za-z]+)$/)
+        if (m)
+            return calcUnitLabel(m[1])
+        const clean = String(detail || "").split(" \u00B7 ")[0]
+        return clean.length > 0 ? root.sectionTitle(clean) : "Result"
+    }
+
+    function searchPlaceholder() {
+        if (backend.emojiMode)
+            return "Search emoji and symbols\u2026"
+        if (backend.clipboardMode)
+            return "Type to filter entries\u2026"
+        if (backend.fileMode)
+            return "Search files and folders\u2026"
+        if (backend.bookmarkMode)
+            return "Search bookmarks\u2026"
+        if (backend.googleMode)
+            return "Search Google\u2026"
+        return "Search for apps and commands\u2026"
+    }
+
+    function emptyDetailText() {
+        if (backend.googleMode)
+            return "Suggestions load as you type; Enter opens Google"
+        if (backend.bookmarkMode)
+            return "Open Settings (Ctrl+,) to choose browsers or rescan"
+        if (backend.fileMode)
+            return "Open Settings (Ctrl+,) to configure indexed folders"
+        if (backend.clipboardMode)
+            return "Clipboard history reads Omarchy's local history on demand"
+        if (backend.windowsAvailable)
+            return "Try a shorter keyword or press Esc to clear"
+        return "Installed applications and system controls remain available"
+    }
+
+    // Approximate Tinycast's scroll-driven edge dissolve per visible row.
+    function rowOpacity(viewportY, rowH, list, contentY) {
+        if (!list || list.contentHeight <= list.height + 1)
+            return 1
+        const H = list.height
+        const topBand = 78
+        const bottomBand = 80
+        const topAlpha = 1 - 0.85 * Math.min(Math.max(contentY, 0) / topBand, 1)
+        const bottomDistance = Math.max(0, list.contentHeight - list.height - contentY)
+        const bottomAlpha = 1 - 0.80 * Math.min(bottomDistance / bottomBand, 1)
+        const center = viewportY + rowH / 2
+        if (center < topBand) {
+            const half = topBand / 2
+            if (center < half)
+                return Math.min(1, Math.max(0, center / half)) * topAlpha
+            return topAlpha + (1 - topAlpha) * ((center - half) / half)
+        }
+        if (center > H - bottomBand) {
+            const d = H - center
+            const half = bottomBand / 2
+            if (d < half)
+                return Math.min(1, Math.max(0, d / half)) * bottomAlpha
+            return bottomAlpha + (1 - bottomAlpha) * ((d - half) / half)
+        }
+        return 1
     }
 
     function focusSearch() {
@@ -72,55 +444,393 @@ Window {
         searchInput.cursorPosition = searchInput.text.length
     }
 
+    function focusOptionsSearch() {
+        if (!optionsOpen)
+            return
+        optionsInput.forceActiveFocus()
+        optionsInput.cursorPosition = optionsInput.text.length
+    }
+
+    function focusActionSearch() {
+        if (!backend.actionsOpen)
+            return
+        actionInput.forceActiveFocus()
+        actionInput.cursorPosition = actionInput.text.length
+    }
+
+    function focusEmojiMenu() {
+        if (!emojiMenuOpen)
+            return
+        emojiMenuInput.forceActiveFocus()
+        emojiMenuInput.cursorPosition = emojiMenuInput.text.length
+    }
+
     function focusSettings() {
         if (!backend.settingsOpen)
             return
         const view = settingsLoader.item as Item
-        if (view) {
+        if (view)
             view.forceActiveFocus()
-        } else {
+        else
             Qt.callLater(root.focusSettings)
-        }
     }
 
-    Connections {
-        target: backend
-        function onSettingsOpenChanged() {
-            if (backend.settingsOpen)
-                Qt.callLater(root.focusSettings)
-            else
-                root.focusSearch()
-        }
-    }
-
-    function primaryVerbLabel() {
+    function closeMenus() {
         if (backend.actionsOpen)
-            return "run"
-        if (backend.resultCount > 0 && backend.selectedEntryVerb.length > 0)
-            return backend.selectedEntryVerb.toLowerCase()
-        return "open"
+            backend.closeActions()
+        optionsOpen = false
+        emojiMenuOpen = false
     }
+
+    function dismissMenus() {
+        closeMenus()
+        Qt.callLater(root.focusSearch)
+    }
+
+    function leaveSubScreen() {
+        backend.clearActiveQuery()
+        Qt.callLater(root.focusSearch)
+    }
+
+    function optionRowSelectable(index) {
+        const rows = root.optionsRows
+        return index >= 0 && index < rows.length && rows[index].selectable === true
+    }
+
+    function ensureOptionSelection() {
+        const rows = root.optionsRows
+        if (rows.length === 0) {
+            root.optionsSelected = 0
+            return
+        }
+        if (root.optionRowSelectable(root.optionsSelected))
+            return
+        for (let i = 0; i < rows.length; ++i) {
+            if (rows[i].selectable === true) {
+                root.optionsSelected = i
+                return
+            }
+        }
+        root.optionsSelected = 0
+    }
+
+    function moveOptionSelection(delta) {
+        const rows = root.optionsRows
+        const n = rows.length
+        if (n === 0)
+            return
+        let idx = root.optionsSelected
+        if (idx < 0 || idx >= n)
+            idx = delta > 0 ? -1 : 0
+        for (let step = 0; step < n; ++step) {
+            idx = ((idx + delta) % n + n) % n
+            if (rows[idx].selectable === true) {
+                root.optionsSelected = idx
+                return
+            }
+        }
+    }
+
+    function activateOptionRow(index) {
+        const rows = root.optionsRows
+        if (index < 0 || index >= rows.length)
+            return
+        const row = rows[index]
+        if (!row || row.selectable !== true)
+            return
+        if (row.type === "menu")
+            root.runAppMenuItem(row.id)
+    }
+
+    function toggleOptions() {
+        if (optionsOpen) {
+            optionsOpen = false
+            optionsQuery = ""
+            Qt.callLater(root.focusSearch)
+            return
+        }
+        closeMenus()
+        optionsQuery = ""
+        optionsSelected = 0
+        optionsOpen = true
+        Qt.callLater(function() {
+            root.ensureOptionSelection()
+            root.focusOptionsSearch()
+        })
+    }
+
+    function toggleEmojiMenu() {
+        if (emojiMenuOpen) {
+            emojiMenuOpen = false
+            Qt.callLater(root.focusSearch)
+            return
+        }
+        emojiMenuQuery = ""
+        emojiMenuSelected = 0
+        emojiMenuOpen = true
+        Qt.callLater(root.focusEmojiMenu)
+    }
+
+    function runAppMenuItem(id) {
+        optionsOpen = false
+        optionsQuery = ""
+        if (id === "settings") {
+            backend.openSettings()
+        } else if (id === "refresh") {
+            backend.rescanFiles()
+            backend.rescanBookmarks()
+            hudMessage = "Refreshing index\u2026"
+            hudTimer.restart()
+            Qt.callLater(root.focusSearch)
+        } else if (id === "reset") {
+            backend.resetUsageHistory()
+            Qt.callLater(root.focusSearch)
+        } else if (id === "mode:file") {
+            backend.enterFileMode()
+            Qt.callLater(root.focusSearch)
+        } else if (id === "mode:emoji") {
+            backend.enterEmojiMode()
+            Qt.callLater(root.focusSearch)
+        } else if (id === "mode:clipboard") {
+            backend.enterClipboardMode()
+            Qt.callLater(root.focusSearch)
+        } else if (id === "mode:bookmarks") {
+            backend.enterBookmarkMode()
+            Qt.callLater(root.focusSearch)
+        } else if (id === "mode:google") {
+            backend.enterGoogleMode()
+            Qt.callLater(root.focusSearch)
+        }
+    }
+
+    function selectEmojiMenuIndex(index) {
+        const items = filteredEmojiMenuItems
+        if (index < 0 || index >= items.length)
+            return
+        backend.selectEmojiCategory(items[index].id)
+        emojiMenuOpen = false
+        emojiMenuQuery = ""
+        Qt.callLater(root.focusSearch)
+    }
+
+    function handleEscape() {
+        if (backend.settingsOpen) {
+            backend.pressEscape()
+            return
+        }
+        if (optionsOpen) {
+            if (optionsQuery.length > 0) {
+                optionsQuery = ""
+                optionsSelected = 0
+                Qt.callLater(function() {
+                    root.ensureOptionSelection()
+                    root.focusOptionsSearch()
+                })
+            } else {
+                optionsOpen = false
+                Qt.callLater(root.focusSearch)
+            }
+            return
+        }
+        if (emojiMenuOpen) {
+            if (emojiMenuQuery.length > 0) {
+                emojiMenuQuery = ""
+            } else {
+                emojiMenuOpen = false
+                Qt.callLater(root.focusSearch)
+            }
+            return
+        }
+        if (backend.actionsOpen) {
+            if (backend.actionQuery.length > 0) {
+                backend.actionQuery = ""
+            } else {
+                backend.closeActions()
+                Qt.callLater(root.focusSearch)
+            }
+            return
+        }
+        if (backend.query.length > 0) {
+            const prefix = root.modePrefix()
+            if (prefix.length > 0 && backend.query.length > prefix.length) {
+                backend.query = prefix
+            } else {
+                backend.clearActiveQuery()
+            }
+            Qt.callLater(root.focusSearch)
+            return
+        }
+        backend.pressEscape()
+    }
+
+    // ── Shared components ─────────────────────────────────────────────────
+
+    component KeyCap: Rectangle {
+        id: keyCap
+        property string label: ""
+        property bool filled: false
+
+        implicitWidth: Math.max(18, capText.implicitWidth + 8)
+        implicitHeight: 18
+        radius: 6
+        color: filled ? theme.tinyControlSurface : "transparent"
+        border.width: filled ? 0 : 1
+        border.color: theme.tinyControlBorder
+
+        Text {
+            id: capText
+            anchors.centerIn: parent
+            anchors.verticalCenterOffset: keyCap.label === "\u21B5" ? 1 : 0
+            text: keyCap.label
+            textFormat: Text.PlainText
+            color: theme.tinyTextSecondary
+            font.family: theme.uiFontFamily
+            font.pixelSize: 10
+            font.weight: Font.Normal
+        }
+    }
+
+    component ShortcutCaps: Row {
+        id: shortcutRow
+        property string shortcut: ""
+
+        spacing: 2
+        Repeater {
+            model: root.shortcutKeys(shortcutRow.shortcut)
+            delegate: KeyCap {
+                required property string modelData
+                label: modelData
+            }
+        }
+    }
+
+    component IconView: Item {
+        id: iconRoot
+        property string name: "gear"
+        property color color: theme.tinyTextSecondary
+        property real size: 18
+        property real strokeWidth: 1.8
+
+        implicitWidth: size
+        implicitHeight: size
+
+        Shape {
+            width: 24
+            height: 24
+            transform: Scale {
+                origin.x: 0
+                origin.y: 0
+                xScale: iconRoot.size / 24
+                yScale: iconRoot.size / 24
+            }
+
+            ShapePath {
+                fillColor: Icons.isFilled(iconRoot.name) ? iconRoot.color : "transparent"
+                strokeColor: Icons.isFilled(iconRoot.name) ? "transparent" : iconRoot.color
+                strokeWidth: iconRoot.strokeWidth * 24 / Math.max(1, iconRoot.size)
+                capStyle: ShapePath.RoundCap
+                joinStyle: ShapePath.RoundJoin
+                PathSvg { path: Icons.pathFor(iconRoot.name) }
+            }
+        }
+    }
+
+    component IconTile: Item {
+        id: tile
+        property string glyph: ""
+        property string iconName: ""
+        property string tintTop: "#a9a9af"
+        property string tintBottom: "#77777d"
+        property int diameter: 26
+
+        implicitWidth: diameter
+        implicitHeight: diameter
+
+        Rectangle {
+            anchors.fill: parent
+            radius: tile.diameter * 0.26
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: tile.tintTop }
+                GradientStop { position: 1.0; color: tile.tintBottom }
+            }
+            border.width: 1
+            border.color: Qt.rgba(1, 1, 1, 0.20)
+
+            IconView {
+                anchors.centerIn: parent
+                visible: tile.iconName.length > 0
+                name: tile.iconName
+                color: "#ffffff"
+                size: Math.round(tile.diameter * 0.60)
+                strokeWidth: 2.0
+            }
+
+            Text {
+                anchors.centerIn: parent
+                visible: tile.iconName.length === 0
+                text: tile.glyph
+                textFormat: Text.PlainText
+                color: "#ffffff"
+                font.family: theme.monoFontFamily
+                font.pixelSize: Math.round(tile.diameter * 0.58)
+                font.weight: Font.DemiBold
+            }
+        }
+    }
+
+    component SmoothPanel: Shape {
+        id: smoothRoot
+        property real radius: 26
+        property color fillColor: "transparent"
+        property color strokeColor: "transparent"
+        property real strokeWidth: 0
+
+        ShapePath {
+            fillColor: smoothRoot.fillColor
+            strokeColor: smoothRoot.strokeColor
+            strokeWidth: smoothRoot.strokeWidth
+            PathSvg {
+                path: Icons.smoothRectPath(smoothRoot.width, smoothRoot.height,
+                                            smoothRoot.radius,
+                                            smoothRoot.strokeWidth > 0 ? smoothRoot.strokeWidth / 2 : 0)
+            }
+        }
+    }
+
+    component MenuSurface: Rectangle {
+        radius: 16
+        color: theme.tinyMenuBackground
+        border.color: theme.tinyMenuBorder
+        border.width: 1
+    }
+
+    // ── Shortcuts & focus wiring ──────────────────────────────────────────
 
     Shortcut {
         sequence: "Ctrl+K"
         enabled: !backend.settingsOpen
         onActivated: {
             backend.markKeyEventStart()
-            backend.toggleActions()
-            root.focusSearch()
+            if (backend.actionsOpen) {
+                backend.closeActions()
+                root.focusSearch()
+            } else {
+                root.optionsOpen = false
+                root.emojiMenuOpen = false
+                backend.openActions()
+                Qt.callLater(root.focusActionSearch)
+            }
         }
     }
 
     Shortcut {
         sequence: "Ctrl+,"
-        onActivated: {
-            backend.toggleSettings()
-        }
+        onActivated: backend.toggleSettings()
     }
 
     Shortcut {
         sequence: "Escape"
-        onActivated: backend.pressEscape()
+        onActivated: root.handleEscape()
     }
 
     Shortcut {
@@ -128,1601 +838,1819 @@ Window {
         enabled: !backend.settingsOpen
         onActivated: {
             backend.markKeyEventStart()
-            backend.clearActiveQuery()
-            root.focusSearch()
+            if (root.optionsOpen) {
+                root.optionsQuery = ""
+                root.optionsSelected = 0
+                Qt.callLater(function() {
+                    root.ensureOptionSelection()
+                    root.focusOptionsSearch()
+                })
+            } else {
+                backend.clearActiveQuery()
+                if (backend.actionsOpen)
+                    Qt.callLater(root.focusActionSearch)
+                else
+                    root.focusSearch()
+            }
         }
     }
 
-    // Recessed keycap used in the footer bar and action shortcuts.
-    component KeyCap: Rectangle {
-        property string label: ""
-        property bool lifted: false
-        implicitWidth: root.reui ? Math.max(20, capText.implicitWidth + 12) : Math.max(22, capText.implicitWidth + 10)
-        implicitHeight: root.reui ? 20 : 22
-        radius: root.keyRadius
-        color: lifted ? (root.reui ? theme.background : theme.pill) : theme.keycap
-        border.color: lifted ? (root.reui ? theme.border : theme.pillBorder) : theme.keycapBorder
-        border.width: 1
+    Timer {
+        id: hudTimer
+        interval: 2400
+        onTriggered: root.hudMessage = ""
+    }
 
-        Text {
-            id: capText
-            anchors.centerIn: parent
-            text: parent.label
-            textFormat: Text.PlainText
-            color: parent.lifted ? theme.foregroundBright : theme.muted
-            font.family: root.reui ? theme.uiFontFamily : theme.monoFontFamily
-            font.pixelSize: root.reui ? 11 : 10
-            font.weight: Font.Medium
+    Timer {
+        id: scrollThumbTimer
+        interval: 800
+        onTriggered: root.scrollThumbActive = false
+    }
+
+    Timer {
+        id: emojiScrollThumbTimer
+        interval: 800
+        onTriggered: root.emojiScrollActive = false
+    }
+
+    Timer {
+        id: scrollReadyTimer
+        interval: 120
+        running: true
+        onTriggered: {
+            root.lastScrollY = resultList.contentY
+            root.scrollReady = true
+            root.scrollThumbActive = false
         }
     }
 
-    component FooterModeHint: Row {
-        id: modeHintRoot
-        property string prefix: ""
-        property string label: ""
-        property string accessibleName: ""
-        signal activated()
-
-        spacing: 5
-        Accessible.role: Accessible.Button
-        Accessible.name: modeHintRoot.accessibleName.length > 0 ? modeHintRoot.accessibleName : modeHintRoot.label
-        Accessible.onPressAction: modeHintRoot.activated()
-
-        HoverHandler {
-            id: modeHintHover
-            cursorShape: Qt.PointingHandCursor
+    Connections {
+        target: backend
+        function onSettingsOpenChanged() {
+            if (backend.settingsOpen) {
+                root.closeMenus()
+                Qt.callLater(root.focusSettings)
+            } else {
+                Qt.callLater(root.focusSearch)
+            }
         }
-        TapHandler {
-            onTapped: modeHintRoot.activated()
+        function onActionsOpenChanged() {
+            if (backend.actionsOpen) {
+                root.optionsOpen = false
+                root.emojiMenuOpen = false
+                Qt.callLater(root.focusActionSearch)
+            } else if (!backend.settingsOpen) {
+                Qt.callLater(root.focusSearch)
+            }
         }
-
-        KeyCap {
-            label: modeHintRoot.prefix
-            anchors.verticalCenter: parent.verticalCenter
+        function onQueryChanged() {
+            if (!backend.emojiMode)
+                root.emojiMenuOpen = false
         }
-        Text {
-            anchors.verticalCenter: parent.verticalCenter
-            text: modeHintRoot.label
-            textFormat: Text.PlainText
-            color: modeHintHover.hovered ? theme.foregroundBright : (root.reui ? theme.muted : theme.dim)
-            font.family: theme.uiFontFamily
-            font.pixelSize: 12
+        function onStatusChanged() {
+            if (backend.statusBanner.length === 0 && backend.lastStatus.length > 0) {
+                root.hudMessage = backend.lastStatus
+                hudTimer.restart()
+            } else if (backend.statusBanner.length === 0 && backend.lastStatus.length === 0) {
+                root.hudMessage = ""
+            }
+        }
+        function onPanelVisibleChanged() {
+            if (backend.panelVisible)
+                return
+            // Hiding the palette should not preserve transient in-window menus
+            // or HUD/scroll state for the next open.
+            root.optionsOpen = false
+            root.emojiMenuOpen = false
+            root.optionsQuery = ""
+            root.emojiMenuQuery = ""
+            root.optionsSelected = 0
+            root.emojiMenuSelected = 0
+            root.hudMessage = ""
+            root.scrollThumbActive = false
+            root.emojiScrollActive = false
         }
     }
 
-    // ReUI double-hairline frame: muted outer gutter + white inner panel.
-    // Other themes retain the smoked-graphite monolithic shell.
-    Rectangle {
+    onOptionsRowsChanged: {
+        if (!root.optionsOpen)
+            return
+        if (!root.optionRowSelectable(root.optionsSelected))
+            root.ensureOptionSelection()
+    }
+
+    // ── Root surface ──────────────────────────────────────────────────────
+
+    SmoothPanel {
         id: card
         anchors.fill: parent
-        radius: root.cardRadius
-        border.color: theme.border
-        border.width: 1
-        color: root.t3 ? theme.background : (root.reui ? theme.frame : "transparent")
-        gradient: root.reui ? null : root.legacyCardGradient
+        radius: root.panelRadius
+        fillColor: theme.tinyScrim
+        strokeColor: theme.light ? Qt.rgba(0, 0, 0, 0.08) : Qt.rgba(1, 1, 1, 0.10)
+        strokeWidth: 1
     }
 
-    // ReUI double-hairline frame; T3 Code Dark uses one clean surface.
-    Rectangle {
-        id: innerPanel
-        visible: root.reui && !root.t3
+    // ── Results layer ─────────────────────────────────────────────────────
+
+    Item {
+        id: resultsLayer
         anchors.fill: parent
-        anchors.margins: 2
-        radius: root.cardRadius
-        color: theme.background
-        border.color: theme.border
-        border.width: 1
-    }
+        visible: !backend.settingsOpen
+        z: 0
 
-        ColumnLayout {
-            visible: !backend.settingsOpen
+        // Main list (launcher, files, bookmarks, clipboard, Google).
+        ListView {
+            id: resultList
+            objectName: "resultList"
+            Accessible.name: "Results"
             anchors.fill: parent
-            anchors.margins: root.reui && !root.t3 ? 3 : 1
+            anchors.topMargin: root.headerExtent
+            anchors.bottomMargin: root.footerReservedHeight + 4
+            clip: true
+            interactive: !root.anyMenuOpen
+            model: !backend.emojiMode ? backend.results : []
+            currentIndex: backend.selectedIndex
+            boundsBehavior: Flickable.StopAtBounds
+            highlightMoveDuration: 0
+            highlightResizeDuration: 0
+            visible: !backend.emojiMode && backend.resultCount > 0
             spacing: 0
 
-            // ── Search Header (minimalist monochrome, generous breathing room) ──
-            Item {
-                id: header
-                Layout.fillWidth: true
-                Layout.preferredHeight: root.t3 ? 60 : 56
+            onContentYChanged: {
+                if (root.scrollReady && Math.abs(resultList.contentY - root.lastScrollY) > 0.25) {
+                    root.lastScrollY = resultList.contentY
+                    root.scrollThumbActive = true
+                    scrollThumbTimer.restart()
+                }
+            }
+            onMovementStarted: {
+                if (root.scrollReady) {
+                    root.scrollThumbActive = true
+                    scrollThumbTimer.restart()
+                }
+            }
+            onCurrentIndexChanged: {
+                if (visible && currentIndex >= 0 && currentIndex < count)
+                    positionViewAtIndex(currentIndex, ListView.Contain)
+            }
 
-                // ReUI focus ring (3px at 50% ring color) behind the command input shell.
-                // T3 Code Dark keeps the search surface borderless.
-                Rectangle {
-                    id: searchRing
-                    visible: root.reui && !root.t3 && searchInput.activeFocus
-                    anchors.fill: searchBox
-                    anchors.margins: -3
-                    radius: searchBox.radius + 3
-                    color: "transparent"
-                    border.width: 3
-                    border.color: theme.ring
-                    opacity: 0.5
+            header: Item {
+                width: resultList.width
+                height: 4
+            }
+            footer: Item {
+                width: resultList.width
+                height: 8
+            }
+
+            delegate: Item {
+                id: rowWrap
+                required property int index
+                required property var modelData
+                readonly property bool isSelected: index === backend.selectedIndex
+                readonly property bool isCalc: modelData.kind === "CALC"
+                readonly property bool hasGroup: backend.showSectionHeaders
+                                                 && (modelData.showGroup === true
+                                                     || (isCalc && index === 0)
+                                                     || (index === 0 && backend.query.trim().length > 0
+                                                         && !backend.bookmarkMode && !backend.fileMode
+                                                         && !backend.clipboardMode && !backend.emojiMode
+                                                         && !backend.googleMode))
+                readonly property bool isFirstGroup: hasGroup && index === 0
+                readonly property int headerBlockHeight: hasGroup
+                                                         ? ((isFirstGroup ? 4 : root.sectionSpacing) + root.sectionLineHeight + root.sectionHeaderBottom)
+                                                         : 0
+                width: resultList.width
+                height: headerBlockHeight + (isCalc ? root.calcCardHeight : root.rowHeight)
+                opacity: root.rowOpacity(rowWrap.y - resultList.contentY,
+                                         rowWrap.height, resultList, resultList.contentY)
+
+                // Section header (shared grammar across all lists).
+                Item {
+                    visible: rowWrap.hasGroup
+                    x: 16
+                    y: rowWrap.isFirstGroup ? 4 : root.sectionSpacing
+                    width: rowWrap.width - 32
+                    height: root.sectionLineHeight
+
+                    Row {
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 6
+
+                        Text {
+                            height: root.sectionLineHeight
+                            verticalAlignment: Text.AlignVCenter
+                            text: root.rowSectionTitle(rowWrap.modelData, rowWrap.isCalc)
+                            textFormat: Text.PlainText
+                            color: theme.tinyTextSecondary
+                            font.family: theme.uiFontFamily
+                            font.pixelSize: 11
+                            font.weight: Font.Medium
+                        }
+                        Text {
+                            visible: root.rowSectionCount(rowWrap.modelData, rowWrap.isCalc).length > 0
+                            height: root.sectionLineHeight
+                            verticalAlignment: Text.AlignVCenter
+                            text: root.rowSectionCount(rowWrap.modelData, rowWrap.isCalc)
+                            textFormat: Text.PlainText
+                            color: theme.tinyTextTertiary
+                            font.family: theme.uiFontFamily
+                            font.pixelSize: 11
+                            font.weight: Font.Medium
+                        }
+                    }
                 }
 
-                // ReUI input/command shell: 1px hairline, 10px radius, focused border -> ring color.
-                // T3 Code Dark has no inner box: the whole header row is the input row.
+                // Calculator lead card.
                 Rectangle {
-                    id: searchBox
-                    visible: root.reui && !root.t3
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    anchors.bottom: parent.bottom
-                    anchors.leftMargin: 12
-                    anchors.rightMargin: 12
-                    anchors.topMargin: root.t3 ? 12 : 10
-                    anchors.bottomMargin: root.t3 ? 12 : 10
-                    radius: root.t3 ? 12 : root.controlRadius
-                    color: root.t3 ? theme.surface : theme.background
-                    border.width: root.t3 ? 0 : 1
-                    border.color: searchInput.activeFocus
-                                  ? theme.ring
-                                  : theme.border
-                }
+                    visible: rowWrap.isCalc
+                    x: 8
+                    y: rowWrap.headerBlockHeight
+                    width: rowWrap.width - 16
+                    height: root.calcCardHeight
+                    radius: root.rowRadius
+                    color: theme.tinyCardFill
 
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: root.t3 ? 24 : (root.reui ? 22 : 18)
-                    anchors.rightMargin: root.t3 ? 24 : (root.reui ? 20 : 16)
-                    spacing: root.t3 ? 10 : (root.reui ? 8 : 12)
-
-                    // Subtle search or active mode glyph
-                    Text {
-                        visible: !backend.actionsOpen
-                        text: backend.bookmarkMode ? "\u{F00C0}"
-                              : (backend.fileMode ? "\u{F024B}"
-                                 : (backend.clipboardMode ? "\u{F0147}"
-                                    : (backend.emojiMode ? "\u{F01F5}" : "\u{F0349}")))
-                        textFormat: Text.PlainText
-                        color: (backend.bookmarkMode || backend.fileMode || backend.clipboardMode || backend.emojiMode || backend.googleMode)
-                               ? theme.accent
-                               : (root.t3 ? theme.dim : (root.reui ? theme.muted : theme.dim))
-                        font.family: root.reui ? theme.uiFontFamily : theme.monoFontFamily
-                        font.pixelSize: root.t3 ? 17 : (root.reui ? 16 : 17)
-                        Layout.alignment: Qt.AlignVCenter
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: root.rowRadius
+                        color: rowWrap.isSelected ? theme.tinySelection
+                                                   : (calcHover.hovered ? theme.tinyHover : "transparent")
                     }
 
-                    // Quiet monochrome breadcrumb in action mode
                     RowLayout {
-                        visible: backend.actionsOpen
-                        Layout.alignment: Qt.AlignVCenter
-                        Layout.maximumWidth: 230
-                        spacing: 7
+                        anchors.fill: parent
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
+                        anchors.topMargin: 28
+                        anchors.bottomMargin: 28
+                        spacing: 0
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            Layout.leftMargin: 8
+                            Layout.rightMargin: 8
+                            spacing: 8
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: root.calcExpressionText()
+                                textFormat: Text.PlainText
+                                color: theme.tinyTextPrimary
+                                font.family: theme.uiFontFamily
+                                font.pixelSize: 22
+                                font.weight: Font.Medium
+                                font.letterSpacing: -0.25
+                                horizontalAlignment: Text.AlignHCenter
+                                elide: Text.ElideRight
+                            }
+
+                            Rectangle {
+                                Layout.alignment: Qt.AlignHCenter
+                                implicitWidth: exprBadge.implicitWidth + 12
+                                implicitHeight: 17
+                                radius: 6
+                                color: theme.tinyControlSurface
+
+                                Text {
+                                    id: exprBadge
+                                    anchors.centerIn: parent
+                                    text: root.calcSourceBadge()
+                                    textFormat: Text.PlainText
+                                    color: theme.tinyTextSecondary
+                                    font.family: theme.uiFontFamily
+                                    font.pixelSize: 10
+                                    font.weight: Font.Normal
+                                }
+                            }
+                        }
+
+                        IconView {
+                            name: "arrow-right"
+                            color: theme.tinyTextTertiary
+                            size: 15
+                            strokeWidth: 1.7
+                            Layout.alignment: Qt.AlignVCenter
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            Layout.leftMargin: 8
+                            Layout.rightMargin: 8
+                            spacing: 8
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: rowWrap.modelData.title
+                                textFormat: Text.PlainText
+                                color: theme.tinyTextPrimary
+                                font.family: theme.uiFontFamily
+                                font.pixelSize: 22
+                                font.weight: Font.DemiBold
+                                font.letterSpacing: -0.25
+                                horizontalAlignment: Text.AlignHCenter
+                                elide: Text.ElideRight
+                            }
+
+                            Rectangle {
+                                Layout.alignment: Qt.AlignHCenter
+                                implicitWidth: resultBadge.implicitWidth + 12
+                                implicitHeight: 17
+                                radius: 6
+                                color: theme.tinyControlSurface
+
+                                Text {
+                                    id: resultBadge
+                                    anchors.centerIn: parent
+                                    text: root.calcTargetBadge(rowWrap.modelData.detail)
+                                    textFormat: Text.PlainText
+                                    color: theme.tinyTextSecondary
+                                    font.family: theme.uiFontFamily
+                                    font.pixelSize: 10
+                                    font.weight: Font.Normal
+                                }
+                            }
+                        }
+                    }
+
+                    HoverHandler {
+                        id: calcHover
+                        cursorShape: Qt.PointingHandCursor
+                    }
+                    TapHandler {
+                        onTapped: backend.activateIndex(rowWrap.index)
+                    }
+                }
+
+                // Standard result row.
+                Rectangle {
+                    id: rowSurface
+                    visible: !rowWrap.isCalc
+                    x: 8
+                    y: rowWrap.headerBlockHeight
+                    width: rowWrap.width - 16
+                    height: root.rowHeight
+                    radius: root.rowRadius
+                    color: rowWrap.isSelected
+                           ? theme.tinySelection
+                           : (rowHover.hovered ? theme.tinyHover : "transparent")
+
+                    Accessible.role: Accessible.ListItem
+                    Accessible.name: rowWrap.modelData.primaryTitle
+                    Accessible.description: rowWrap.modelData.detail
+                    Accessible.selectable: true
+                    Accessible.selected: rowWrap.isSelected
+                    Accessible.onPressAction: backend.activateIndex(rowWrap.index)
+
+                    HoverHandler {
+                        id: rowHover
+                        cursorShape: Qt.PointingHandCursor
+                    }
+                    TapHandler {
+                        onTapped: backend.activateIndex(rowWrap.index)
+                    }
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 8
+                        anchors.rightMargin: 8
+                        spacing: 10
 
                         Item {
-                            Layout.preferredWidth: 18
-                            Layout.preferredHeight: 18
+                            visible: backend.showIcons
+                            Layout.preferredWidth: root.rowIconSize
+                            Layout.preferredHeight: root.rowIconSize
                             Layout.alignment: Qt.AlignVCenter
 
-                            Image {
-                                id: crumbIconImg
+                            IconTile {
                                 anchors.fill: parent
-                                visible: backend.selectedEntryIconUrl.length > 0 && status === Image.Ready
-                                source: backend.selectedEntryIconUrl
-                                sourceSize: Qt.size(36, 36)
+                                visible: !(rowIconImg.visible)
+                                glyph: rowWrap.modelData.icon
+                                iconName: rowWrap.modelData.iconName || ""
+                                tintTop: root.kindTintTop(rowWrap.modelData.kind, rowWrap.modelData.id)
+                                tintBottom: root.kindTintBottom(rowWrap.modelData.kind, rowWrap.modelData.id)
+                                diameter: root.rowIconSize
+                            }
+
+                            Image {
+                                id: rowIconImg
+                                anchors.fill: parent
+                                visible: rowWrap.modelData.iconUrl.length > 0 && status === Image.Ready
+                                source: rowWrap.modelData.iconUrl
+                                sourceSize: Qt.size(52, 52)
                                 fillMode: Image.PreserveAspectFit
                                 smooth: true
                                 cache: true
                             }
+                        }
 
-                            Text {
+                        Text {
+                            Layout.maximumWidth: rowSurface.width * 0.52
+                            text: rowWrap.modelData.primaryTitle
+                            textFormat: Text.PlainText
+                            color: theme.tinyTextPrimary
+                            font.family: theme.uiFontFamily
+                            font.pixelSize: 13
+                            font.weight: Font.Normal
+                            elide: Text.ElideRight
+                        }
+
+                        Text {
+                            readonly property string subText: rowWrap.modelData.titleTag.length > 0
+                                                              ? rowWrap.modelData.titleTag
+                                                              : rowWrap.modelData.detail
+                            visible: subText.length > 0
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            text: subText
+                            textFormat: Text.PlainText
+                            color: theme.tinyTextSecondary
+                            font.family: theme.uiFontFamily
+                            font.pixelSize: 12
+                            elide: Text.ElideRight
+                        }
+
+                        Item {
+                            visible: rowWrap.modelData.titleTag.length === 0
+                                   && rowWrap.modelData.detail.length === 0
+                            Layout.fillWidth: true
+                        }
+
+                        Text {
+                            Layout.alignment: Qt.AlignVCenter
+                            text: root.kindLabelFor(rowWrap.modelData)
+                            textFormat: Text.PlainText
+                            color: theme.tinyTextSecondary
+                            font.family: theme.uiFontFamily
+                            font.pixelSize: 12
+                            elide: Text.ElideRight
+                        }
+                    }
+                }
+            }
+        }
+
+        // Thin overlay scrollbar, visible only while the list overflows.
+        Rectangle {
+            objectName: "resultScrollThumb"
+            visible: !backend.emojiMode && resultList.contentHeight > resultList.height + 2
+            anchors.right: parent.right
+            anchors.rightMargin: 3
+            y: resultList.y + resultList.visibleArea.yPosition * resultList.height + 6
+            width: 6
+            height: Math.max(28, resultList.visibleArea.heightRatio * resultList.height - 12)
+            radius: 3
+            color: theme.tinyTextPrimary
+            opacity: root.scrollThumbActive ? 0.42 : 0.0
+        }
+
+        // Emoji section header (shared header grammar, count trails the title).
+        Item {
+            id: emojiSectionHeader
+            visible: backend.emojiMode && backend.resultCount > 0
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.topMargin: root.headerExtent
+            anchors.leftMargin: root.emojiGridInset
+            anchors.rightMargin: root.emojiGridInset
+            height: 30
+
+            Row {
+                anchors.left: parent.left
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 8
+                spacing: 6
+
+                Text {
+                    objectName: "emojiSectionTitle"
+                    height: root.sectionLineHeight
+                    verticalAlignment: Text.AlignVCenter
+                    text: backend.emojiSearchActive ? "Results" : backend.emojiCategoryTitle
+                    textFormat: Text.PlainText
+                    color: theme.tinyTextSecondary
+                    font.family: theme.uiFontFamily
+                    font.pixelSize: 11
+                    font.weight: Font.Medium
+                }
+                Text {
+                    height: root.sectionLineHeight
+                    verticalAlignment: Text.AlignVCenter
+                    text: String(backend.resultCount)
+                    textFormat: Text.PlainText
+                    color: theme.tinyTextTertiary
+                    font.family: theme.uiFontFamily
+                    font.pixelSize: 11
+                    font.weight: Font.Medium
+                }
+            }
+        }
+
+        // Emoji grid: square tonal tiles with a bright selection ring.
+        GridView {
+            id: emojiGrid
+            objectName: "emojiGrid"
+            Accessible.name: "Emoji grid"
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            anchors.topMargin: root.headerExtent + 30
+            anchors.bottomMargin: root.footerReservedHeight + 8
+            anchors.leftMargin: root.emojiGridInset
+            anchors.rightMargin: 8
+            clip: true
+            interactive: !root.anyMenuOpen
+            visible: backend.emojiMode && backend.resultCount > 0
+            model: backend.emojiMode ? backend.results : []
+            currentIndex: backend.selectedIndex
+            cellWidth: width / backend.emojiGridColumns
+            cellHeight: cellWidth
+            boundsBehavior: Flickable.StopAtBounds
+            highlightMoveDuration: 0
+
+            onContentYChanged: {
+                if (root.scrollReady) {
+                    root.emojiScrollActive = true
+                    emojiScrollThumbTimer.restart()
+                }
+            }
+            onMovementStarted: {
+                if (root.scrollReady) {
+                    root.emojiScrollActive = true
+                    emojiScrollThumbTimer.restart()
+                }
+            }
+
+            property int hoveredIndex: -1
+            property string hoveredGlyph: ""
+            property string hoveredLabel: ""
+
+            function clearHover() {
+                hoveredIndex = -1
+                hoveredGlyph = ""
+                hoveredLabel = ""
+            }
+
+            Connections {
+                target: backend
+                function onResultsChanged() { emojiGrid.clearHover() }
+            }
+
+            onCurrentIndexChanged: {
+                if (visible && currentIndex >= 0 && currentIndex < count)
+                    positionViewAtIndex(currentIndex, GridView.Contain)
+            }
+
+            delegate: Item {
+                id: emojiCell
+                required property int index
+                required property var modelData
+                readonly property bool isSelected: index === backend.selectedIndex
+
+                width: emojiGrid.cellWidth
+                height: emojiGrid.cellHeight
+
+                Accessible.role: Accessible.ListItem
+                Accessible.name: emojiCell.modelData.primaryTitle
+                Accessible.selectable: true
+                Accessible.selected: emojiCell.isSelected
+                Accessible.onPressAction: backend.activateIndex(emojiCell.index)
+
+                Rectangle {
+                    x: 0
+                    y: 0
+                    width: parent.width - root.emojiSpacing
+                    height: parent.height - root.emojiSpacing
+                    radius: root.emojiCellRadius
+                    color: emojiCell.isSelected
+                           ? theme.tinySelection
+                           : (emHover.hovered ? theme.tinyHover : theme.tinyEmojiCell)
+                    border.width: emojiCell.isSelected || emHover.hovered ? 2 : 0
+                    border.color: emojiCell.isSelected
+                                  ? theme.tinyEmojiSelectionBorder
+                                  : theme.tinyEmojiHoverBorder
+
+                    Rectangle {
+                        visible: emojiCell.isSelected || emHover.hovered
+                        anchors.fill: parent
+                        anchors.margins: 2
+                        radius: Math.max(0, root.emojiCellRadius - 2)
+                        color: "transparent"
+                        border.width: 1
+                        border.color: theme.tinyEmojiInnerBorder
+                    }
+                }
+
+                HoverHandler {
+                    id: emHover
+                    cursorShape: Qt.PointingHandCursor
+                    onHoveredChanged: {
+                        if (hovered) {
+                            emojiGrid.hoveredIndex = emojiCell.index
+                            emojiGrid.hoveredGlyph = emojiCell.modelData.icon
+                            emojiGrid.hoveredLabel = emojiCell.modelData.primaryTitle
+                        } else if (emojiGrid.hoveredIndex === emojiCell.index) {
+                            emojiGrid.clearHover()
+                        }
+                    }
+                }
+                TapHandler {
+                    onTapped: backend.activateIndex(emojiCell.index)
+                }
+
+                Text {
+                    anchors.centerIn: parent
+                    anchors.horizontalCenterOffset: -root.emojiSpacing / 2
+                    anchors.verticalCenterOffset: -root.emojiSpacing / 2
+                    text: emojiCell.modelData.icon
+                    textFormat: Text.PlainText
+                    font.family: "Noto Color Emoji"
+                    font.pixelSize: Math.min(52, Math.max(30, Math.round((emojiGrid.cellWidth - root.emojiSpacing) * 0.48)))
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
+            }
+        }
+
+        // Thin overlay scrollbar for the emoji grid.
+        Rectangle {
+            visible: backend.emojiMode && emojiGrid.contentHeight > emojiGrid.height + 2
+            anchors.right: parent.right
+            anchors.rightMargin: 3
+            y: emojiGrid.y + emojiGrid.visibleArea.yPosition * emojiGrid.height + 6
+            width: 6
+            height: Math.max(28, emojiGrid.visibleArea.heightRatio * emojiGrid.height - 12)
+            radius: 3
+            color: theme.tinyTextPrimary
+            opacity: root.emojiScrollActive ? 0.42 : 0.0
+        }
+
+        // Hidden preview label kept for accessibility/tests; the visible selection is the grid ring.
+        Text {
+            objectName: "emojiPreviewLabel"
+            visible: false
+            text: emojiGrid.hoveredIndex >= 0 && emojiGrid.hoveredLabel.length > 0
+                  ? emojiGrid.hoveredLabel
+                  : (backend.resultCount > 0 ? backend.selectedEntryTitle : "")
+        }
+
+        // Calm empty state.
+        Column {
+            anchors.centerIn: parent
+            anchors.verticalCenterOffset: (root.headerExtent - root.footerReservedHeight) / 2
+            width: Math.min(360, parent.width - 64)
+            spacing: 8
+            visible: backend.resultCount === 0 && !root.optionsOpen
+
+            IconView {
+                anchors.horizontalCenter: parent.horizontalCenter
+                name: backend.windowsAvailable ? "search" : "warning"
+                color: theme.tinyTextTertiary
+                size: 26
+                strokeWidth: 1.7
+            }
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                text: backend.emptyMessage
+                textFormat: Text.PlainText
+                color: theme.tinyTextSecondary
+                font.family: theme.uiFontFamily
+                font.pixelSize: 13
+                elide: Text.ElideMiddle
+            }
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                text: root.emptyDetailText()
+                textFormat: Text.PlainText
+                color: theme.tinyTextTertiary
+                font.family: theme.uiFontFamily
+                font.pixelSize: 12
+                wrapMode: Text.Wrap
+            }
+        }
+    }
+
+    // ── Header overlay ────────────────────────────────────────────────────
+
+    Item {
+        id: header
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        height: root.headerExtent
+        visible: !backend.settingsOpen
+        z: 20
+
+        RowLayout {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            anchors.leftMargin: 16
+            anchors.rightMargin: 16
+            anchors.topMargin: root.headerPadding
+            spacing: 0
+
+            Item {
+                Layout.preferredWidth: 22
+                Layout.preferredHeight: root.headerHeight
+
+                IconView {
+                    anchors.centerIn: parent
+                    name: root.subScreen ? "chevron-left" : "search"
+                    color: root.subScreen && headerIconHover.hovered
+                           ? theme.tinyTextPrimary
+                           : theme.tinyTextSecondary
+                    size: 18
+                    strokeWidth: 1.6
+                }
+
+                HoverHandler {
+                    id: headerIconHover
+                    enabled: root.subScreen
+                    cursorShape: root.subScreen ? Qt.PointingHandCursor : Qt.ArrowCursor
+                }
+                TapHandler {
+                    enabled: root.subScreen
+                    gesturePolicy: TapHandler.WithinBounds
+                    onTapped: root.leaveSubScreen()
+                }
+            }
+
+            Item { Layout.preferredWidth: 12; Layout.preferredHeight: 1 }
+
+            Item {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width
+                    visible: searchInput.text.length === 0
+                    text: root.searchPlaceholder()
+                    textFormat: Text.PlainText
+                    color: theme.tinyTextTertiary
+                    font.family: theme.uiFontFamily
+                    font.pixelSize: 20
+                    font.letterSpacing: -0.35
+                    elide: Text.ElideRight
+                }
+
+                TextInput {
+                    id: searchInput
+                    objectName: "searchInput"
+                    Accessible.name: "Search"
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width
+                    color: theme.tinyTextPrimary
+                    selectionColor: theme.tinyControlHover
+                    selectedTextColor: theme.tinyTextPrimary
+                    font.family: theme.uiFontFamily
+                    font.pixelSize: 20
+                    font.weight: Font.Normal
+                    font.letterSpacing: -0.35
+                    clip: true
+                    focus: true
+                    enabled: !root.optionsOpen && !backend.actionsOpen
+                    opacity: root.optionsOpen || backend.actionsOpen ? 0.55 : 1.0
+                    text: root.fieldText()
+
+                    onTextEdited: {
+                        if (root.optionsOpen || backend.actionsOpen)
+                            return
+                        backend.markKeyEventStart()
+                        root.applyFieldText(text)
+                    }
+
+                    Keys.onUpPressed: {
+                        backend.markKeyEventStart()
+                        backend.moveSelection(backend.emojiMode ? -backend.emojiGridColumns : -1)
+                    }
+                    Keys.onDownPressed: {
+                        backend.markKeyEventStart()
+                        backend.moveSelection(backend.emojiMode ? backend.emojiGridColumns : 1)
+                    }
+                    Keys.onLeftPressed: function(event) {
+                        if (backend.emojiMode && !root.optionsOpen && !backend.actionsOpen) {
+                            backend.markKeyEventStart()
+                            backend.moveSelection(-1)
+                            event.accepted = true
+                        } else {
+                            event.accepted = false
+                        }
+                    }
+                    Keys.onRightPressed: function(event) {
+                        if (backend.emojiMode && !root.optionsOpen && !backend.actionsOpen) {
+                            backend.markKeyEventStart()
+                            backend.moveSelection(1)
+                            event.accepted = true
+                        } else {
+                            event.accepted = false
+                        }
+                    }
+                    Keys.onTabPressed: {
+                        backend.markKeyEventStart()
+                        backend.moveSelection(1)
+                    }
+                    Keys.onBacktabPressed: {
+                        backend.markKeyEventStart()
+                        backend.moveSelection(-1)
+                    }
+                    Keys.onReturnPressed: backend.activate()
+                    Keys.onEnterPressed: backend.activate()
+                    Keys.onPressed: function(event) {
+                        if (event.key === Qt.Key_Backspace && !(event.modifiers & Qt.ControlModifier)
+                                && searchInput.text.length === 0 && root.modePrefix().length > 0) {
+                            backend.markKeyEventStart()
+                            backend.clearActiveQuery()
+                            event.accepted = true
+                        } else if (event.key === Qt.Key_Backspace && (event.modifiers & Qt.ControlModifier)) {
+                            backend.markKeyEventStart()
+                            backend.backspaceWord()
+                            event.accepted = true
+                        } else if (event.key === Qt.Key_V && (event.modifiers & Qt.ControlModifier)) {
+                            backend.markKeyEventStart()
+                            backend.pasteClipboard()
+                            event.accepted = true
+                        } else if (event.key === Qt.Key_N && (event.modifiers & Qt.ControlModifier)) {
+                            backend.markKeyEventStart()
+                            backend.moveSelection(1)
+                            event.accepted = true
+                        } else if (event.key === Qt.Key_P && (event.modifiers & Qt.ControlModifier)) {
+                            backend.markKeyEventStart()
+                            backend.moveSelection(-1)
+                            event.accepted = true
+                        }
+                    }
+                }
+            }
+
+            // Emoji category dropdown (the header accessory Tinycast uses for filters).
+            Item {
+                id: emojiCategoryBar
+                objectName: "emojiCategoryBar"
+                visible: backend.emojiMode
+                Layout.preferredWidth: visible ? emojiCategoryButton.implicitWidth : 0
+                Layout.preferredHeight: root.headerHeight
+
+                Rectangle {
+                    id: emojiCategoryButton
+                    objectName: "emojiCategoryButton"
+                    anchors.verticalCenter: parent.verticalCenter
+                    height: 28
+                    implicitWidth: emojiCategoryRow.implicitWidth + 16
+                    radius: 8
+                    color: emojiCategoryHover.hovered || root.emojiMenuOpen
+                           ? theme.tinyHover
+                           : "transparent"
+
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Choose emoji category"
+                    Accessible.onPressAction: root.toggleEmojiMenu()
+
+                    HoverHandler {
+                        id: emojiCategoryHover
+                        cursorShape: Qt.PointingHandCursor
+                    }
+                    TapHandler {
+                        gesturePolicy: TapHandler.WithinBounds
+                        onTapped: root.toggleEmojiMenu()
+                    }
+
+                    Row {
+                        id: emojiCategoryRow
+                        anchors.centerIn: parent
+                        spacing: 6
+
+                        IconView {
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "grid"
+                            color: theme.tinyTextSecondary
+                            size: 13
+                            strokeWidth: 1.8
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: backend.emojiCategoryTitle
+                            textFormat: Text.PlainText
+                            color: theme.tinyTextSecondary
+                            font.family: theme.uiFontFamily
+                            font.pixelSize: 12
+                            font.weight: Font.Medium
+                        }
+                        IconView {
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "chevron-down"
+                            color: theme.tinyTextSecondary
+                            size: 10
+                            strokeWidth: 2.0
+                        }
+                    }
+                }
+            }
+
+        }
+    }
+
+    // ── Footer strip ─────────────────────────────────────────────────────
+
+    Item {
+        id: footerStrip
+        objectName: "footerStrip"
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: root.footerStripHeight
+        visible: backend.showFooterStrip && !backend.settingsOpen
+        z: 20
+        clip: true
+
+        Rectangle {
+            width: parent.width
+            height: root.height
+            y: -(root.height - root.footerStripHeight)
+            radius: root.panelRadius
+            color: theme.light ? Qt.rgba(0, 0, 0, 0.045) : Qt.rgba(1, 1, 1, 0.07)
+        }
+
+        Rectangle {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            height: 1
+            color: theme.tinySeparator
+        }
+
+        Rectangle {
+            id: optionsButton
+            objectName: "optionsButton"
+            anchors.right: parent.right
+            anchors.rightMargin: 8
+            anchors.verticalCenter: parent.verticalCenter
+            height: 28
+            implicitWidth: optionsButtonRow.implicitWidth + 22
+            radius: 8
+            color: optionsButtonHover.hovered || root.optionsOpen
+                   ? theme.tinyHover
+                   : "transparent"
+
+            Accessible.role: Accessible.Button
+            Accessible.name: "Options"
+            Accessible.onPressAction: root.toggleOptions()
+
+            HoverHandler {
+                id: optionsButtonHover
+                cursorShape: Qt.PointingHandCursor
+            }
+            TapHandler {
+                gesturePolicy: TapHandler.WithinBounds
+                onTapped: root.toggleOptions()
+            }
+
+            Row {
+                id: optionsButtonRow
+                anchors.centerIn: parent
+                spacing: 6
+
+                IconView {
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "sliders"
+                    color: optionsButtonHover.hovered || root.optionsOpen
+                           ? theme.tinyTextPrimary
+                           : theme.tinyTextSecondary
+                    size: 14
+                    strokeWidth: 1.8
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Options"
+                    textFormat: Text.PlainText
+                    color: optionsButtonHover.hovered || root.optionsOpen
+                           ? theme.tinyTextPrimary
+                           : theme.tinyTextSecondary
+                    font.family: theme.uiFontFamily
+                    font.pixelSize: 12
+                    font.weight: Font.Medium
+                }
+            }
+        }
+    }
+
+    // ── Click-away catcher for in-window menus ────────────────────────────
+
+    Rectangle {
+        id: clickAway
+        anchors.fill: parent
+        color: "transparent"
+        visible: root.anyMenuOpen && !backend.settingsOpen
+        z: 40
+
+        TapHandler {
+            gesturePolicy: TapHandler.WithinBounds
+            onTapped: root.dismissMenus()
+        }
+    }
+
+    // ── Actions popover (Ctrl+K) ──────────────────────────────────────────
+
+    Item {
+        id: actionMenuLayer
+        anchors.fill: parent
+        visible: backend.actionsOpen
+        z: 50
+
+        MenuSurface {
+            id: actionPopover
+            objectName: "actionMenuPopover"
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.rightMargin: 8
+            anchors.bottomMargin: root.footerReservedHeight + 8
+            width: 320
+            height: root.actionMenuHeight
+
+            Text {
+                visible: root.actionMenuHeaderHeight > 0
+                anchors.left: parent.left
+                anchors.leftMargin: 18
+                anchors.top: parent.top
+                anchors.topMargin: 12
+                width: parent.width - 36
+                height: 16
+                text: backend.selectedEntryTitle
+                textFormat: Text.PlainText
+                color: theme.tinyTextSecondary
+                font.family: theme.uiFontFamily
+                font.pixelSize: 11
+                font.weight: Font.Medium
+                elide: Text.ElideRight
+            }
+
+            ListView {
+                id: actionList
+                objectName: "actionList"
+                Accessible.name: "Actions"
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.topMargin: root.actionMenuHeaderHeight + 8
+                anchors.bottom: actionSearchSeparator.top
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
+                anchors.bottomMargin: 8
+                clip: true
+                spacing: 1
+                model: backend.currentActions
+                currentIndex: backend.actionSelectedIndex
+                boundsBehavior: Flickable.StopAtBounds
+                highlightMoveDuration: 0
+                visible: backend.actionCount > 0
+
+                delegate: Rectangle {
+                    id: actRow
+                    required property int index
+                    required property var modelData
+                    readonly property bool isSelected: index === backend.actionSelectedIndex
+
+                    width: actionList.width
+                    height: root.menuRowHeight
+                    radius: 10
+                    color: isSelected ? theme.tinyMenuHover
+                                      : (actHover.hovered ? theme.tinyHover : "transparent")
+
+                    Accessible.role: Accessible.ListItem
+                    Accessible.name: actRow.modelData.title
+                    Accessible.description: actRow.modelData.detail
+                    Accessible.selectable: true
+                    Accessible.selected: actRow.isSelected
+                    Accessible.onPressAction: backend.activateIndex(actRow.index)
+
+                    HoverHandler {
+                        id: actHover
+                        cursorShape: Qt.PointingHandCursor
+                        onHoveredChanged: {
+                            if (hovered)
+                                backend.actionSelectedIndex = actRow.index
+                        }
+                    }
+                    TapHandler {
+                        gesturePolicy: TapHandler.WithinBounds
+                        onTapped: backend.activateIndex(actRow.index)
+                    }
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 8
+                        anchors.rightMargin: 8
+                        spacing: 8
+
+                        Item {
+                            Layout.preferredWidth: root.menuIconSize
+                            Layout.preferredHeight: root.menuIconSize
+
+                            IconView {
                                 anchors.centerIn: parent
-                                visible: !crumbIconImg.visible
-                                text: backend.selectedEntryIcon
-                                textFormat: Text.PlainText
-                                color: theme.muted
-                                font.family: theme.monoFontFamily
-                                font.pixelSize: 15
+                                name: actRow.modelData.iconName || "gear"
+                                color: theme.tinyMenuSymbol
+                                size: 16
+                                strokeWidth: 1.7
                             }
                         }
 
                         Text {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
-                            text: backend.selectedEntryTitle
+                            text: actRow.modelData.title
                             textFormat: Text.PlainText
-                            color: theme.foregroundBright
+                            color: theme.tinyTextPrimary
                             font.family: theme.uiFontFamily
                             font.pixelSize: 13
-                            font.weight: Font.Medium
+                            font.weight: Font.Normal
                             elide: Text.ElideRight
                         }
 
-                        Text {
-                            text: "\u{F0142}"
-                            textFormat: Text.PlainText
-                            color: theme.dim
-                            font.family: theme.monoFontFamily
-                            font.pixelSize: 13
-                        }
-                    }
-
-                    // Commanding search input
-                    Item {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: parent.width
-                            visible: searchInput.text.length === 0
-                            text: backend.actionsOpen
-                                  ? "Filter actions..."
-                                  : (backend.googleSearchEnabled
-                                     ? "Search apps, windows, files, math, or " + backend.googleSearchPrefix + " to Google"
-                                     : "Search apps, windows, files, math, or commands")
-                            textFormat: Text.PlainText
-                            color: root.t3 ? theme.dim : (root.reui ? theme.muted : theme.dim)
-                            font.family: theme.uiFontFamily
-                            font.pixelSize: root.t3 ? 15 : (root.reui ? 14 : 15)
-                            elide: Text.ElideRight
-                        }
-
-                        TextInput {
-                            id: searchInput
-                            objectName: "searchInput"
-                            Accessible.name: "Search"
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: parent.width
-                            color: theme.foregroundBright
-                            selectionColor: root.reui ? theme.accent : theme.pill
-                            selectedTextColor: root.reui ? theme.accentForeground : theme.foregroundBright
-                            font.family: theme.uiFontFamily
-                            font.pixelSize: root.t3 ? 15 : (root.reui ? 14 : 15)
-                            clip: true
-                            focus: true
-                            text: backend.actionsOpen ? backend.actionQuery : backend.query
-
-                            onTextEdited: {
-                                backend.markKeyEventStart()
-                                if (backend.actionsOpen)
-                                    backend.actionQuery = text
-                                else
-                                    backend.query = text
-                            }
-
-                            Keys.onUpPressed: {
-                                backend.markKeyEventStart()
-                                backend.moveSelection(backend.emojiMode && !backend.actionsOpen ? -backend.emojiGridColumns : -1)
-                            }
-                            Keys.onDownPressed: {
-                                backend.markKeyEventStart()
-                                backend.moveSelection(backend.emojiMode && !backend.actionsOpen ? backend.emojiGridColumns : 1)
-                            }
-                            Keys.onLeftPressed: function(event) {
-                                if (backend.emojiMode && !backend.actionsOpen) {
-                                    backend.markKeyEventStart()
-                                    backend.moveSelection(-1)
-                                    event.accepted = true
-                                } else {
-                                    event.accepted = false
-                                }
-                            }
-                            Keys.onRightPressed: function(event) {
-                                if (backend.emojiMode && !backend.actionsOpen) {
-                                    backend.markKeyEventStart()
-                                    backend.moveSelection(1)
-                                    event.accepted = true
-                                } else {
-                                    event.accepted = false
-                                }
-                            }
-                            Keys.onTabPressed: {
-                                backend.markKeyEventStart()
-                                backend.moveSelection(1)
-                            }
-                            Keys.onBacktabPressed: {
-                                backend.markKeyEventStart()
-                                backend.moveSelection(-1)
-                            }
-                            Keys.onReturnPressed: backend.activate()
-                            Keys.onEnterPressed: backend.activate()
-                            Keys.onPressed: function(event) {
-                                if (event.key === Qt.Key_Backspace && (event.modifiers & Qt.ControlModifier)) {
-                                    backend.markKeyEventStart()
-                                    backend.backspaceWord()
-                                    event.accepted = true
-                                } else if (event.key === Qt.Key_V && (event.modifiers & Qt.ControlModifier)) {
-                                    backend.markKeyEventStart()
-                                    backend.pasteClipboard()
-                                    event.accepted = true
-                                } else if (event.key === Qt.Key_N && (event.modifiers & Qt.ControlModifier)) {
-                                    backend.markKeyEventStart()
-                                    backend.moveSelection(1)
-                                    event.accepted = true
-                                } else if (event.key === Qt.Key_P && (event.modifiers & Qt.ControlModifier)) {
-                                    backend.markKeyEventStart()
-                                    backend.moveSelection(-1)
-                                    event.accepted = true
-                                } else if ((event.modifiers & Qt.AltModifier) && !(event.modifiers & (Qt.ControlModifier | Qt.MetaModifier)) && backend.actionsOpen && event.key >= Qt.Key_A && event.key <= Qt.Key_Z) {
-                                    const letter = String.fromCharCode(event.key)
-                                    if (backend.triggerActionShortcut(letter))
-                                        event.accepted = true
-                                }
-                            }
-                        }
-                    }
-
-                    // Subtle clickable clear glyph while typing
-                    Rectangle {
-                        visible: searchInput.text.length > 0
-                        Layout.alignment: Qt.AlignVCenter
-                        Layout.preferredWidth: root.t3 ? 26 : 24
-                        Layout.preferredHeight: root.t3 ? 26 : 24
-                        radius: root.reui ? Math.min(8, root.controlRadius) : root.keyRadius
-                        color: clearHover.hovered ? theme.selection : "transparent"
-
-                        Accessible.role: Accessible.Button
-                        Accessible.name: "Clear query"
-                        Accessible.onPressAction: {
-                            backend.markKeyEventStart()
-                            backend.clearActiveQuery()
-                            root.focusSearch()
-                        }
-
-                        HoverHandler {
-                            id: clearHover
-                            cursorShape: Qt.PointingHandCursor
-                        }
-                        TapHandler {
-                            onTapped: {
-                                backend.markKeyEventStart()
-                                backend.clearActiveQuery()
-                                root.focusSearch()
-                            }
-                        }
-
-                        Text {
-                            anchors.centerIn: parent
-                            text: "\u{F0156}"
-                            textFormat: Text.PlainText
-                            color: clearHover.hovered ? theme.foregroundBright : (root.t3 ? theme.dim : theme.muted)
-                            font.family: theme.monoFontFamily
-                            font.pixelSize: 13
-                        }
-                    }
-
-                    // Corner shortcut chip: ReUI outline button (32px scale -> 28px in 36px shell).
-                    Rectangle {
-                        Layout.alignment: Qt.AlignVCenter
-                        Layout.preferredWidth: Math.max(root.t3 ? 34 : (root.reui ? 32 : 30), headerBadgeText.implicitWidth + 12)
-                        Layout.preferredHeight: root.t3 ? 30 : (root.reui ? 28 : 26)
-                        radius: root.reui ? Math.min(8, root.controlRadius) : root.keyRadius
-                        color: root.t3
-                               ? (headerBadgeHover.hovered ? theme.selection : "transparent")
-                               : (root.reui
-                                   ? (headerBadgeHover.hovered ? theme.pill : theme.background)
-                                   : (headerBadgeHover.hovered ? theme.pill : theme.surfaceElevated))
-                        border.color: root.t3
-                                      ? (headerBadgeHover.hovered ? theme.pillBorder : "transparent")
-                                      : (root.reui ? theme.border : theme.pillBorder)
-                        border.width: 1
-
-                        Accessible.role: Accessible.Button
-                        Accessible.name: backend.actionsOpen ? "Close actions" : "Open actions"
-                        Accessible.onPressAction: {
-                            if (backend.actionsOpen) {
-                                backend.closeActions()
-                                root.focusSearch()
-                            } else if (backend.resultCount > 0) {
-                                backend.markKeyEventStart()
-                                backend.openActions()
-                                root.focusSearch()
-                            }
-                        }
-
-                        HoverHandler {
-                            id: headerBadgeHover
-                            cursorShape: (!backend.actionsOpen && backend.resultCount > 0)
-                                         ? Qt.PointingHandCursor
-                                         : Qt.ArrowCursor
-                        }
-                        TapHandler {
-                            onTapped: {
-                                if (!backend.actionsOpen && backend.resultCount > 0) {
-                                    backend.markKeyEventStart()
-                                    backend.openActions()
-                                    root.focusSearch()
-                                } else if (backend.actionsOpen) {
-                                    backend.closeActions()
-                                    root.focusSearch()
-                                }
-                            }
-                        }
-
-                        Text {
-                            id: headerBadgeText
-                            anchors.centerIn: parent
-                            text: backend.actionsOpen ? "esc" : "^K"
-                            textFormat: Text.PlainText
-                            color: headerBadgeHover.hovered ? theme.foregroundBright : (root.t3 ? theme.dim : theme.muted)
-                            font.family: root.reui ? theme.uiFontFamily : theme.monoFontFamily
-                            font.pixelSize: root.t3 ? 12 : 11
-                            font.weight: Font.Medium
-                        }
-                    }
-
-                    // Quiet Settings button (Ctrl+,)
-                    Rectangle {
-                        objectName: "settingsHeaderButton"
-                        Layout.alignment: Qt.AlignVCenter
-                        Layout.preferredWidth: root.t3 ? 30 : (root.reui ? 28 : 26)
-                        Layout.preferredHeight: root.t3 ? 30 : (root.reui ? 28 : 26)
-                        radius: root.reui ? Math.min(8, root.controlRadius) : root.keyRadius
-                        color: settingsBtnHover.hovered ? (root.t3 ? theme.selection : theme.pill) : "transparent"
-                        border.color: settingsBtnHover.hovered ? (root.t3 ? "transparent" : (root.reui ? theme.border : theme.pillBorder)) : "transparent"
-                        border.width: 1
-
-                        Accessible.role: Accessible.Button
-                        Accessible.name: "Open settings"
-                        Accessible.onPressAction: backend.openSettings()
-
-                        HoverHandler {
-                            id: settingsBtnHover
-                            cursorShape: Qt.PointingHandCursor
-                        }
-                        TapHandler {
-                            onTapped: backend.openSettings()
-                        }
-
-                        Text {
-                            anchors.centerIn: parent
-                            text: "\u{F0493}"
-                            textFormat: Text.PlainText
-                            color: settingsBtnHover.hovered ? theme.foregroundBright : (root.t3 ? theme.dim : (root.reui ? theme.muted : theme.dim))
-                            font.family: root.reui ? theme.uiFontFamily : theme.monoFontFamily
-                            font.pixelSize: root.t3 ? 15 : 14
+                        ShortcutCaps {
+                            Layout.alignment: Qt.AlignVCenter
+                            shortcut: actRow.modelData.shortcut
                         }
                     }
                 }
             }
 
-            // Whisper hairline below search header
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 1
-                color: theme.borderSubtle
+            Text {
+                visible: backend.actionCount === 0
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.verticalCenter: actionList.verticalCenter
+                text: "No Results"
+                textFormat: Text.PlainText
+                color: theme.tinyTextTertiary
+                font.family: theme.uiFontFamily
+                font.pixelSize: 13
             }
 
-            // ── Status / Warning Banner (muted warm tone, zero harsh box) ──
             Rectangle {
-                Layout.fillWidth: true
-                Layout.preferredHeight: Math.max(32, bannerRow.implicitHeight + 10)
-                visible: backend.statusBanner.length > 0
-                color: theme.warningSoft
+                id: actionSearchSeparator
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: actionSearchField.top
+                height: 1
+                color: theme.tinySeparator
+            }
 
-                RowLayout {
-                    id: bannerRow
+            Item {
+                id: actionSearchField
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: 38
+
+                Text {
                     anchors.verticalCenter: parent.verticalCenter
+                    anchors.left: parent.left
+                    anchors.leftMargin: 18
+                    visible: actionInput.text.length === 0
+                    text: "Search for actions\u2026"
+                    textFormat: Text.PlainText
+                    color: theme.tinyTextTertiary
+                    font.family: theme.uiFontFamily
+                    font.pixelSize: 13
+                }
+
+                TextInput {
+                    id: actionInput
+                    objectName: "actionSearchInput"
+                    Accessible.name: "Search actions"
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.leftMargin: 18
-                    anchors.rightMargin: 16
-                    spacing: 8
+                    anchors.rightMargin: 18
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: theme.tinyTextPrimary
+                    selectionColor: theme.tinyControlHover
+                    selectedTextColor: theme.tinyTextPrimary
+                    font.family: theme.uiFontFamily
+                    font.pixelSize: 13
+                    clip: true
+                    text: backend.actionQuery
 
-                    Text {
-                        text: "\u{F0026}"
-                        textFormat: Text.PlainText
-                        color: theme.warning
-                        font.family: theme.monoFontFamily
-                        font.pixelSize: 13
+                    onTextEdited: {
+                        backend.markKeyEventStart()
+                        backend.actionQuery = text
                     }
 
-                    Text {
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        text: backend.statusBanner
-                        textFormat: Text.PlainText
-                        color: theme.foreground
-                        font.family: theme.uiFontFamily
-                        font.pixelSize: 12
-                        wrapMode: Text.Wrap
-                        maximumLineCount: 2
-                        elide: Text.ElideRight
+                    Keys.onUpPressed: {
+                        backend.markKeyEventStart()
+                        backend.moveSelection(-1)
+                    }
+                    Keys.onDownPressed: {
+                        backend.markKeyEventStart()
+                        backend.moveSelection(1)
+                    }
+                    Keys.onReturnPressed: backend.activate()
+                    Keys.onEnterPressed: backend.activate()
+                    Keys.onPressed: function(event) {
+                        if (event.key === Qt.Key_Backspace && (event.modifiers & Qt.ControlModifier)) {
+                            backend.markKeyEventStart()
+                            backend.backspaceWord()
+                            event.accepted = true
+                        } else if (event.key === Qt.Key_N && (event.modifiers & Qt.ControlModifier)) {
+                            backend.markKeyEventStart()
+                            backend.moveSelection(1)
+                            event.accepted = true
+                        } else if (event.key === Qt.Key_P && (event.modifiers & Qt.ControlModifier)) {
+                            backend.markKeyEventStart()
+                            backend.moveSelection(-1)
+                            event.accepted = true
+                        } else if ((event.modifiers & Qt.AltModifier)
+                                   && !(event.modifiers & (Qt.ControlModifier | Qt.MetaModifier))
+                                   && event.key >= Qt.Key_A && event.key <= Qt.Key_Z) {
+                            const letter = String.fromCharCode(event.key)
+                            if (backend.triggerActionShortcut(letter))
+                                event.accepted = true
+                        }
                     }
                 }
+            }
+        }
+    }
 
-                Rectangle {
+    // ── Unified Options popover (footer strip / Ctrl+K) ──────────────────
+
+    Item {
+        id: optionsLayer
+        anchors.fill: parent
+        visible: root.optionsOpen
+        z: 50
+
+        MenuSurface {
+            id: optionsPopover
+            objectName: "optionsPopover"
+            anchors.right: parent.right
+            anchors.rightMargin: 8
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: root.footerReservedHeight + 8
+            width: 356
+            height: root.optionsPopoverHeight
+
+            Item {
+                id: optionsSearchField
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                height: 38
+
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.left: parent.left
+                    anchors.leftMargin: 18
+                    visible: optionsInput.text.length === 0
+                    text: "Search options and actions\u2026"
+                    textFormat: Text.PlainText
+                    color: theme.tinyTextTertiary
+                    font.family: theme.uiFontFamily
+                    font.pixelSize: 13
+                }
+
+                TextInput {
+                    id: optionsInput
+                    objectName: "optionsSearchInput"
+                    Accessible.name: "Search options and actions"
                     anchors.left: parent.left
                     anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    height: 1
-                    color: theme.warningBorder
+                    anchors.leftMargin: 18
+                    anchors.rightMargin: 18
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: theme.tinyTextPrimary
+                    selectionColor: theme.tinyControlHover
+                    selectedTextColor: theme.tinyTextPrimary
+                    font.family: theme.uiFontFamily
+                    font.pixelSize: 13
+                    clip: true
+                    text: root.optionsQuery
+
+                    onTextEdited: {
+                        root.optionsQuery = text
+                        root.optionsSelected = 0
+                        Qt.callLater(root.ensureOptionSelection)
+                    }
+                    Keys.onUpPressed: root.moveOptionSelection(-1)
+                    Keys.onDownPressed: root.moveOptionSelection(1)
+                    Keys.onReturnPressed: root.activateOptionRow(root.optionsSelected)
+                    Keys.onEnterPressed: root.activateOptionRow(root.optionsSelected)
+                    Keys.onPressed: function(event) {
+                        if (event.key === Qt.Key_Backspace && (event.modifiers & Qt.ControlModifier)) {
+                            root.optionsQuery = ""
+                            root.optionsSelected = 0
+                            Qt.callLater(function() {
+                                root.ensureOptionSelection()
+                                root.focusOptionsSearch()
+                            })
+                            event.accepted = true
+                        } else if ((event.modifiers & Qt.AltModifier)
+                                   && !(event.modifiers & (Qt.ControlModifier | Qt.MetaModifier))
+                                   && event.key >= Qt.Key_A && event.key <= Qt.Key_Z) {
+                            const letter = String.fromCharCode(event.key)
+                            if (backend.triggerActionShortcut(letter)) {
+                                root.optionsOpen = false
+                                event.accepted = true
+                            }
+                        }
+                    }
                 }
             }
 
-            // ── Body: Clean Single-Line Monochrome Rows or Action Panel ──
-            Item {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
+            Rectangle {
+                id: optionsSearchSeparator
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: optionsSearchField.bottom
+                height: 1
+                color: theme.tinySeparator
+            }
 
-                // Main Results View (ListView normally, icon category tabs + dense emoji grid in emoji mode)
-                Item {
-                    anchors.fill: parent
-                    visible: !backend.actionsOpen
+            ListView {
+                id: optionsList
+                objectName: "optionsList"
+                Accessible.name: "Options"
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: optionsSearchSeparator.bottom
+                anchors.bottom: parent.bottom
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
+                anchors.topMargin: 0
+                anchors.bottomMargin: 8
+                clip: true
+                spacing: 1
+                model: root.optionsRows
+                currentIndex: root.optionsSelected
+                boundsBehavior: Flickable.StopAtBounds
+                highlightMoveDuration: 0
+                visible: root.optionsRows.length > 0
+                onCurrentIndexChanged: {
+                    if (visible && currentIndex >= 0 && currentIndex < count)
+                        positionViewAtIndex(currentIndex, ListView.Contain)
+                }
 
-                    // Emoji category tabs (icon-only, with hairline below)
+                header: Item {
+                    width: optionsList.width
+                    height: 18
+                }
+                footer: Item {
+                    width: optionsList.width
+                    height: 18
+                }
+
+                delegate: Item {
+                    id: optionRow
+                    required property int index
+                    required property var modelData
+                    readonly property bool isSelectable: modelData.selectable === true
+                    readonly property bool isSelected: index === root.optionsSelected
+
+                    width: optionsList.width
+                    height: modelData.type === "header" ? 26 : (modelData.type === "info" ? 28 : 42)
+
+                    // Section header
                     Item {
-                        id: emojiCategoryBar
-                        objectName: "emojiCategoryBar"
-                        visible: backend.emojiMode
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        height: 42
+                        visible: optionRow.modelData.type === "header"
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
 
-                        Row {
-                            anchors.centerIn: parent
+                        RowLayout {
+                            anchors.fill: parent
                             spacing: 6
 
-                            Repeater {
-                                model: root.emojiCategoryTabs
-
-                                delegate: Item {
-                                    id: emojiCategoryTab
-                                    required property var modelData
-                                    readonly property bool active: !backend.emojiSearchActive && backend.emojiCategory === modelData.id
-
-                                    width: 42
-                                    height: 38
-
-                                    Accessible.role: Accessible.PageTab
-                                    Accessible.name: emojiCategoryTab.modelData.title
-                                    Accessible.selectable: true
-                                    Accessible.selected: emojiCategoryTab.active
-                                    Accessible.onPressAction: backend.selectEmojiCategory(modelData.id)
-
-                                    Rectangle {
-                                        anchors.fill: parent
-                                        anchors.topMargin: 3
-                                        anchors.bottomMargin: 5
-                                        radius: root.rowRadius
-                                        color: emojiCategoryTab.active
-                                               ? theme.selection
-                                               : (catHover.hovered ? theme.selectionHover : "transparent")
-                                        // T3 one-state model: selection is a fill, not a border.
-                                        border.width: emojiCategoryTab.active && !root.reui ? 1 : 0
-                                        border.color: theme.borderSubtle
-                                    }
-
-                                    HoverHandler {
-                                        id: catHover
-                                        cursorShape: Qt.PointingHandCursor
-                                    }
-                                    TapHandler {
-                                        onTapped: {
-                                            backend.selectEmojiCategory(modelData.id)
-                                            root.focusSearch()
-                                        }
-                                    }
-
-                                    Text {
-                                        anchors.centerIn: parent
-                                        anchors.verticalCenterOffset: -2
-                                        text: emojiCategoryTab.modelData.icon
-                                        textFormat: Text.PlainText
-                                        color: emojiCategoryTab.active
-                                               ? theme.foregroundBright
-                                               : (catHover.hovered ? theme.foreground : theme.muted)
-                                        font.family: theme.monoFontFamily
-                                        font.pixelSize: 18
-                                    }
-
-                                    Rectangle {
-                                        visible: emojiCategoryTab.active
-                                        anchors.horizontalCenter: parent.horizontalCenter
-                                        anchors.bottom: parent.bottom
-                                        width: 20
-                                        height: 2
-                                        radius: 1
-                                        color: theme.accent
-                                    }
-                                }
+                            Text {
+                                Layout.alignment: Qt.AlignVCenter
+                                text: optionRow.modelData.title
+                                textFormat: Text.PlainText
+                                color: theme.tinyTextSecondary
+                                font.family: theme.uiFontFamily
+                                font.pixelSize: 11
+                                font.weight: Font.Medium
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                Layout.alignment: Qt.AlignVCenter
+                                visible: String(optionRow.modelData.count || "").length > 0
+                                text: optionRow.modelData.count || ""
+                                textFormat: Text.PlainText
+                                color: theme.tinyTextTertiary
+                                font.family: theme.uiFontFamily
+                                font.pixelSize: 11
+                                font.weight: Font.Medium
+                                elide: Text.ElideRight
                             }
                         }
-
-                        Rectangle {
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.bottom: parent.bottom
-                            height: 1
-                            color: theme.borderSubtle
-                        }
                     }
 
-                    // Selected category title / search context row
+                    // Keyboard shortcut reference row
                     Item {
-                        id: emojiSectionHeader
-                        visible: backend.emojiMode
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.top: emojiCategoryBar.bottom
-                        anchors.leftMargin: root.t3 ? 24 : 18
-                        anchors.rightMargin: root.t3 ? 24 : 18
-                        height: 28
+                        visible: optionRow.modelData.type === "info"
+                        anchors.fill: parent
 
-                        Text {
-                            objectName: "emojiSectionTitle"
-                            anchors.left: parent.left
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: backend.emojiSearchActive ? "Search results" : backend.emojiCategoryTitle
-                            textFormat: Text.PlainText
-                            color: theme.muted
-                            font.family: theme.uiFontFamily
-                            font.pixelSize: 12
-                            font.weight: Font.Medium
-                        }
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 10
+                            anchors.rightMargin: 10
+                            spacing: 8
 
-                        Text {
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: backend.resultCount + (backend.resultCount === 1 ? " emoji" : " emojis")
-                            textFormat: Text.PlainText
-                            color: theme.dim
-                            font.family: theme.uiFontFamily
-                            font.pixelSize: 10
+                            Text {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                text: optionRow.modelData.title
+                                textFormat: Text.PlainText
+                                color: theme.tinyTextSecondary
+                                font.family: theme.uiFontFamily
+                                font.pixelSize: 12
+                                elide: Text.ElideRight
+                            }
+                            ShortcutCaps {
+                                Layout.alignment: Qt.AlignVCenter
+                                shortcut: optionRow.modelData.shortcut || ""
+                            }
                         }
                     }
 
-                    // Dense 8-column emoji grid; labels appear in the bottom preview bar on hover
-                    GridView {
-                        id: emojiGrid
-                        objectName: "emojiGrid"
-                        Accessible.name: "Emoji grid"
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.top: emojiSectionHeader.bottom
-                        anchors.bottom: parent.bottom
-                        anchors.bottomMargin: 6
+                    // Clickable action/menu row
+                    Rectangle {
+                        visible: optionRow.isSelectable
+                        anchors.fill: parent
+                        radius: 10
+                        color: optionRow.isSelected
+                               ? theme.tinyMenuHover
+                               : (optionHover.hovered ? theme.tinyHover : "transparent")
+
+                        Accessible.role: Accessible.ListItem
+                        Accessible.name: optionRow.modelData.title
+                        Accessible.description: optionRow.modelData.detail || ""
+                        Accessible.selectable: true
+                        Accessible.selected: optionRow.isSelected
+                        Accessible.onPressAction: root.activateOptionRow(optionRow.index)
+
+                        HoverHandler {
+                            id: optionHover
+                            cursorShape: optionRow.isSelectable ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            onHoveredChanged: {
+                                if (hovered && optionRow.isSelectable)
+                                    root.optionsSelected = optionRow.index
+                            }
+                        }
+                        TapHandler {
+                            gesturePolicy: TapHandler.WithinBounds
+                            enabled: optionRow.isSelectable
+                            onTapped: root.activateOptionRow(optionRow.index)
+                        }
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 8
+                            anchors.rightMargin: 8
+                            spacing: 9
+
+                            Item {
+                                Layout.preferredWidth: root.menuIconSize
+                                Layout.preferredHeight: root.menuIconSize
+
+                                IconView {
+                                    anchors.centerIn: parent
+                                    name: optionRow.modelData.iconName || "gear"
+                                    color: theme.tinyMenuSymbol
+                                    size: 16
+                                    strokeWidth: 1.7
+                                }
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                spacing: 0
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: optionRow.modelData.title
+                                    textFormat: Text.PlainText
+                                    color: theme.tinyTextPrimary
+                                    font.family: theme.uiFontFamily
+                                    font.pixelSize: 13
+                                    font.weight: Font.Normal
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    visible: String(optionRow.modelData.detail || "").length > 0
+                                    text: optionRow.modelData.detail || ""
+                                    textFormat: Text.PlainText
+                                    color: theme.tinyTextSecondary
+                                    font.family: theme.uiFontFamily
+                                    font.pixelSize: 11
+                                    elide: Text.ElideRight
+                                }
+                            }
+
+                            ShortcutCaps {
+                                Layout.alignment: Qt.AlignVCenter
+                                visible: String(optionRow.modelData.shortcut || "").length > 0
+                                shortcut: optionRow.modelData.shortcut || ""
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                visible: root.optionsRows.length > 0
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: optionsSearchSeparator.bottom
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
+                height: 18
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: theme.tinyMenuBackground }
+                    GradientStop { position: 1.0; color: "transparent" }
+                }
+            }
+
+            Rectangle {
+                visible: root.optionsRows.length > 0
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
+                anchors.bottomMargin: 8
+                height: 18
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: "transparent" }
+                    GradientStop { position: 1.0; color: theme.tinyMenuBackground }
+                }
+            }
+
+            Text {
+                visible: root.optionsRows.length === 0
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.top: optionsSearchSeparator.bottom
+                anchors.topMargin: 24
+                text: "No matching options"
+                textFormat: Text.PlainText
+                color: theme.tinyTextTertiary
+                font.family: theme.uiFontFamily
+                font.pixelSize: 13
+            }
+        }
+    }
+
+    // ── Emoji category popover ────────────────────────────────────────────
+
+    Item {
+        id: emojiMenuLayer
+        anchors.fill: parent
+        visible: root.emojiMenuOpen
+        z: 50
+
+        MenuSurface {
+            id: emojiMenuPopover
+            objectName: "emojiMenuPopover"
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.rightMargin: 16
+            anchors.topMargin: root.headerExtent
+            width: 220
+            height: root.emojiMenuHeight
+
+            Item {
+                id: emojiSearchField
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                height: 38
+
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.left: parent.left
+                    anchors.leftMargin: 18
+                    visible: emojiMenuInput.text.length === 0
+                    text: "Search\u2026"
+                    textFormat: Text.PlainText
+                    color: theme.tinyTextTertiary
+                    font.family: theme.uiFontFamily
+                    font.pixelSize: 13
+                }
+
+                TextInput {
+                    id: emojiMenuInput
+                    objectName: "emojiMenuSearchInput"
+                    Accessible.name: "Search emoji categories"
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.leftMargin: 18
+                    anchors.rightMargin: 18
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: theme.tinyTextPrimary
+                    selectionColor: theme.tinyControlHover
+                    selectedTextColor: theme.tinyTextPrimary
+                    font.family: theme.uiFontFamily
+                    font.pixelSize: 13
+                    clip: true
+                    text: root.emojiMenuQuery
+
+                    onTextEdited: {
+                        root.emojiMenuQuery = text
+                        root.emojiMenuSelected = 0
+                    }
+
+                    Keys.onUpPressed: {
+                        const n = root.filteredEmojiMenuItems.length
+                        if (n > 0)
+                            root.emojiMenuSelected = (root.emojiMenuSelected + n - 1) % n
+                    }
+                    Keys.onDownPressed: {
+                        const n = root.filteredEmojiMenuItems.length
+                        if (n > 0)
+                            root.emojiMenuSelected = (root.emojiMenuSelected + 1) % n
+                    }
+                    Keys.onReturnPressed: root.selectEmojiMenuIndex(root.emojiMenuSelected)
+                    Keys.onEnterPressed: root.selectEmojiMenuIndex(root.emojiMenuSelected)
+                }
+            }
+
+            Rectangle {
+                id: emojiSearchSeparator
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: emojiSearchField.bottom
+                height: 1
+                color: theme.tinySeparator
+            }
+
+            ListView {
+                id: emojiMenuList
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: emojiSearchSeparator.bottom
+                anchors.bottom: parent.bottom
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
+                anchors.topMargin: 0
+                anchors.bottomMargin: 8
+                clip: true
+                spacing: 1
+                model: root.filteredEmojiMenuItems
+                currentIndex: root.emojiMenuSelected
+                boundsBehavior: Flickable.StopAtBounds
+                highlightMoveDuration: 0
+                visible: root.filteredEmojiMenuItems.length > 0
+
+                delegate: Rectangle {
+                    id: emojiCatRow
+                    required property int index
+                    required property var modelData
+                    readonly property bool isSelected: index === root.emojiMenuSelected
+                    readonly property bool isCurrent: backend.emojiCategory === modelData.id
+
+                    width: emojiMenuList.width
+                    height: root.menuRowHeight
+                    radius: 10
+                    color: isSelected ? theme.tinyMenuHover
+                                      : (catRowHover.hovered ? theme.tinyHover : "transparent")
+
+                    Accessible.role: Accessible.ListItem
+                    Accessible.name: emojiCatRow.modelData.title
+                    Accessible.selectable: true
+                    Accessible.selected: emojiCatRow.isCurrent
+                    Accessible.onPressAction: root.selectEmojiMenuIndex(emojiCatRow.index)
+
+                    HoverHandler {
+                        id: catRowHover
+                        cursorShape: Qt.PointingHandCursor
+                        onHoveredChanged: {
+                            if (hovered)
+                                root.emojiMenuSelected = emojiCatRow.index
+                        }
+                    }
+                    TapHandler {
+                        gesturePolicy: TapHandler.WithinBounds
+                        onTapped: root.selectEmojiMenuIndex(emojiCatRow.index)
+                    }
+
+                    RowLayout {
+                        anchors.fill: parent
                         anchors.leftMargin: 8
                         anchors.rightMargin: 8
-                        clip: true
-                        model: backend.emojiMode ? backend.results : []
-                        currentIndex: backend.selectedIndex
-                        cellWidth: Math.floor(width / backend.emojiGridColumns)
-                        cellHeight: 56
-                        boundsBehavior: Flickable.StopAtBounds
-                        highlightMoveDuration: 0
-                        visible: backend.emojiMode && backend.resultCount > 0
+                        spacing: 8
 
-                        property int hoveredIndex: -1
-                        property string hoveredGlyph: ""
-                        property string hoveredLabel: ""
+                        Item {
+                            Layout.preferredWidth: root.menuIconSize
+                            Layout.preferredHeight: root.menuIconSize
 
-                        function clearHover() {
-                            hoveredIndex = -1
-                            hoveredGlyph = ""
-                            hoveredLabel = ""
-                        }
-
-                        Connections {
-                            target: backend
-                            function onResultsChanged() { emojiGrid.clearHover() }
-                        }
-
-                        onCurrentIndexChanged: {
-                            if (visible && currentIndex >= 0 && currentIndex < count)
-                                positionViewAtIndex(currentIndex, GridView.Contain)
-                        }
-
-                        delegate: Item {
-                            id: emojiCell
-                            required property int index
-                            required property var modelData
-                            readonly property bool isSelected: index === backend.selectedIndex
-
-                            width: emojiGrid.cellWidth
-                            height: emojiGrid.cellHeight
-
-                            Accessible.role: Accessible.ListItem
-                            Accessible.name: emojiCell.modelData.primaryTitle
-                            Accessible.selectable: true
-                            Accessible.selected: emojiCell.isSelected
-                            Accessible.onPressAction: backend.activateIndex(emojiCell.index)
-
-                            Rectangle {
+                            IconView {
                                 anchors.centerIn: parent
-                                width: Math.max(32, Math.min(48, emojiGrid.cellWidth - 8))
-                                height: 46
-                                radius: root.rowRadius > 0 ? root.rowRadius + 2 : 0
-                                color: emojiCell.isSelected
-                                       ? theme.selection
-                                       : (emHover.hovered ? theme.selectionHover : "transparent")
-                                // T3 one-state model: selection uses the neutral fill with no accent border.
-                                border.width: emojiCell.isSelected && !root.reui ? 1 : 0
-                                border.color: theme.accentBorder
-                            }
-
-                            HoverHandler {
-                                id: emHover
-                                cursorShape: Qt.PointingHandCursor
-                                onHoveredChanged: {
-                                    if (hovered) {
-                                        emojiGrid.hoveredIndex = emojiCell.index
-                                        emojiGrid.hoveredGlyph = emojiCell.modelData.icon
-                                        emojiGrid.hoveredLabel = emojiCell.modelData.primaryTitle
-                                    } else if (emojiGrid.hoveredIndex === emojiCell.index) {
-                                        emojiGrid.clearHover()
-                                    }
-                                }
-                            }
-                            TapHandler {
-                                onTapped: backend.activateIndex(emojiCell.index)
-                            }
-
-                            Text {
-                                anchors.centerIn: parent
-                                text: emojiCell.modelData.icon
-                                textFormat: Text.PlainText
-                                font.family: "Noto Color Emoji"
-                                font.pixelSize: 28
-                                horizontalAlignment: Text.AlignHCenter
-                                verticalAlignment: Text.AlignVCenter
+                                name: emojiCatRow.modelData.iconName || "face"
+                                color: theme.tinyMenuSymbol
+                                size: 16
+                                strokeWidth: 1.7
                             }
                         }
-                    }
-
-                    // Minimalist 3px scroll thumb for emoji grid
-                    Rectangle {
-                        visible: backend.emojiMode && emojiGrid.contentHeight > emojiGrid.height + 2
-                        anchors.right: parent.right
-                        anchors.rightMargin: root.t3 ? 5 : 3
-                        y: emojiGrid.y + emojiGrid.visibleArea.yPosition * emojiGrid.height
-                        width: 3
-                        height: Math.max(24, emojiGrid.visibleArea.heightRatio * emojiGrid.height - 8)
-                        radius: 2
-                        color: theme.dim
-                        opacity: 0.45
-                    }
-
-                    ListView {
-                        id: resultList
-                        objectName: "resultList"
-                        Accessible.name: "Results"
-                        anchors.fill: parent
-                        anchors.topMargin: root.t3 ? 12 : (root.reui ? 8 : 6)
-                        anchors.bottomMargin: root.t3 ? 10 : (root.reui ? 8 : 6)
-                        clip: true
-                        model: backend.emojiMode ? [] : backend.results
-                        currentIndex: backend.selectedIndex
-                        boundsBehavior: Flickable.StopAtBounds
-                        highlightMoveDuration: 0
-                        highlightResizeDuration: 0
-                        visible: !backend.emojiMode && backend.resultCount > 0
-
-                        delegate: Item {
-                            id: rowWrap
-                            required property int index
-                            required property var modelData
-                            readonly property bool isSelected: index === backend.selectedIndex
-                            readonly property bool hasGroup: backend.showSectionHeaders && modelData.showGroup === true
-                            readonly property bool isFirstGroup: hasGroup && index === 0
-                            readonly property int headerHeight: hasGroup ? (isFirstGroup ? 26 : 40) : 0
-
-                            width: resultList.width
-                            height: headerHeight + root.rowHeight
-
-                            // Inset hairline between sections, aligned to the 24px content gutter.
-                            Rectangle {
-                                visible: rowWrap.hasGroup && !rowWrap.isFirstGroup
-                                x: 24
-                                y: 4
-                                width: rowWrap.width - 48
-                                height: 1
-                                color: root.t3 ? theme.border : theme.borderSubtle
-                            }
-
-                            // Quiet section header row (matches the content gutter + right Clear link)
-                            Item {
-                                visible: rowWrap.hasGroup
-                                x: 24
-                                y: rowWrap.isFirstGroup ? 4 : 18
-                                width: rowWrap.width - 48
-                                height: 16
-
-                                Text {
-                                    anchors.left: parent.left
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: root.t3 ? root.sectionTitle(rowWrap.modelData.groupLabel) : rowWrap.modelData.groupLabel
-                                    textFormat: Text.PlainText
-                                    color: root.t3 ? theme.dim : (root.reui ? theme.muted : theme.dim)
-                                    font.family: theme.uiFontFamily
-                                    font.pixelSize: root.t3 ? 12 : (root.reui ? 11 : 10)
-                                    font.weight: Font.Medium
-                                    font.letterSpacing: root.t3 ? 0 : (root.reui ? 1.2 : 0.7)
-                                }
-
-                                Text {
-                                    visible: rowWrap.index === 0 && backend.query.length > 0
-                                    anchors.right: parent.right
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: "Clear"
-                                    textFormat: Text.PlainText
-                                    color: clearSectionHover.hovered ? theme.foregroundBright : (root.t3 ? theme.dim : (root.reui ? theme.muted : theme.dim))
-                                    font.family: theme.uiFontFamily
-                                    font.pixelSize: root.t3 ? 12 : (root.reui ? 11 : 10)
-                                    font.weight: Font.Medium
-
-                                    Accessible.role: Accessible.Button
-                                    Accessible.name: "Clear query"
-                                    Accessible.onPressAction: {
-                                        backend.markKeyEventStart()
-                                        backend.clearActiveQuery()
-                                        root.focusSearch()
-                                    }
-
-                                    HoverHandler {
-                                        id: clearSectionHover
-                                        cursorShape: Qt.PointingHandCursor
-                                    }
-                                    TapHandler {
-                                        onTapped: {
-                                            backend.markKeyEventStart()
-                                            backend.clearActiveQuery()
-                                            root.focusSearch()
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Floating tonal row highlight (pure velvet luminance lift, no loud borders)
-                            Rectangle {
-                                id: rowSurface
-                                x: 8
-                                y: rowWrap.headerHeight
-                                // 14px right inset leaves a clean gutter for the 3px scrollbar (5px from the edge).
-                                width: rowWrap.width - (root.t3 ? 22 : 16)
-                                // T3 rows leave a 4px breathing gap between adjacent hover/selected bars.
-                                height: root.rowBarHeight
-                                radius: root.t3 ? 8 : root.rowRadius
-                                color: rowWrap.isSelected
-                                       ? theme.selection
-                                       : (rowHover.hovered ? theme.selectionHover : "transparent")
-                                border.width: rowWrap.isSelected && !root.reui ? 1 : 0
-                                border.color: theme.borderSubtle
-
-                                Accessible.role: Accessible.ListItem
-                                Accessible.name: rowWrap.modelData.primaryTitle
-                                Accessible.description: rowWrap.modelData.detail
-                                Accessible.selectable: true
-                                Accessible.selected: rowWrap.isSelected
-                                Accessible.onPressAction: backend.activateIndex(rowWrap.index)
-
-                                HoverHandler {
-                                    id: rowHover
-                                    cursorShape: Qt.PointingHandCursor
-                                }
-                                TapHandler {
-                                    onTapped: backend.activateIndex(rowWrap.index)
-                                }
-
-                                RowLayout {
-                                    anchors.fill: parent
-                                    anchors.leftMargin: root.t3 ? 16 : (root.reui ? 8 : 10)
-                                    anchors.rightMargin: root.t3 ? 8 : (root.reui ? 8 : 10)
-                                    spacing: root.t3 ? 10 : (root.reui ? 8 : 11)
-
-                                    // Real app icon when resolved, else crisp monochrome glyph
-                                    Item {
-                                        visible: backend.showIcons
-                                        Layout.preferredWidth: root.reui ? 18 : 20
-                                        Layout.preferredHeight: root.reui ? 18 : 20
-                                        Layout.alignment: Qt.AlignVCenter
-
-                                        Image {
-                                            id: rowIconImg
-                                            anchors.fill: parent
-                                            visible: rowWrap.modelData.iconUrl.length > 0 && status === Image.Ready
-                                            source: rowWrap.modelData.iconUrl
-                                            sourceSize: Qt.size(40, 40)
-                                            fillMode: Image.PreserveAspectFit
-                                            smooth: true
-                                            cache: true
-                                            opacity: rowWrap.isSelected ? 1.0 : 0.92
-                                        }
-
-                                        Text {
-                                            anchors.centerIn: parent
-                                            visible: !rowIconImg.visible
-                                            text: rowWrap.modelData.icon
-                                            textFormat: Text.PlainText
-                                            color: rowWrap.modelData.kind === "CALC"
-                                                   ? theme.accent
-                                                   : (rowWrap.isSelected ? theme.foregroundBright : (root.t3 ? theme.dim : theme.muted))
-                                            font.family: root.reui ? theme.uiFontFamily : theme.monoFontFamily
-                                            font.pixelSize: root.reui ? 14 : 15
-                                        }
-                                    }
-
-                                    // Primary title + calm inline context clue (single clean line)
-                                    RowLayout {
-                                        Layout.fillWidth: true
-                                        Layout.minimumWidth: 0
-                                        Layout.alignment: Qt.AlignVCenter
-                                        spacing: 7
-
-                                        Text {
-                                            Layout.maximumWidth: rowWrap.modelData.kind === "CALC" ? 320 : 260
-                                            text: rowWrap.modelData.primaryTitle
-                                            textFormat: Text.PlainText
-                                            color: rowWrap.isSelected ? theme.foregroundBright : theme.foreground
-                                            font.family: rowWrap.modelData.kind === "CALC" ? theme.monoFontFamily : theme.uiFontFamily
-                                            font.pixelSize: rowWrap.modelData.kind === "CALC" ? 15 : 13
-                                            font.weight: (rowWrap.isSelected || rowWrap.modelData.kind === "CALC" || root.t3) ? Font.Medium : Font.Normal
-                                            elide: Text.ElideRight
-                                        }
-
-                                        Text {
-                                            visible: rowWrap.modelData.titleTag.length > 0
-                                            Layout.maximumWidth: 170
-                                            text: rowWrap.modelData.titleTag
-                                            textFormat: Text.PlainText
-                                            color: rowWrap.isSelected ? (root.t3 ? theme.muted : theme.foreground) : (root.t3 ? theme.dim : theme.muted)
-                                            font.family: theme.monoFontFamily
-                                            font.pixelSize: 11
-                                            elide: Text.ElideMiddle
-                                        }
-
-                                        Text {
-                                            visible: rowWrap.modelData.ambiguous === true
-                                            text: "multiple"
-                                            textFormat: Text.PlainText
-                                            color: theme.warning
-                                            font.family: theme.uiFontFamily
-                                            font.pixelSize: 11
-                                        }
-
-                                        Text {
-                                            Layout.fillWidth: true
-                                            Layout.minimumWidth: 0
-                                            text: rowWrap.modelData.detail
-                                            textFormat: Text.PlainText
-                                            color: root.t3 ? theme.dim : (root.reui ? theme.muted : theme.dim)
-                                            font.family: theme.uiFontFamily
-                                            font.pixelSize: 12
-                                            elide: Text.ElideMiddle
-                                        }
-                                    }
-
-                                    // Quiet workspace label when present (always readable, zero clutter)
-                                    Text {
-                                        visible: rowWrap.modelData.workspaceLabel.length > 0
-                                        Layout.alignment: Qt.AlignVCenter
-                                        text: rowWrap.modelData.workspaceLabel
-                                        textFormat: Text.PlainText
-                                        color: rowWrap.isSelected ? theme.muted : theme.dim
-                                        font.family: theme.monoFontFamily
-                                        font.pixelSize: 10
-                                    }
-
-                                    // Primary-text action pill on the selected row.
-                                    // ReUI uses the filled 8px primary button (accent bg, accentForeground text).
-                                    Rectangle {
-                                        visible: rowWrap.isSelected && rowWrap.modelData.verb.length > 0
-                                        Layout.alignment: Qt.AlignVCenter
-                                        radius: root.t3 ? 4 : (root.reui ? Math.min(8, root.controlRadius) : root.pillRadius)
-                                        color: root.reui ? theme.accent : theme.pill
-                                        border.color: root.reui ? theme.accent : theme.pillBorder
-                                        border.width: 1
-                                        implicitWidth: verbLabel.implicitWidth + (root.reui ? 20 : 16)
-                                        implicitHeight: root.reui ? 24 : 22
-
-                                        Text {
-                                            id: verbLabel
-                                            anchors.centerIn: parent
-                                            text: rowWrap.modelData.verb === "Focus"
-                                                  ? "Jump to"
-                                                  : rowWrap.modelData.verb
-                                            textFormat: Text.PlainText
-                                            color: root.reui ? theme.accentForeground : theme.foregroundBright
-                                            font.family: theme.uiFontFamily
-                                            font.pixelSize: root.reui ? 12 : 11
-                                            font.weight: Font.Medium
-                                        }
-                                    }
-
-                                    // Whisper chevron on unselected rows
-                                    Text {
-                                        visible: !rowWrap.isSelected
-                                        Layout.preferredWidth: 14
-                                        Layout.rightMargin: root.t3 ? 4 : 0
-                                        horizontalAlignment: Text.AlignRight
-                                        Layout.alignment: Qt.AlignVCenter
-                                        text: "\u{F0142}"
-                                        textFormat: Text.PlainText
-                                        color: root.reui ? theme.muted : theme.dim
-                                        font.family: theme.monoFontFamily
-                                        font.pixelSize: 13
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Minimalist 3px scroll thumb (only when genuinely overflowing)
-                    Rectangle {
-                        objectName: "resultScrollThumb"
-                        visible: !backend.emojiMode && resultList.contentHeight > resultList.height + 2
-                        anchors.right: parent.right
-                        anchors.rightMargin: root.t3 ? 5 : 3
-                        y: resultList.y + resultList.visibleArea.yPosition * resultList.height + 6
-                        width: 3
-                        height: Math.max(24, resultList.visibleArea.heightRatio * resultList.height - 12)
-                        radius: 2
-                        color: theme.dim
-                        opacity: 0.45
-                    }
-
-                    // Calm empty state (ReUI: 40px muted icon tile, 10px radius).
-                    ColumnLayout {
-                        anchors.centerIn: parent
-                        width: parent.width - 64
-                        visible: backend.resultCount === 0
-                        spacing: root.reui ? 10 : 6
-
-                        Rectangle {
-                            visible: root.reui
-                            Layout.alignment: Qt.AlignHCenter
-                            Layout.preferredWidth: 40
-                            Layout.preferredHeight: 40
-                            radius: root.controlRadius
-                            color: theme.keycap
-
-                            Text {
-                                anchors.centerIn: parent
-                                text: backend.windowsAvailable ? "\u{F0349}" : "\u{F0026}"
-                                textFormat: Text.PlainText
-                                color: backend.windowsAvailable ? theme.foreground : theme.warning
-                                font.family: theme.monoFontFamily
-                                font.pixelSize: 20
-                            }
-                        }
-
                         Text {
-                            visible: !root.reui
-                            Layout.alignment: Qt.AlignHCenter
-                            text: backend.windowsAvailable ? "\u{F0349}" : "\u{F0026}"
-                            textFormat: Text.PlainText
-                            color: backend.windowsAvailable ? theme.dim : theme.warning
-                            font.family: theme.monoFontFamily
-                            font.pixelSize: 26
-                        }
-
-                        Text {
-                            Layout.alignment: Qt.AlignHCenter
                             Layout.fillWidth: true
-                            horizontalAlignment: Text.AlignHCenter
-                            text: backend.emptyMessage
+                            Layout.minimumWidth: 0
+                            text: emojiCatRow.modelData.title
                             textFormat: Text.PlainText
-                            color: theme.foreground
-                            font.family: theme.uiFontFamily
-                            font.pixelSize: 14
-                            font.weight: Font.Medium
-                            elide: Text.ElideMiddle
-                        }
-
-                        Text {
-                            Layout.alignment: Qt.AlignHCenter
-                            text: backend.googleMode
-                                  ? "Suggestions load as you type; Enter opens Google"
-                                  : (backend.bookmarkMode
-                                     ? "Open Settings (Ctrl+,) to choose browsers or rescan"
-                                     : (backend.fileMode
-                                        ? "Open Settings (Ctrl+,) to configure indexed folders"
-                                        : (backend.clipboardMode
-                                           ? "Clipboard history reads Omarchy's local history on demand"
-                                           : (backend.windowsAvailable
-                                              ? "Try a shorter keyword or press Ctrl+U to clear"
-                                              : "Installed applications and system controls remain available"))))
-                            textFormat: Text.PlainText
-                            color: root.reui ? theme.muted : theme.dim
-                            font.family: theme.uiFontFamily
-                            font.pixelSize: 12
-                        }
-                    }
-                }
-
-                // Contextual Action Panel (Ctrl+K) — matches main list visual calm
-                ColumnLayout {
-                    anchors.fill: parent
-                    anchors.topMargin: 8
-                    anchors.bottomMargin: 6
-                    spacing: 4
-                    visible: backend.actionsOpen
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Layout.leftMargin: root.t3 ? 24 : (root.reui ? 16 : 18)
-                        Layout.rightMargin: root.t3 ? 24 : (root.reui ? 16 : 18)
-                        Layout.topMargin: root.t3 ? 4 : 2
-                        Layout.bottomMargin: root.reui ? 4 : 2
-
-                        Text {
-                            text: root.t3 ? "Actions" : "ACTIONS"
-                            textFormat: Text.PlainText
-                            color: root.t3 ? theme.dim : (root.reui ? theme.muted : theme.dim)
-                            font.family: theme.uiFontFamily
-                            font.pixelSize: root.t3 ? 12 : (root.reui ? 11 : 10)
-                            font.weight: Font.Medium
-                            font.letterSpacing: root.t3 ? 0 : (root.reui ? 1.2 : 0.7)
-                        }
-
-                        Item { Layout.fillWidth: true }
-
-                        Text {
-                            visible: backend.selectedEntryWorkspace.length > 0
-                            text: backend.selectedEntryWorkspace
-                            textFormat: Text.PlainText
-                            color: theme.dim
-                            font.family: theme.monoFontFamily
-                            font.pixelSize: 10
-                        }
-                    }
-
-                    ListView {
-                        id: actionList
-                        objectName: "actionList"
-                        Accessible.name: "Actions"
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        clip: true
-                        spacing: root.t3 ? 0 : 2
-                        model: backend.currentActions
-                        currentIndex: backend.actionSelectedIndex
-                        boundsBehavior: Flickable.StopAtBounds
-                        highlightMoveDuration: 0
-                        highlightResizeDuration: 0
-                        visible: backend.actionCount > 0
-
-                        delegate: Item {
-                            id: actWrap
-                            required property int index
-                            required property var modelData
-                            readonly property bool isSelected: index === backend.actionSelectedIndex
-
-                            width: actionList.width
-                            height: root.t3 ? 36 : (root.reui ? 36 : 40)
-
-                            Rectangle {
-                                x: 8
-                                y: 0
-                                width: actWrap.width - (root.t3 ? 22 : 16)
-                                height: root.t3 ? 32 : (root.reui ? 36 : 40)
-                                radius: root.t3 ? 8 : root.rowRadius
-                                color: actWrap.isSelected
-                                       ? theme.selection
-                                       : (actHover.hovered ? theme.selectionHover : "transparent")
-                                border.width: actWrap.isSelected && !root.reui ? 1 : 0
-                                border.color: theme.borderSubtle
-
-                                Accessible.role: Accessible.ListItem
-                                Accessible.name: actWrap.modelData.title
-                                Accessible.description: actWrap.modelData.detail
-                                Accessible.selectable: true
-                                Accessible.selected: actWrap.isSelected
-                                Accessible.onPressAction: backend.activateIndex(actWrap.index)
-
-                                HoverHandler {
-                                    id: actHover
-                                    cursorShape: Qt.PointingHandCursor
-                                }
-                                TapHandler {
-                                    onTapped: backend.activateIndex(actWrap.index)
-                                }
-
-                                RowLayout {
-                                    anchors.fill: parent
-                                    anchors.leftMargin: root.t3 ? 16 : (root.reui ? 8 : 10)
-                                    anchors.rightMargin: root.t3 ? 8 : (root.reui ? 8 : 10)
-                                    spacing: root.t3 ? 10 : (root.reui ? 8 : 11)
-
-                                    // Naked monochrome outline glyph
-                                    Text {
-                                        Layout.preferredWidth: 18
-                                        horizontalAlignment: Text.AlignHCenter
-                                        Layout.alignment: Qt.AlignVCenter
-                                        text: actWrap.modelData.icon
-                                        textFormat: Text.PlainText
-                                        color: actWrap.isSelected ? theme.foregroundBright : (root.t3 ? theme.dim : theme.muted)
-                                        font.family: root.reui ? theme.uiFontFamily : theme.monoFontFamily
-                                        font.pixelSize: root.reui ? 14 : 15
-                                    }
-
-                                    RowLayout {
-                                        Layout.fillWidth: true
-                                        Layout.minimumWidth: 0
-                                        Layout.alignment: Qt.AlignVCenter
-                                        spacing: 8
-
-                                        Text {
-                                            text: actWrap.modelData.title
-                                            textFormat: Text.PlainText
-                                            color: actWrap.isSelected ? theme.foregroundBright : theme.foreground
-                                            font.family: theme.uiFontFamily
-                                            font.pixelSize: 13
-                                            font.weight: actWrap.isSelected ? Font.Medium : Font.Normal
-                                            elide: Text.ElideRight
-                                        }
-
-                                        Text {
-                                            Layout.fillWidth: true
-                                            Layout.minimumWidth: 0
-                                            text: actWrap.modelData.detail
-                                            textFormat: Text.PlainText
-                                            color: root.t3 ? theme.dim : (root.reui ? theme.muted : theme.dim)
-                                            font.family: theme.uiFontFamily
-                                            font.pixelSize: 12
-                                            elide: Text.ElideMiddle
-                                        }
-                                    }
-
-                                    KeyCap {
-                                        visible: actWrap.modelData.shortcut.length > 0
-                                        label: actWrap.modelData.shortcut
-                                        lifted: actWrap.isSelected
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Calm action empty state
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        visible: backend.actionCount === 0
-                        spacing: 4
-
-                        Item { Layout.fillHeight: true }
-
-                        Text {
-                            Layout.alignment: Qt.AlignHCenter
-                            text: "No matching actions"
-                            textFormat: Text.PlainText
-                            color: theme.foreground
+                            color: theme.tinyTextPrimary
                             font.family: theme.uiFontFamily
                             font.pixelSize: 13
-                            font.weight: Font.Medium
+                            elide: Text.ElideRight
                         }
-
-                        Text {
-                            Layout.alignment: Qt.AlignHCenter
-                            text: "Press esc to return to results"
-                            textFormat: Text.PlainText
-                            color: theme.dim
-                            font.family: theme.uiFontFamily
-                            font.pixelSize: 12
-                        }
-
-                        Item { Layout.fillHeight: true }
-                    }
-                }
-            }
-
-            // Whisper hairline above footer
-            Rectangle {
-                visible: backend.showFooterHints || (backend.emojiMode && !backend.actionsOpen)
-                Layout.fillWidth: true
-                Layout.preferredHeight: 1
-                color: theme.borderSubtle
-            }
-
-            // Emoji hover / selection preview bar (replaces key hints while picking emoji)
-            Item {
-                id: emojiPreviewBar
-                objectName: "emojiPreviewBar"
-                readonly property bool hasHover: emojiGrid.hoveredIndex >= 0 && emojiGrid.hoveredLabel.length > 0
-                readonly property bool hasSelection: backend.resultCount > 0 && backend.selectedIndex >= 0 && backend.selectedIndex < backend.results.length
-                readonly property string previewGlyph: hasHover ? emojiGrid.hoveredGlyph : (hasSelection ? backend.selectedEntryIcon : "")
-                readonly property string previewLabel: hasHover ? emojiGrid.hoveredLabel : (hasSelection ? backend.selectedEntryTitle : "")
-
-                visible: backend.emojiMode && !backend.actionsOpen
-                Layout.fillWidth: true
-                Layout.preferredHeight: root.reui ? 44 : 46
-
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: root.t3 ? 24 : (root.reui ? 12 : 16)
-                    anchors.rightMargin: root.t3 ? 24 : (root.reui ? 12 : 16)
-                    spacing: 11
-
-                    Rectangle {
-                        visible: emojiPreviewBar.previewGlyph.length > 0
-                        Layout.alignment: Qt.AlignVCenter
-                        Layout.preferredWidth: 34
-                        Layout.preferredHeight: 34
-                        radius: root.rowRadius > 0 ? root.rowRadius + 2 : 0
-                        color: theme.surface
-                        border.color: theme.borderSubtle
-                        border.width: 1
-
-                        Text {
-                            anchors.centerIn: parent
-                            text: emojiPreviewBar.previewGlyph
-                            textFormat: Text.PlainText
-                            font.family: "Noto Color Emoji"
-                            font.pixelSize: 22
-                        }
-                    }
-
-                    Text {
-                        objectName: "emojiPreviewLabel"
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        text: emojiPreviewBar.previewLabel.length > 0 ? emojiPreviewBar.previewLabel : "No matching emoji"
-                        textFormat: Text.PlainText
-                        color: emojiPreviewBar.previewLabel.length > 0 ? theme.foregroundBright : (root.reui ? theme.muted : theme.dim)
-                        font.family: theme.uiFontFamily
-                        font.pixelSize: 13
-                        font.weight: Font.Medium
-                        elide: Text.ElideRight
-                    }
-
-                    RowLayout {
-                        visible: emojiPreviewBar.hasSelection
-                        Layout.alignment: Qt.AlignVCenter
-                        spacing: 6
-
-                        KeyCap { label: "\u{F0311}" }
-                        Text {
-                            text: "copy"
-                            textFormat: Text.PlainText
-                            color: root.reui ? theme.muted : theme.dim
-                            font.family: theme.uiFontFamily
-                            font.pixelSize: 12
+                        IconView {
+                            visible: emojiCatRow.isCurrent
+                            Layout.alignment: Qt.AlignVCenter
+                            name: "check"
+                            color: theme.tinyTextSecondary
+                            size: 14
+                            strokeWidth: 1.8
                         }
                     }
                 }
             }
 
-            // ── Calm Monochrome Keycap Footer (inspired by reference bar) ──
-            Item {
-                visible: backend.showFooterHints && !(backend.emojiMode && !backend.actionsOpen)
-                Layout.fillWidth: true
-                Layout.preferredHeight: root.reui ? 40 : 42
-
-                RowLayout {
-                    id: footerRow
-                    anchors.fill: parent
-                    anchors.leftMargin: root.t3 ? 24 : (root.reui ? 12 : 16)
-                    anchors.rightMargin: root.t3 ? 24 : (root.reui ? 12 : 16)
-                    spacing: root.t3 ? 12 : (root.reui ? 12 : 14)
-
-                    RowLayout {
-                        id: footerNavHints
-                        spacing: footerRow.spacing
-
-                        // ↑ ↓ navigate
-                        RowLayout {
-                            visible: backend.actionsOpen ? backend.actionCount > 1 : backend.resultCount > 1
-                            spacing: 5
-
-                            KeyCap { label: "↑" }
-                            KeyCap { label: "↓" }
-                            Text {
-                                text: "navigate"
-                                textFormat: Text.PlainText
-                                color: root.reui ? theme.muted : theme.dim
-                                font.family: theme.uiFontFamily
-                                font.pixelSize: 12
-                                leftPadding: 2
-                            }
-                        }
-
-                        // ↵ open / focus / run
-                        RowLayout {
-                            visible: backend.actionsOpen ? backend.actionCount > 0 : backend.resultCount > 0
-                            spacing: 6
-
-                            KeyCap { label: "\u{F0311}" }
-                            Text {
-                                text: root.primaryVerbLabel()
-                                textFormat: Text.PlainText
-                                color: root.reui ? theme.muted : theme.dim
-                                font.family: theme.uiFontFamily
-                                font.pixelSize: 12
-                            }
-                        }
-
-                        // esc close / back
-                        RowLayout {
-                            spacing: 6
-
-                            KeyCap { label: "esc" }
-                            Text {
-                                text: backend.actionsOpen ? "back" : "close"
-                                textFormat: Text.PlainText
-                                color: root.reui ? theme.muted : theme.dim
-                                font.family: theme.uiFontFamily
-                                font.pixelSize: 12
-                            }
-                        }
-
-                        // ^K actions (main mode) or ← parent (action mode)
-                        RowLayout {
-                            visible: !backend.actionsOpen && backend.resultCount > 0
-                            spacing: 6
-
-                            Accessible.role: Accessible.Button
-                            Accessible.name: "Show actions"
-                            Accessible.onPressAction: {
-                                backend.markKeyEventStart()
-                                backend.openActions()
-                                root.focusSearch()
-                            }
-
-                            HoverHandler {
-                                id: actionsHintHover
-                                cursorShape: Qt.PointingHandCursor
-                            }
-                            TapHandler {
-                                onTapped: {
-                                    backend.markKeyEventStart()
-                                    backend.openActions()
-                                    root.focusSearch()
-                                }
-                            }
-
-                            KeyCap { label: "^K" }
-                            Text {
-                                text: "actions"
-                                textFormat: Text.PlainText
-                                color: actionsHintHover.hovered ? theme.foregroundBright : (root.reui ? theme.muted : theme.dim)
-                                font.family: theme.uiFontFamily
-                                font.pixelSize: 12
-                            }
-                        }
-
-                        RowLayout {
-                            visible: backend.actionsOpen
-                            spacing: 6
-
-                            Accessible.role: Accessible.Button
-                            Accessible.name: "Back to results"
-                            Accessible.onPressAction: {
-                                backend.closeActions()
-                                root.focusSearch()
-                            }
-
-                            HoverHandler {
-                                id: parentHintHover
-                                cursorShape: Qt.PointingHandCursor
-                            }
-                            TapHandler {
-                                onTapped: {
-                                    backend.closeActions()
-                                    root.focusSearch()
-                                }
-                            }
-
-                            KeyCap { label: "←" }
-                            Text {
-                                text: "parent"
-                                textFormat: Text.PlainText
-                                color: parentHintHover.hovered ? theme.foregroundBright : (root.reui ? theme.muted : theme.dim)
-                                font.family: theme.uiFontFamily
-                                font.pixelSize: 12
-                            }
-                        }
-                    }
-
-                    Item { Layout.fillWidth: true }
-
-                    // Subtle quick-mode hints when idle (priority-fitted to available width, no clipping)
-                    Row {
-                        id: modeHintsRow
-                        objectName: "footerModeHints"
-                        readonly property bool idle: !backend.actionsOpen && !backend.fileMode && !backend.emojiMode && !backend.bookmarkMode && !backend.clipboardMode && !backend.googleMode && backend.lastStatus.length === 0
-                        readonly property real budget: Math.max(0, footerRow.width - footerNavHints.implicitWidth - footerRow.spacing)
-                        readonly property real gap: 10
-                        readonly property real wFiles: backend.fileSearchEnabled ? fileHint.implicitWidth : 0
-                        readonly property real wEmoji: backend.emojiEnabled ? emojiHint.implicitWidth : 0
-                        readonly property real wClip: backend.clipboardEnabled ? clipHint.implicitWidth : 0
-                        readonly property real wBookmarks: backend.bookmarksEnabled ? bmHint.implicitWidth : 0
-                        readonly property real wGoogle: backend.googleSearchEnabled ? googleHint.implicitWidth : 0
-                        readonly property bool showFiles: idle && wFiles > 0 && wFiles <= budget
-                        readonly property real usedAfterFiles: showFiles ? wFiles : 0
-                        readonly property bool showEmoji: idle && wEmoji > 0 && (usedAfterFiles + (usedAfterFiles > 0 ? gap : 0) + wEmoji) <= budget
-                        readonly property real usedAfterEmoji: showEmoji ? (usedAfterFiles + (usedAfterFiles > 0 ? gap : 0) + wEmoji) : usedAfterFiles
-                        readonly property bool showClip: idle && wClip > 0 && (usedAfterEmoji + (usedAfterEmoji > 0 ? gap : 0) + wClip) <= budget
-                        readonly property real usedAfterClip: showClip ? (usedAfterEmoji + (usedAfterEmoji > 0 ? gap : 0) + wClip) : usedAfterEmoji
-                        readonly property bool showBookmarks: idle && wBookmarks > 0 && (usedAfterClip + (usedAfterClip > 0 ? gap : 0) + wBookmarks) <= budget
-                        readonly property real usedAfterBookmarks: showBookmarks ? (usedAfterClip + (usedAfterClip > 0 ? gap : 0) + wBookmarks) : usedAfterClip
-                        readonly property bool showGoogle: idle && wGoogle > 0 && (usedAfterBookmarks + (usedAfterBookmarks > 0 ? gap : 0) + wGoogle) <= budget
-
-                        visible: idle
-                        spacing: gap
-                        Layout.alignment: Qt.AlignVCenter
-
-                        FooterModeHint {
-                            id: fileHint
-                            objectName: "footerHintFiles"
-                            visible: modeHintsRow.showFiles
-                            prefix: backend.filePrefix
-                            label: "files"
-                            accessibleName: "Search files"
-                            onActivated: {
-                                backend.enterFileMode()
-                                root.focusSearch()
-                            }
-                        }
-
-                        FooterModeHint {
-                            id: emojiHint
-                            objectName: "footerHintEmoji"
-                            visible: modeHintsRow.showEmoji
-                            prefix: backend.emojiPrefix
-                            label: "emoji"
-                            accessibleName: "Open emoji picker"
-                            onActivated: {
-                                backend.enterEmojiMode()
-                                root.focusSearch()
-                            }
-                        }
-
-                        FooterModeHint {
-                            id: clipHint
-                            objectName: "footerHintClip"
-                            visible: modeHintsRow.showClip
-                            prefix: backend.clipboardPrefix
-                            label: "clip"
-                            accessibleName: "Open clipboard history"
-                            onActivated: {
-                                backend.enterClipboardMode()
-                                root.focusSearch()
-                            }
-                        }
-
-                        FooterModeHint {
-                            id: bmHint
-                            objectName: "footerHintBookmarks"
-                            visible: modeHintsRow.showBookmarks
-                            prefix: backend.bookmarkPrefix
-                            label: "bm"
-                            accessibleName: "Search bookmarks"
-                            onActivated: {
-                                backend.enterBookmarkMode()
-                                root.focusSearch()
-                            }
-                        }
-
-                        FooterModeHint {
-                            id: googleHint
-                            objectName: "footerHintGoogle"
-                            visible: modeHintsRow.showGoogle
-                            prefix: backend.googleSearchPrefix
-                            label: "web"
-                            accessibleName: "Search Google"
-                            onActivated: {
-                                backend.enterGoogleMode()
-                                root.focusSearch()
-                            }
-                        }
-                    }
-
-                    // Quiet transient status feedback on right edge
-                    Text {
-                        visible: backend.lastStatus.length > 0
-                        Layout.maximumWidth: 220
-                        text: backend.lastStatus
-                        textFormat: Text.PlainText
-                        color: theme.muted
-                        font.family: theme.uiFontFamily
-                        font.pixelSize: 11
-                        elide: Text.ElideRight
-                    }
-                }
+            Text {
+                visible: root.filteredEmojiMenuItems.length === 0
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.verticalCenter: emojiMenuList.verticalCenter
+                text: "No Results"
+                textFormat: Text.PlainText
+                color: theme.tinyTextTertiary
+                font.family: theme.uiFontFamily
+                font.pixelSize: 13
             }
         }
+    }
 
-        // Lazy-loaded Settings view (only parsed & created when opened)
-        Loader {
-            id: settingsLoader
-            anchors.fill: parent
-            anchors.margins: root.reui && !root.t3 ? 3 : 1
-            active: backend.settingsOpen
-            visible: backend.settingsOpen
-            source: "qrc:/SettingsView.qml"
+    // ── Transient message pill / warning HUD ──────────────────────────────
+
+    Rectangle {
+        id: statusPill
+        readonly property string message: backend.statusBanner.length > 0
+                                         ? backend.statusBanner
+                                         : root.hudMessage
+        readonly property bool isWarning: backend.statusBanner.length > 0
+        visible: message.length > 0 && !backend.settingsOpen && !root.optionsOpen && !backend.actionsOpen
+        z: 30
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: root.footerReservedHeight + 8
+        height: 34
+        width: Math.min(420, pillRow.implicitWidth + 28)
+        radius: 17
+        color: theme.tinyMenuBackground
+        border.color: isWarning ? theme.warningBorder : theme.tinyMenuBorder
+        border.width: 1
+
+        Row {
+            id: pillRow
+            anchors.centerIn: parent
+            spacing: 8
+
+            IconView {
+                anchors.verticalCenter: parent.verticalCenter
+                name: statusPill.isWarning ? "warning" : "check"
+                color: statusPill.isWarning ? theme.warning : theme.tinyAccent
+                size: 15
+                strokeWidth: 1.8
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(360, implicitWidth)
+                text: statusPill.message
+                textFormat: Text.PlainText
+                color: theme.tinyTextPrimary
+                font.family: theme.uiFontFamily
+                font.pixelSize: 12
+                font.weight: Font.Medium
+                elide: Text.ElideRight
+            }
         }
+    }
+
+    // ── Lazy-loaded Settings view ─────────────────────────────────────────
+
+    Loader {
+        id: settingsLoader
+        anchors.fill: parent
+        active: backend.settingsOpen
+        visible: backend.settingsOpen
+        source: "qrc:/SettingsView.qml"
+        z: 100
+    }
 }

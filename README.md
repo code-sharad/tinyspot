@@ -114,7 +114,7 @@ This replaces any existing **Alt+Space** binding, including dictation on some se
 | `cb meeting` | Omarchy clipboard history, if enabled |
 | `gg wayland` | Google search, if enabled |
 
-Change prefixes, indexed folders and browser sources in **Settings**. Under **Appearance**, follow your Omarchy theme or choose a preset, adjust corner rounding and switch to compact rows.
+Change prefixes, indexed folders and browser sources in **Settings**. Under **Appearance**, follow your Omarchy theme or choose a preset, adjust corner rounding and switch to compact rows. Use the footer’s **Options** button to open Settings or jump to a search mode. [Palette and Settings design](docs/TINYCAST-UI.md)
 
 <details>
 <summary>See Settings in dark mode</summary>

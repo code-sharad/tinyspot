@@ -433,6 +433,96 @@ QString Backend::entryIcon(const Entry &e) {
     return QStringLiteral("\U000F0493");
 }
 
+QString Backend::entryIconName(const Entry &e) {
+    if (e.id == QStringLiteral("omarchy:night-light"))
+        return QStringLiteral("moon");
+    if (e.id == QStringLiteral("omarchy:theme"))
+        return QStringLiteral("palette");
+    if (e.id == QStringLiteral("launcher:settings"))
+        return QStringLiteral("gear");
+    if (e.kind == QStringLiteral("CALC"))
+        return QStringLiteral("calculator");
+    if (e.kind == QStringLiteral("CLIP"))
+        return QStringLiteral("clipboard");
+    if (e.kind == QStringLiteral("WORKTREE"))
+        return QStringLiteral("branch");
+    if (e.kind == QStringLiteral("TERMINAL"))
+        return QStringLiteral("terminal");
+    if (e.kind == QStringLiteral("WINDOW"))
+        return QStringLiteral("window");
+    if (e.kind == QStringLiteral("APP"))
+        return QStringLiteral("apps");
+    if (e.kind == QStringLiteral("OMARCHY"))
+        return QStringLiteral("gear");
+    if (e.kind == QStringLiteral("FILE"))
+        return QStringLiteral("file");
+    if (e.kind == QStringLiteral("BOOKMARK"))
+        return QStringLiteral("bookmark");
+    if (e.kind == QStringLiteral("EMOJI"))
+        return QStringLiteral("face");
+    if (e.kind == QStringLiteral("GOOGLE"))
+        return QStringLiteral("search");
+    return QStringLiteral("gear");
+}
+
+QString Backend::actionIconName(const QString &actionId) {
+    if (actionId == QStringLiteral("focus-editor") || actionId == QStringLiteral("focus-window"))
+        return QStringLiteral("window");
+    if (actionId == QStringLiteral("focus-terminal") || actionId == QStringLiteral("focus-term") ||
+        actionId == QStringLiteral("new-term"))
+        return QStringLiteral("terminal");
+    if (actionId == QStringLiteral("open-folder") || actionId == QStringLiteral("reveal"))
+        return QStringLiteral("folder");
+    if (actionId == QStringLiteral("copy-path") || actionId == QStringLiteral("copy-cwd"))
+        return QStringLiteral("copy");
+    if (actionId == QStringLiteral("new-window"))
+        return QStringLiteral("plus");
+    if (actionId == QStringLiteral("new-incognito"))
+        return QStringLiteral("incognito");
+    if (actionId == QStringLiteral("link-editor") || actionId == QStringLiteral("link-terminal"))
+        return QStringLiteral("link");
+    if (actionId == QStringLiteral("unlink-editor") || actionId == QStringLiteral("unlink-terminal"))
+        return QStringLiteral("unlink");
+    if (actionId == QStringLiteral("toggle") || actionId == QStringLiteral("toggle-night-light") ||
+        actionId == QStringLiteral("enable-warm"))
+        return QStringLiteral("moon");
+    if (actionId == QStringLiteral("refresh-night-light"))
+        return QStringLiteral("refresh");
+    if (actionId == QStringLiteral("reset-auto") || actionId == QStringLiteral("reset-ranking") ||
+        actionId == QStringLiteral("restore"))
+        return QStringLiteral("restore");
+    if (actionId == QStringLiteral("preview") || actionId == QStringLiteral("apply"))
+        return QStringLiteral("palette");
+    if (actionId == QStringLiteral("open-file"))
+        return QStringLiteral("file");
+    if (actionId == QStringLiteral("open-settings"))
+        return QStringLiteral("gear");
+    if (actionId == QStringLiteral("diagnostics"))
+        return QStringLiteral("pulse");
+    if (actionId == QStringLiteral("launch-app"))
+        return QStringLiteral("apps");
+    if (actionId == QStringLiteral("open-bookmark") || actionId == QStringLiteral("open-in-browser") ||
+        actionId == QStringLiteral("open-google"))
+        return QStringLiteral("open-external");
+    if (actionId == QStringLiteral("copy-url") || actionId == QStringLiteral("copy-title-url") ||
+        actionId == QStringLiteral("copy-result") || actionId == QStringLiteral("copy-expr") ||
+        actionId == QStringLiteral("copy-clip") || actionId == QStringLiteral("copy-filename") ||
+        actionId == QStringLiteral("copy-emoji") || actionId == QStringLiteral("copy-emoji-label") ||
+        actionId == QStringLiteral("copy-label"))
+        return QStringLiteral("copy");
+    if (actionId == QStringLiteral("use-result"))
+        return QStringLiteral("calculator");
+    if (actionId == QStringLiteral("run-omarchy"))
+        return QStringLiteral("play");
+    if (actionId == QStringLiteral("paste-clip"))
+        return QStringLiteral("clipboard");
+    if (actionId == QStringLiteral("open-clip"))
+        return QStringLiteral("open-external");
+    if (actionId == QStringLiteral("clear-clip-view"))
+        return QStringLiteral("trash");
+    return QStringLiteral("chevron-right");
+}
+
 QString Backend::actionIcon(const QString &actionId) {
     if (actionId == QStringLiteral("focus-editor") || actionId == QStringLiteral("focus-window"))
         return QStringLiteral("\U000F05AF"); // window
@@ -1127,10 +1217,10 @@ void Backend::setShowSectionHeaders(bool on) {
     saveAndNotifySettings(false, false);
 }
 
-void Backend::setShowFooterHints(bool on) {
-    if (!m_settings || m_settings->settings().showFooterHints == on)
+void Backend::setShowFooterStrip(bool on) {
+    if (!m_settings || m_settings->settings().showFooterStrip == on)
         return;
-    m_settings->settings().showFooterHints = on;
+    m_settings->settings().showFooterStrip = on;
     saveAndNotifySettings(false, false);
 }
 
@@ -2995,6 +3085,7 @@ void Backend::recomputeFilter(bool preserveSelection,
             {QStringLiteral("badge"), e.badge},
             {QStringLiteral("kindLabel"), kindDisplayLabel(e.kind)},
             {QStringLiteral("icon"), entryIcon(e)},
+            {QStringLiteral("iconName"), entryIconName(e)},
             {QStringLiteral("iconUrl"), e.iconUrl},
             {QStringLiteral("title"), e.title},
             {QStringLiteral("primaryTitle"), primaryTitle},
@@ -3064,6 +3155,7 @@ void Backend::recomputeActions() {
                 {QStringLiteral("detail"), act.detail},
                 {QStringLiteral("shortcut"), act.shortcut},
                 {QStringLiteral("icon"), actionIcon(act.id)},
+                {QStringLiteral("iconName"), actionIconName(act.id)},
                 {QStringLiteral("isPrimary"), i == 0},
             });
         }
@@ -3746,7 +3838,7 @@ void Backend::activateIndex(int idx) {
 }
 
 bool Backend::triggerActionShortcut(const QString &key) {
-    if (!m_actionsOpen || m_filtered.isEmpty() || m_selected < 0 || m_selected >= m_filtered.size())
+    if (m_settingsOpen || m_filtered.isEmpty() || m_selected < 0 || m_selected >= m_filtered.size())
         return false;
     const QString k = key.trimmed();
     if (k.isEmpty())

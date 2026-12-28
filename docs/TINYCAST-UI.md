@@ -1,0 +1,110 @@
+# Tinycast UI/UX Profile
+
+**Source:** [tinycast.dev](https://tinycast.dev/) and the open-source [abue-ammar/tinycast](https://github.com/abue-ammar/tinycast) macOS launcher (AGPL-3.0). Its `docs/ui.md`, `docs/features/palette.md`, `Tinycast/DesignSystem/Theme.swift`, `Tinycast/Palette/RootPaletteView.swift` and the current README/source screenshots were used as the design reference; no Tinycast code is vendored here and the implementation is original QML built on Qt Quick.
+
+This is the current launcher UI profile for every theme. `themeId` still selects a base palette family and light/dark appearance, but geometry, typography, the monochrome alpha ramp and the floating-panel grammar are shared.
+
+## Design principles
+
+1. **Surface = scrim over behind-window blur.** One translucent scrim, no solid canvas or hard chrome. Hyprland's `tinyspot-blur` layer rule provides the blur behind the `layer-shell-qt` surface.
+2. **One monochrome alpha ramp.** Ink is white on dark or black on light at fixed stops; there are no opaque grays on the surface.
+3. **Clean viewport between fixed bars.** The search header stays at the top and a compact footer strip sits at the bottom; the result list scrolls in its own clipped viewport between them, so scrolled rows never paint over the search field or footer.
+4. **Edges dissolve inside the viewport.** Row opacity fades near the list's own top and bottom edges without relying on overlap with header or footer chrome.
+5. **Glass only on controls.** The footer strip, Options pill and in-window popovers use subtle translucent fills and a bright rim; the main palette surface stays a flat scrim.
+6. **Icons carry the color.** Result icons use rounded gradient tiles (or real XDG app icons); interface chrome uses monochrome 24×24 stroke SVG paths rendered with `QtQuick.Shapes`, retaining the system accent only for semantic controls.
+7. **macOS text scale, not iOS.** Tinycast's current SwiftUI source uses macOS text styles (`body` 13, `callout` 12, `subheadline` 11, `caption` 10, search 20, calculator values 22). Inter approximates SF Pro with tuned tracking (`-0.35` on 20px search text, `-0.25` on 22px calculator values); Inter Display's extra TTC face is not loaded (it added ~4 MiB PSS).
+
+## Geometry
+
+| Property | Value |
+| --- | --- |
+| Palette panel | `750 × 475`; default `26px` radius drawn as a superellipse-like continuous corner (`SmoothPanel`, 13 sample points per corner) on the main palette; Settings uses a rounded `26px` surface. Explicit radius overrides `0/4/8/12/16` still work |
+| Header | `36px` row, `10px` top padding, `16px` outer gutter, `22px` icon slot, `12px` icon-to-field gap; the only header accessory is the emoji category pill (`28px` high, `8px` radius) in emoji mode; Settings/options live in the footer strip instead |
+| Search icon | `18px` medium, secondary ink |
+| Search field | `20px` regular, `-0.35` tracking, white/black primary ink, tertiary `40%`/`42%` placeholder |
+| List viewport | Clipped below the `46px` header and above the footer strip (`+4px` gap); list header/footer padding `4px`/`8px`; scrolled rows cannot overlap the search field or footer |
+| Section header | `11px` medium, `14px` line height, secondary ink, `4px` under; `12px` above every header except the first |
+| Result row | `38px` high, `10px` radius, `8px` horizontal content inset, `10px` icon-to-title gap |
+| Result icon | `26px` tile (26% corner ratio), real app icon or gradient tile with a `24×24` stroke icon at ~58% size |
+| Row title / secondary | `13px` regular primary / `12px` regular secondary (subtitle, kind label, trailing context) |
+| Calculator lead card | `108px` high, `10px` radius, `22px` values with `-0.25` tracking, `15px` arrow, `10px` badge text in `17px` pills |
+| Emoji grid | `16px` left / `8px` right inset, `8px` gaps, 8 square cells, `16px` header inset, `12px` cell radius, white 2px selection ring + 1px inner ink border |
+| Footer strip | `40px` full-width band at the bottom with subtle tint (`7%` white dark / `4.5%` black light), `1px` top separator and bottom corners following the panel's `26px` radius; right-aligned `28px` `Options` button (`8px` radius, sliders icon, `12px` medium label, `8px` right inset); toggled from Settings → Appearance (`Show footer strip`, default on) |
+| Keycap chip | `18px` high, `6px` radius, `10px` regular, outline border or `10%` control surface |
+| Unified Options panel | `356px` wide, `16px` radius, right-aligned (`8px` inset, same edge as the footer Options button) and `8px` above the footer strip, height capped at `392px` (or available height); `38px` search row at top; `26px` section headers; `42px` actionable rows at `10px` radius with `20px` icon slot, `13px` title / `11px` detail and shortcut chips; `18px` top and bottom scroll fades with matching header/footer padding so scrolled rows melt out instead of showing a cut-off icon |
+| Emoji category popover | `220px` wide, `16px` radius, `38px` top search row, `36px` category rows at `10px` radius, `8px` inset |
+| Settings | `232px` sidebar, `52px` toolbar, `10px` grouped cards, `13px` titles, `12px` secondary text, `11px` section labels, `32 × 18` switches |
+
+## Color tokens (`Theme` tiny* properties)
+
+Dark values are Tinycast's frozen literals; light values invert the ink.
+
+| Token | Dark | Light |
+| --- | --- | --- |
+| `tinyScrim` | black 40% | white 55% |
+| `tinyTextPrimary` | white 100% | black 100% |
+| `tinyTextSecondary` | white 60% | black 60% |
+| `tinyMenuSymbol` | white 70% | black 70% |
+| `tinyTextTertiary` | white 40% | black 42% |
+| `tinySelection` | white 10% | black 9% |
+| `tinyHover` | white 5% | black 4.5% |
+| `tinyMenuHover` | white 10% | black 9% |
+| `tinySeparator` | white 10% | black 12% |
+| `tinyControlSurface` | white 10% | black 8% |
+| `tinyControlHover` / `tinyControlPressed` | white 16% / 24% | black 14% / 20% |
+| `tinyControlBorder` | white 20% | black 18% |
+| `tinyCardFill` / `tinyCardStroke` | white 5% / 10% | black 4% / 10% |
+| `tinyGlassFill` / `tinyGlassBorder` | white 16% / 21% | white 80% / black 12% |
+| `tinyMenuBackground` / `tinyMenuBorder` | `#262626` 96% / white 18% | `#fafafa` 96% / black 12% |
+| `tinyEmojiCell` | white 4.5% | black 4% |
+| `tinyEmojiHoverBorder` / `tinyEmojiSelectionBorder` | white 42% / 92% | black 34% / 72% |
+| `tinyAccent` | `#0a84ff` | `#007aff` |
+| `tinySettingsBackground` / `tinySettingsSidebar` | `#1e1e1e` / `#252525` | `#f2f2f4` / `#e9e9eb` |
+| `tinySettingsCard` | `#262626` | `#ffffff` |
+
+Legacy ReUI/T3 palette tokens remain for compatibility and diagnostics; the palette QML reads the `tiny*` tokens.
+
+## Interaction and screen mapping
+
+| Tinycast | TinySpot |
+| --- | --- |
+| `⌥Space` launcher, `esc` clears search, goes back one screen, then closes | `Alt+Space` toggle; `Escape` clears the options/menu query, then closes it; on a mode screen it clears the sub-query, then exits the mode; on the main screen it clears the query, then dismisses and restores focus |
+| `⌘K` Actions popover with search | `Ctrl+K` toggles the separate Actions popover anchored bottom-right (`320px`) above the footer strip: selected item actions with icons, shortcut chips, its own search field and `Alt+<key>` shortcuts |
+| Footer options menu | The footer strip's right-aligned `Options` pill opens the Options panel anchored to the same right edge: **Settings** (full management, refresh/reset, shortcuts and modes live in the Settings window) plus **Search** modes (Search files, Emoji & symbols, Clipboard history, Search bookmarks, Search Google with prefix keys); selected-item actions are not duplicated here and stay in the `Ctrl+K` Actions popover |
+| Row activation | `Enter`, row tap, or double-click activates the selected result; the old footer Launch/Open Application button and bottom `Actions Ctrl K` pill are removed |
+| Emoji category dropdown in header | Header accessory shows the current category (`grid`/chevron icons) and opens a `220px` searchable category popover; the grid uses Tinycast's square tiles, selection ring and `11px` section header |
+| Calculator lead card | First-row calculator entry renders as a `108px` two-column lead card with expression/result, arrow and `Kilometers`/`Miles`-style unit pills; `Calculator` section header is shown above it |
+| Inline section headers and counts | Group labels are sentence-cased (`Application`, `System Action`, `System Setting`, `Search`) and split `Label · count` into title + tertiary count; filtered queries show a synthetic `Results` section |
+| Mode search screens | Typing a mode prefix or choosing its row in Options enters a focused search screen: the prefix (`em `, `f `, `b `, `g `, clipboard) stays hidden behind the mode placeholder and header becomes a back chevron; empty Backspace clears the sub-query and then exits the mode; `Escape` clears the sub-query before exiting the mode |
+| Settings grouped Form window | `Ctrl+,` or Options → Settings opens the lazy-loaded Settings window: `232px` sidebar with search and sectional navigation (`Bookmarks`, `Search`, `Appearance`, `General`, `Shortcuts`), toolbar history/title, grouped cards, native-style switches and chips; Appearance includes the `Show footer strip` toggle |
+
+List scrollbars stay hidden at rest and appear at `42%` ink opacity while scrolling (the thin thumb remains in the tree for tests); the result list scrolls inside its clipped viewport between the header and footer strip, so rows fade cleanly instead of mixing with the search field. Overlay controls (header accessories and back chevron, footer strip Options button, popover rows and the click-away layer) use `TapHandler.WithinBounds` so they grab exclusively on press and cannot also activate a result row from the same click. Focusing a window result or restoring the previous window on cancel preserves the pointer position (the Hyprland focus dispatch is paired with an atomic cursor restore while `follow_mouse` is temporarily disabled), and hiding the palette clears transient in-window menus, HUD and scroll state before the next open. Turning off `Show footer strip` removes the bottom strip and extends the clipped list to the bottom; `Ctrl+K` and `Ctrl+,` remain available from the keyboard and are listed in Settings → Shortcuts. The palette keeps the existing input/focus safety invariants: query-generation cancellation, stable selected identity, focus restoration, `Ctrl+K`/`Ctrl+,`/`Esc` handling and `SUPER + SPACE` independence.
+
+## Visual verification
+
+Reproduce offscreen captures with the existing look hooks:
+
+```bash
+QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+  OMARCHY_LOOK_THEME=t3-dark OMARCHY_LOOK_SCREENSHOT=/tmp/tiny-demo.png \
+  ./build/tinyspot --sample serve
+
+# Unified Options panel, hidden footer strip, emoji menu, calculator, empty state, settings
+OMARCHY_LOOK_OPTIONS=1
+OMARCHY_LOOK_HIDE_FOOTER=1
+OMARCHY_LOOK_QUERY='em ' OMARCHY_LOOK_EMOJI_MENU=1
+OMARCHY_LOOK_QUERY='500 km to mi'
+OMARCHY_LOOK_QUERY='zzzzzz'   # empty state
+OMARCHY_LOOK_SETTINGS=1 OMARCHY_LOOK_TAB=1
+```
+
+See `docs/HYPRLAND-CHECKLIST.md` for live focus, input and compositor verification; the new surface is `750 × 475` on layer-shell and uses the `tinyspot` namespace for Hyprland blur.
+
+## Verification notes (2026-12-28)
+
+- `./bin/test`: 5/5 suites pass, no compiler warnings; `qmllint --unqualified disable src/Main.qml src/SettingsView.qml` clean. Regression checks cover: result list clipped between header and footer strip, footer `Show footer strip` default/toggle and list reflow, Options panel right alignment/search/focus/reset and simplified contents (Settings + Search modes only), separate `Ctrl+K` Actions popover, tapping the footer Options control over the list without activating a result, and hiding the palette clearing transient popovers.
+- Offscreen sample hidden PSS, fresh: **29,920 kB** (~29.2 MiB; RSS 76,832 kB). After 80 show/hide cycles: **35,919 kB** (~35.1 MiB; RSS 83,524 kB), versus the pre-Tinycast recorded after-cycles baseline of 33,870 kB (+2,049 kB / +2.0 MiB), still under the 40 MiB target in the offscreen sample workload.
+- Offscreen sample warm show/hide `frameSwapped` proxy (`opens=80`, 20 warmups + 60 measured): median **0.137 ms**, p95 **0.631 ms**, max **9.65 ms** (far below the 30 ms warm-open target).
+- Isolated live Wayland hidden PSS (single instance, real data, temp socket, `--no-tray`, 3 s settle): **40,750 kB** (~39.8 MiB; RSS 78,564 kB; Private_Dirty 19,108 kB) versus pre-Tinycast `master` **38,090 kB** (~37.2 MiB; RSS 74,896 kB; Private_Dirty 16,780 kB) on the same session: **+2,660 kB (+2.6 MiB)** from the larger scene and shape/icon geometry; still under the 40 MiB target in this session, though PSS is sensitive to shared library mappings.
+- Live layer check: layer `omarchy-launcher` mapped on `eDP-1` at overlay level 3, **750 × 475**; scrolling verified live with the search header staying clean and the footer strip remaining above the list viewport.
+- Not run in this pass: the full interactive `docs/HYPRLAND-CHECKLIST.md` matrix (100 live cycles, fullscreen/mixed-scale/lock focus checks) and compositor presentation timing.

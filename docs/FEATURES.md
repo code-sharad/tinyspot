@@ -26,7 +26,7 @@ Each row has a recognizable name, one useful clue such as a branch or folder, an
 | `<prefix> <query>` (default `em`) | Open the 8-column labeled emoji grid with category tabs, search, Frequently used category, and copy/label actions. |
 | `<prefix> <query>` (default `gg`, opt-in) | Search Google with live autocomplete suggestions; Enter opens the typed query or selected suggestion in the default browser. Typing `gg` while off shows an explicit opt-in row. |
 | `= <expr>` or math-shaped input | Evaluate bounded arithmetic, percentages, constants/functions, base conversions, and unit/temperature conversions locally; strict 3-digit grouping at top level, comma-separated function arguments. |
-| `Escape` | Close Settings or the action drawer first, then dismiss the palette and restore focus. |
+| `Escape` | Clear the open menu/action search, then the main query, then go back a screen; with nothing left, close Settings or dismiss the palette and restore focus. |
 
 A late result must never steal a manually selected row. If the target disappears, explain what changed and let the user choose again. Show “No matching windows” for a completed empty window search and “Window search unavailable” when the compositor connection is down.
 

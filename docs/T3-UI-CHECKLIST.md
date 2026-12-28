@@ -2,7 +2,7 @@
 
 **Source:** T3 Code (`pingdotgg/t3code`) UI principles from its web UI docs (`docs/internals/10_web-ui.md`), UI-consistency review rules (`.macroscope/check-run-agents/ui-consistency.md`), the UI overhaul (PR #24865), and the design-system discussion (#27634).
 
-**Scope:** `src/Main.qml` and `src/SettingsView.qml`. **Every theme now uses the same T3 Code layout/geometry, spacing, focus, and accessibility profile; changing a theme changes only its color palette tokens.** All themes also carry frosted-glass alpha values so the compositor layer blur applies everywhere.
+**Scope:** `src/Main.qml` and `src/SettingsView.qml`. **Historical:** the geometry and palette profile below has been superseded by the [Tinycast UI/UX profile](TINYCAST-UI.md); the T3 Code Dark color preset and general interaction/accessibility rules still apply.
 
 Each item can be verified against the QML or by running the checks at the end.
 

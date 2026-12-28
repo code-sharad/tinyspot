@@ -87,6 +87,19 @@ Measured on 2026-12-28 on `eDP-1` (`1920×1080@60`, `1.25×` fractional scale, l
 
 **Decision:** Default to **Qt Quick + `layer-shell-qt` with `QT_QUICK_BACKEND=software`**, keeping `--backend gpu` selectable if future in-panel effects ever warrant it. Hyprland compositor layer rules can provide blur/shadows/rounding even in software mode.
 
+### Tinycast UI profile check (2026-12-28)
+
+The Tinycast floating-palette redesign (`feat/tinycast-uiux`, `750×475`) changes QML layout and startup scene size and adds `QtQuick.Shapes` stroke icons, the superellipse panel path, the footer strip/unified Options panel and a clipped list viewport; see [TINYCAST-UI.md](TINYCAST-UI.md#verification-notes-2026-12-28) for method notes and the live layer check.
+
+| Check | Result |
+| --- | --- |
+| Offscreen sample hidden PSS (fresh / after 80 cycles) | **29,920 kB / 35,919 kB** (pre-Tinycast after-cycles baseline 33,870 kB; +2.0 MiB, still under 40 MiB) |
+| Warm show/hide `frameSwapped` proxy (20 warmups + 60 measured, `opens=80`) | **0.137 ms median / 0.631 ms p95**, max 9.65 ms |
+| Isolated live Wayland hidden PSS (single instance, real data, temp socket, `--no-tray`) | Tinycast **40,750 kB** (39.8 MiB; RSS 78,564 kB) vs `master` **38,090 kB** (37.2 MiB; RSS 74,896 kB): +2.6 MiB regression; under the 40 MiB target in this session (PSS is sensitive to shared mappings) |
+| Live layer mapping | `omarchy-launcher` overlay level 3 on `eDP-1`, `750×475` |
+
+The earlier 30,550 kB live figure was measured while another launcher instance shared library pages, which deflates per-process PSS; isolated single-instance comparison is recorded above. Full live interactive checklist and compositor presentation feedback remain to be run on the desktop.
+
 ## Results template
 
 Copy this table for each run and link the raw samples. Leave unknown measurements blank.

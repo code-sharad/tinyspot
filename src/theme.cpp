@@ -433,6 +433,56 @@ void Theme::applyDerivedDefaults() {
     applyGlassTokens(m_light, m_background, m_backgroundBottom, m_frame, m_surface,
                      m_surfaceElevated, m_keycap, m_pill, m_accentSoft, m_warningSoft,
                      m_selection, m_selectionHover);
+    applyTinyTokens();
+}
+
+void Theme::applyTinyTokens() {
+    const bool light = m_light;
+    auto ramp = [light](int darkAlpha, int lightAlpha) {
+        return light ? QColor(0, 0, 0, lightAlpha) : QColor(255, 255, 255, darkAlpha);
+    };
+    auto alpha = [](double value) { return static_cast<int>(std::lround(value * 255.0)); };
+
+    // Tinycast's alpha ramp: dark stays the literal design; light inverts the ink.
+    m_tinyScrim = light ? QColor(255, 255, 255, 140) : QColor(0, 0, 0, 102);
+    m_tinyTextPrimary = light ? QColor(0, 0, 0, 255) : QColor(255, 255, 255, 255);
+    m_tinyTextSecondary = ramp(alpha(0.60), alpha(0.60));
+    m_tinyMenuSymbol = ramp(alpha(0.70), alpha(0.70));
+    m_tinyTextTertiary = ramp(alpha(0.40), alpha(0.42));
+    m_tinySelection = ramp(alpha(0.10), alpha(0.09));
+    m_tinyHover = ramp(alpha(0.05), alpha(0.045));
+    m_tinyMenuHover = ramp(alpha(0.10), alpha(0.09));
+    m_tinySeparator = ramp(alpha(0.10), alpha(0.12));
+    m_tinyControlSurface = ramp(alpha(0.10), alpha(0.08));
+    m_tinyControlHover = ramp(alpha(0.16), alpha(0.14));
+    m_tinyControlPressed = ramp(alpha(0.24), alpha(0.20));
+    m_tinyControlBorder = ramp(alpha(0.20), alpha(0.18));
+    m_tinyCardFill = ramp(alpha(0.05), alpha(0.04));
+    m_tinyCardStroke = ramp(alpha(0.10), alpha(0.10));
+    m_tinyIconPlaceholder = ramp(alpha(0.06), alpha(0.06));
+    m_tinyEmojiCell = ramp(alpha(0.045), alpha(0.04));
+    m_tinyEmojiHoverBorder = ramp(alpha(0.42), alpha(0.34));
+    m_tinyEmojiSelectionBorder = ramp(alpha(0.92), alpha(0.72));
+    m_tinyEmojiInnerBorder = light ? QColor(255, 255, 255, 184) : QColor(0, 0, 0, 184);
+    m_tinyAccent = light ? QColor(QStringLiteral("#007aff")) : QColor(QStringLiteral("#0a84ff"));
+    m_tinyDanger = light ? QColor(QStringLiteral("#ff3b30")) : QColor(QStringLiteral("#ff453a"));
+
+    // Floating glass controls and in-window popovers need enough body to stay legible
+    // without a compositor blur in software rendering.
+    m_tinyGlassFill = light ? QColor(255, 255, 255, 205) : QColor(255, 255, 255, 42);
+    m_tinyGlassBorder = light ? QColor(0, 0, 0, 30) : QColor(255, 255, 255, 54);
+    m_tinyGlassHighlight = light ? QColor(255, 255, 255, 240) : QColor(255, 255, 255, 80);
+    m_tinyMenuBackground = light ? QColor(250, 250, 250, 246) : QColor(38, 38, 38, 246);
+    m_tinyMenuBorder = light ? QColor(0, 0, 0, 30) : QColor(255, 255, 255, 46);
+
+    // Settings mirrors a native dark/light grouped settings window.
+    m_tinySettingsBackground = light ? QColor(QStringLiteral("#f2f2f4")) : QColor(QStringLiteral("#1e1e1e"));
+    m_tinySettingsSidebar = light ? QColor(QStringLiteral("#e9e9eb")) : QColor(QStringLiteral("#252525"));
+    m_tinySettingsCard = light ? QColor(QStringLiteral("#ffffff")) : QColor(QStringLiteral("#262626"));
+    m_tinySettingsCardStroke = light ? QColor(0, 0, 0, 22) : QColor(255, 255, 255, 18);
+    m_tinySettingsSidebarSelection = light ? QColor(0, 0, 0, 26) : QColor(255, 255, 255, 42);
+    m_tinySettingsRowHover = light ? QColor(0, 0, 0, 10) : QColor(255, 255, 255, 14);
+    m_tinySettingsControl = light ? QColor(0, 0, 0, 16) : QColor(255, 255, 255, 26);
 }
 
 void Theme::applyReuiPalette(bool dark) {
@@ -530,6 +580,7 @@ void Theme::applyReuiPalette(bool dark) {
     applyGlassTokens(m_light, m_background, m_backgroundBottom, m_frame, m_surface,
                      m_surfaceElevated, m_keycap, m_pill, m_accentSoft, m_warningSoft,
                      m_selection, m_selectionHover);
+    applyTinyTokens();
     emit changed();
 }
 
@@ -588,6 +639,7 @@ void Theme::applyT3DarkPalette() {
     applyGlassTokens(false, m_background, m_backgroundBottom, m_frame, m_surface,
                      m_surfaceElevated, m_keycap, m_pill, m_accentSoft, m_warningSoft,
                      m_selection, m_selectionHover);
+    applyTinyTokens();
     emit changed();
 }
 
@@ -769,6 +821,7 @@ void Theme::applyPalette(const QVariantMap &parsed,
     applyGlassTokens(isLight, m_background, m_backgroundBottom, m_frame, m_surface,
                      m_surfaceElevated, m_keycap, m_pill, m_accentSoft, m_warningSoft,
                      m_selection, m_selectionHover);
+    applyTinyTokens();
 
     emit changed();
 }

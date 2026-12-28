@@ -377,8 +377,8 @@ bool SettingsStore::load(QString *errorOut) {
         s.showIcons = root.value(QStringLiteral("showIcons")).toBool(s.showIcons);
     if (root.contains(QStringLiteral("showSectionHeaders")))
         s.showSectionHeaders = root.value(QStringLiteral("showSectionHeaders")).toBool(s.showSectionHeaders);
-    if (root.contains(QStringLiteral("showFooterHints")))
-        s.showFooterHints = root.value(QStringLiteral("showFooterHints")).toBool(s.showFooterHints);
+    if (root.contains(QStringLiteral("showFooterStrip")))
+        s.showFooterStrip = root.value(QStringLiteral("showFooterStrip")).toBool(s.showFooterStrip);
 
     if (root.contains(QStringLiteral("showApps")))
         s.showApps = root.value(QStringLiteral("showApps")).toBool(s.showApps);
@@ -459,7 +459,7 @@ bool SettingsStore::save(QString *errorOut) const {
     root.insert(QStringLiteral("compactRows"), m_settings.compactRows);
     root.insert(QStringLiteral("showIcons"), m_settings.showIcons);
     root.insert(QStringLiteral("showSectionHeaders"), m_settings.showSectionHeaders);
-    root.insert(QStringLiteral("showFooterHints"), m_settings.showFooterHints);
+    root.insert(QStringLiteral("showFooterStrip"), m_settings.showFooterStrip);
 
     root.insert(QStringLiteral("showApps"), m_settings.showApps);
     root.insert(QStringLiteral("showWindows"), m_settings.showWindows);

@@ -7,6 +7,7 @@
 #include <QJsonObject>
 #include <QJsonParseError>
 #include <QJsonValue>
+#include <QtMath>
 #include <utility>
 
 namespace {
@@ -535,10 +536,69 @@ bool HyprlandAdapter::focusWindow(const QString &address, QString *errorOut) {
         return false;
     }
 
+    // Hyprland's focus dispatcher warps the pointer to the target window's
+    // center. Launchers should not move the user's cursor when focusing a
+    // result or restoring the previous window on cancel, so capture the cursor
+    // position and restore it atomically with the focus dispatch.
+    int cursorX = 0;
+    int cursorY = 0;
+    bool haveCursor = false;
+    {
+        QByteArray cursorReply;
+        QString cursorErr;
+        if (sendRequest(QByteArrayLiteral("j/cursorpos"), &cursorReply, &cursorErr)) {
+            const QJsonDocument doc = QJsonDocument::fromJson(cursorReply);
+            if (doc.isObject()) {
+                const QJsonObject obj = doc.object();
+                const QJsonValue xVal = obj.value(QStringLiteral("x"));
+                const QJsonValue yVal = obj.value(QStringLiteral("y"));
+                if (xVal.isDouble() && yVal.isDouble()) {
+                    cursorX = static_cast<int>(qRound(xVal.toDouble()));
+                    cursorY = static_cast<int>(qRound(yVal.toDouble()));
+                    haveCursor = true;
+                }
+            }
+        }
+        if (!haveCursor && sendRequest(QByteArrayLiteral("cursorpos"), &cursorReply, &cursorErr)) {
+            const QList<QByteArray> parts = cursorReply.trimmed().split(',');
+            if (parts.size() == 2) {
+                bool okX = false;
+                bool okY = false;
+                const int x = parts.at(0).trimmed().toInt(&okX);
+                const int y = parts.at(1).trimmed().toInt(&okY);
+                if (okX && okY) {
+                    cursorX = x;
+                    cursorY = y;
+                    haveCursor = true;
+                }
+            }
+        }
+    }
+
     // Hyprland 0.55+ Lua configs expect hl.dsp.focus({ window = "address:..." });
     // norm is strictly validated to ^0x[0-9a-fA-F]+$ above, so no injection is possible.
-    const QByteArray luaCmd =
-        QByteArrayLiteral("dispatch hl.dsp.focus({ window = \"address:") + norm.toUtf8() + QByteArrayLiteral("\" })");
+    QByteArray luaCmd;
+    if (haveCursor) {
+        // Move the pointer back while follow_mouse is temporarily off, otherwise
+        // the synthetic motion refocuses whatever window happens to be under the
+        // restored cursor position instead of the requested target.
+        luaCmd = QByteArrayLiteral("dispatch function() "
+                                   "local prev = hl.get_config(\"input.follow_mouse\") "
+                                   "hl.config({ input = { follow_mouse = 0 } }) "
+                                   "local ok, res = pcall(function() "
+                                   "hl.dispatch(hl.dsp.focus({ window = \"address:") +
+                 norm.toUtf8() + QByteArrayLiteral("\" })) "
+                                   "hl.dispatch(hl.dsp.cursor.move({ x = ") +
+                 QByteArray::number(cursorX) + QByteArrayLiteral(", y = ") +
+                 QByteArray::number(cursorY) + QByteArrayLiteral(" })) "
+                                   "end) "
+                                   "hl.config({ input = { follow_mouse = prev } }) "
+                                   "if not ok then error(res) end "
+                                   "end");
+    } else {
+        luaCmd = QByteArrayLiteral("dispatch hl.dsp.focus({ window = \"address:") +
+                 norm.toUtf8() + QByteArrayLiteral("\" })");
+    }
     QByteArray reply;
     QString reqErr;
     if (!sendRequest(luaCmd, &reply, &reqErr)) {

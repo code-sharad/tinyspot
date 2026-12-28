@@ -76,7 +76,7 @@ class Backend : public QObject {
     Q_PROPERTY(bool compactRows READ compactRows WRITE setCompactRows NOTIFY settingsChanged)
     Q_PROPERTY(bool showIcons READ showIcons WRITE setShowIcons NOTIFY settingsChanged)
     Q_PROPERTY(bool showSectionHeaders READ showSectionHeaders WRITE setShowSectionHeaders NOTIFY settingsChanged)
-    Q_PROPERTY(bool showFooterHints READ showFooterHints WRITE setShowFooterHints NOTIFY settingsChanged)
+    Q_PROPERTY(bool showFooterStrip READ showFooterStrip WRITE setShowFooterStrip NOTIFY settingsChanged)
     Q_PROPERTY(bool showApps READ showApps WRITE setShowApps NOTIFY settingsChanged)
     Q_PROPERTY(bool showWindows READ showWindows WRITE setShowWindows NOTIFY settingsChanged)
     Q_PROPERTY(bool showSystemControls READ showSystemControls WRITE setShowSystemControls NOTIFY settingsChanged)
@@ -199,8 +199,8 @@ public:
     void setShowIcons(bool on);
     bool showSectionHeaders() const { return m_settings->settings().showSectionHeaders; }
     void setShowSectionHeaders(bool on);
-    bool showFooterHints() const { return m_settings->settings().showFooterHints; }
-    void setShowFooterHints(bool on);
+    bool showFooterStrip() const { return m_settings->settings().showFooterStrip; }
+    void setShowFooterStrip(bool on);
     bool showApps() const { return m_settings->settings().showApps; }
     void setShowApps(bool on);
     bool showWindows() const { return m_settings->settings().showWindows; }
@@ -355,6 +355,8 @@ private:
     static QString shortenPath(const QString &path);
     static QString entryIcon(const Entry &e);
     static QString actionIcon(const QString &actionId);
+    static QString entryIconName(const Entry &e);
+    static QString actionIconName(const QString &actionId);
     static QString kindDisplayLabel(const QString &kind);
     static QString groupDisplayLabel(const QString &kind);
     static void splitDisplayTitle(const Entry &e, QString *primaryOut, QString *tagOut);
