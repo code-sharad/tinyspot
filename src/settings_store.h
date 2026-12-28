@@ -29,6 +29,11 @@ struct LauncherSettings {
     bool emojiEnabled = true;
     QString emojiPrefix = QStringLiteral("em");
 
+    // Google search & suggestions (opt-in network source, disabled by default)
+    bool googleSearchEnabled = false;
+    QString googleSearchPrefix = QStringLiteral("gg");
+    bool googleSuggestionsEnabled = true;
+
     // Adaptive ranking (opaque IDs + frecency in $XDG_STATE_HOME/omarchy-launcher/usage.json)
     bool adaptiveRankingEnabled = true;
 

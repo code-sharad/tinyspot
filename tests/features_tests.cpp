@@ -3,6 +3,7 @@
 #include "clipboard_history.h"
 #include "emoji_catalog.h"
 #include "file_index.h"
+#include "google_search.h"
 #include "omarchy_controls.h"
 #include "settings_store.h"
 #include "theme.h"
@@ -11,7 +12,12 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHostAddress>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
+#include <QUrl>
+#include <QUrlQuery>
 #include <QtTest>
 #include <atomic>
 #include <cmath>
@@ -336,6 +342,179 @@ private slots:
         QCOMPARE(backend.emojiCategory(), QStringLiteral("Travel"));
     }
 
+    void googleSearchUrlsAndParsing() {
+        LauncherSettings defaults;
+        QCOMPARE(defaults.googleSearchEnabled, false);
+        QCOMPARE(defaults.googleSearchPrefix, QStringLiteral("gg"));
+        QCOMPARE(defaults.googleSuggestionsEnabled, true);
+
+        const QUrl search = GoogleSearchClient::searchUrl(QStringLiteral("Linux Kernel & Qt"));
+        QCOMPARE(search.scheme(), QStringLiteral("https"));
+        QCOMPARE(search.host(), QStringLiteral("www.google.com"));
+        QCOMPARE(search.path(), QStringLiteral("/search"));
+        QCOMPARE(QUrlQuery(search).queryItemValue(QStringLiteral("q"), QUrl::FullyDecoded),
+                 QStringLiteral("Linux Kernel & Qt"));
+
+        const QUrl suggest = GoogleSearchClient::suggestUrl(QStringLiteral("cats & dogs"));
+        QCOMPARE(suggest.scheme(), QStringLiteral("https"));
+        QCOMPARE(suggest.host(), QStringLiteral("suggestqueries.google.com"));
+        QCOMPARE(suggest.path(), QStringLiteral("/complete/search"));
+        QCOMPARE(QUrlQuery(suggest).queryItemValue(QStringLiteral("client")), QStringLiteral("firefox"));
+        QCOMPARE(QUrlQuery(suggest).queryItemValue(QStringLiteral("q"), QUrl::FullyDecoded),
+                 QStringLiteral("cats & dogs"));
+
+        const QByteArray payload = R"(["cats",["cats","cats movie","cats movie","",42,"  padded  query  ","top cap"]])";
+        const QStringList parsed = GoogleSearchClient::parseSuggestions(payload, 8);
+        QCOMPARE(parsed.size(), 4);
+        QCOMPARE(parsed.at(0), QStringLiteral("cats"));
+        QCOMPARE(parsed.at(1), QStringLiteral("cats movie"));
+        QCOMPARE(parsed.at(2), QStringLiteral("padded query"));
+        QCOMPARE(parsed.at(3), QStringLiteral("top cap"));
+        QCOMPARE(GoogleSearchClient::parseSuggestions(payload, 2),
+                 QStringList({QStringLiteral("cats"), QStringLiteral("cats movie")}));
+
+        // XSSI prefixed payloads are handled; malformed and oversized payloads fail cleanly.
+        QCOMPARE(GoogleSearchClient::parseSuggestions(")]}'\n[\"x\",[\"one\"]]"),
+                 QStringList({QStringLiteral("one")}));
+        QVERIFY(GoogleSearchClient::parseSuggestions("{not json").isEmpty());
+        QVERIFY(GoogleSearchClient::parseSuggestions("[\"x\"]").isEmpty());
+        QVERIFY(GoogleSearchClient::parseSuggestions(QByteArray(GoogleSearchClient::kMaxResponseBytes + 1, ' ')).isEmpty());
+    }
+
+    void googleSearchModeSuggestionsAndPrivacy() {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        int requestCount = 0;
+        QByteArray lastRequest;
+        QHash<QTcpSocket *, QByteArray> buffers;
+        connect(&server, &QTcpServer::newConnection, &server, [&]() {
+            while (QTcpSocket *sock = server.nextPendingConnection()) {
+                connect(sock, &QTcpSocket::readyRead, sock, [&, sock]() {
+                    QByteArray &buf = buffers[sock];
+                    buf += sock->readAll();
+                    if (!buf.contains("\r\n\r\n"))
+                        return;
+                    lastRequest = buf;
+                    ++requestCount;
+                    buffers.remove(sock);
+                    const QByteArray body = R"(["cats",["cats","cats movie","cats musical"]])";
+                    const QByteArray response =
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: "
+                        + QByteArray::number(body.size())
+                        + "\r\nConnection: close\r\n\r\n" + body;
+                    sock->write(response);
+                    sock->disconnectFromHost();
+                });
+                connect(sock, &QTcpSocket::disconnected, sock, &QObject::deleteLater);
+            }
+        });
+
+        Backend backend(QStringLiteral("software"), Backend::Mode::Sample);
+        backend.setOpenUrlDisabledForTest(true);
+        backend.setLaunchDisabledForTest(true);
+        QVERIFY(!backend.googleSearchEnabled());
+        backend.setGoogleSuggestEndpointForTest(
+            QUrl(QStringLiteral("http://127.0.0.1:%1/complete/search").arg(server.serverPort())), 0);
+
+        // Disabled by default: typing the prefix shows an explicit opt-in row and makes no network request.
+        int dismissed = 0;
+        connect(&backend, &Backend::dismissRequested, this, [&]() { ++dismissed; });
+        backend.setQuery(QStringLiteral("gg cats"));
+        QVERIFY(backend.googleMode());
+        QCOMPARE(backend.resultCount(), 1);
+        QCOMPARE(backend.selectedEntryId(), QStringLiteral("google:enable"));
+        QCOMPARE(backend.selectedEntryTitle(), QStringLiteral("Google search is off"));
+        QTest::qWait(80);
+        QCOMPARE(requestCount, 0);
+
+        // Enter enables search explicitly and keeps the palette open on the same query.
+        backend.activate();
+        QVERIFY(backend.googleSearchEnabled());
+        QCOMPARE(backend.googleSearchPrefix(), QStringLiteral("gg"));
+        QCOMPARE(backend.lastOutcome(), QStringLiteral("google:enable"));
+        QCOMPARE(dismissed, 0);
+        QVERIFY(backend.googleMode());
+        QVERIFY(backend.selectedEntryId() != QStringLiteral("google:enable"));
+        QCOMPARE(backend.selectedEntryTitle(), QStringLiteral("Search Google for \"cats\""));
+
+        QTRY_COMPARE_WITH_TIMEOUT(backend.resultCount(), 4, 3000);
+        QCOMPARE(backend.selectedEntryId(), QStringLiteral("google:search"));
+        const QVariantList res = backend.results();
+        QCOMPARE(res.at(0).toMap().value(QStringLiteral("groupLabel")).toString(),
+                 QStringLiteral("GOOGLE · 4"));
+        for (int i = 1; i < 4; ++i)
+            QCOMPARE(res.at(i).toMap().value(QStringLiteral("kind")).toString(), QStringLiteral("GOOGLE"));
+        QCOMPARE(res.at(1).toMap().value(QStringLiteral("title")).toString(), QStringLiteral("cats"));
+        QCOMPARE(res.at(2).toMap().value(QStringLiteral("title")).toString(), QStringLiteral("cats movie"));
+        QCOMPARE(res.at(3).toMap().value(QStringLiteral("title")).toString(), QStringLiteral("cats musical"));
+        QVERIFY(lastRequest.startsWith("GET /complete/search?"));
+        QVERIFY(lastRequest.contains("client=firefox"));
+        QVERIFY(lastRequest.contains("q=cats"));
+
+        // Enter on the direct row opens Google for the typed query (opaque outcome, no query logged).
+        backend.setSelectedIndex(0);
+        backend.activate();
+        QCOMPARE(backend.lastOpenedUrl(), GoogleSearchClient::searchUrl(QStringLiteral("cats")).toString(QUrl::FullyEncoded));
+        QCOMPARE(backend.lastOutcome(), QStringLiteral("google:search:open-google"));
+
+        // Selecting a suggestion searches that suggestion.
+        backend.setSelectedIndex(2);
+        QCOMPARE(backend.selectedEntryTitle(), QStringLiteral("cats movie"));
+        backend.activate();
+        QCOMPARE(backend.lastOpenedUrl(), GoogleSearchClient::searchUrl(QStringLiteral("cats movie")).toString(QUrl::FullyEncoded));
+        QVERIFY(backend.lastOutcome().startsWith(QStringLiteral("google:s:")));
+        QVERIFY(!backend.lastOutcome().contains(QStringLiteral("cats")));
+        QCOMPARE(backend.usageItemCount(), 0);
+
+        // Original query casing is preserved while typing.
+        backend.setQuery(QStringLiteral("gg Linux Kernel"));
+        QVERIFY(backend.googleMode());
+        QCOMPARE(backend.selectedEntryTitle(), QStringLiteral("Search Google for \"Linux Kernel\""));
+        backend.activate();
+        QCOMPARE(QUrlQuery(QUrl(backend.lastOpenedUrl())).queryItemValue(QStringLiteral("q"), QUrl::FullyDecoded),
+                 QStringLiteral("Linux Kernel"));
+        QTRY_COMPARE_WITH_TIMEOUT(backend.resultCount(), 4, 3000);
+
+        // Turning suggestions off leaves only the direct search row and issues no new requests.
+        backend.setGoogleSuggestionsEnabled(false);
+        QCOMPARE(backend.resultCount(), 1);
+        const int requestsBefore = requestCount;
+        backend.setQuery(QStringLiteral("gg silent"));
+        QCOMPARE(backend.resultCount(), 1);
+        QTest::qWait(120);
+        QCOMPARE(requestCount, requestsBefore);
+
+        // Re-enabling fetches suggestions again.
+        backend.setGoogleSuggestionsEnabled(true);
+        QCOMPARE(backend.resultCount(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(backend.resultCount(), 4, 3000);
+
+        // Dismissing clears in-memory suggestions without issuing a network request.
+        const int requestsBeforeClear = requestCount;
+        backend.clearSensitiveCaches();
+        QCOMPARE(backend.resultCount(), 1);
+        QTest::qWait(80);
+        QCOMPARE(requestCount, requestsBeforeClear);
+
+        // Custom prefix and empty-prefix prompt.
+        backend.setGoogleSearchPrefix(QStringLiteral("g"));
+        backend.enterGoogleMode();
+        QCOMPARE(backend.query(), QStringLiteral("g "));
+        QVERIFY(backend.googleMode());
+        QCOMPARE(backend.resultCount(), 0);
+        QCOMPARE(backend.emptyMessage(), QStringLiteral("Type to search Google"));
+        backend.setQuery(QStringLiteral("gg cats"));
+        QVERIFY(!backend.googleMode());
+
+        // Disabling the feature returns to the opt-in row and clears suggestions.
+        backend.setQuery(QStringLiteral("g cats"));
+        QVERIFY(backend.googleMode());
+        backend.setGoogleSearchEnabled(false);
+        QVERIFY(backend.googleMode());
+        QCOMPARE(backend.selectedEntryId(), QStringLiteral("google:enable"));
+        QVERIFY(backend.googleSuggestionsForTest().isEmpty());
+    }
+
     void settingsPersistenceRoundTrip() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
@@ -354,6 +533,9 @@ private slots:
         s.clipboardPrefix = QStringLiteral("clip");
         s.emojiEnabled = true;
         s.emojiPrefix = QStringLiteral(":");
+        s.googleSearchEnabled = true;
+        s.googleSearchPrefix = QStringLiteral("g");
+        s.googleSuggestionsEnabled = false;
         s.adaptiveRankingEnabled = false;
         store.setSettings(s);
         QVERIFY(store.save());
@@ -368,6 +550,9 @@ private slots:
         QCOMPARE(loaded.settings().clipboardPrefix, QStringLiteral("clip"));
         QCOMPARE(loaded.settings().emojiEnabled, true);
         QCOMPARE(loaded.settings().emojiPrefix, QStringLiteral(":"));
+        QCOMPARE(loaded.settings().googleSearchEnabled, true);
+        QCOMPARE(loaded.settings().googleSearchPrefix, QStringLiteral("g"));
+        QCOMPARE(loaded.settings().googleSuggestionsEnabled, false);
         QCOMPARE(loaded.settings().adaptiveRankingEnabled, false);
     }
 

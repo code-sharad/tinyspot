@@ -12,11 +12,13 @@
 #include <QString>
 #include <QStringList>
 #include <QTimer>
+#include <QUrl>
 #include <QVariantList>
 #include <QVector>
 #include <atomic>
 #include <cstdint>
 
+class GoogleSearchClient;
 class HyprlandAdapter;
 class OmarchyControls;
 class UsageStore;
@@ -32,6 +34,7 @@ class Backend : public QObject {
     Q_PROPERTY(bool fileMode READ fileMode NOTIFY resultsChanged)
     Q_PROPERTY(bool clipboardMode READ clipboardMode NOTIFY resultsChanged)
     Q_PROPERTY(bool emojiMode READ emojiMode NOTIFY resultsChanged)
+    Q_PROPERTY(bool googleMode READ googleMode NOTIFY resultsChanged)
     Q_PROPERTY(int emojiGridColumns READ emojiGridColumns CONSTANT)
     Q_PROPERTY(QVariantList emojiCategories READ emojiCategories CONSTANT)
     Q_PROPERTY(QString emojiCategory READ emojiCategory WRITE setEmojiCategory NOTIFY resultsChanged)
@@ -57,6 +60,9 @@ class Backend : public QObject {
     Q_PROPERTY(QString clipboardPrefix READ clipboardPrefix WRITE setClipboardPrefix NOTIFY settingsChanged)
     Q_PROPERTY(bool emojiEnabled READ emojiEnabled WRITE setEmojiEnabled NOTIFY settingsChanged)
     Q_PROPERTY(QString emojiPrefix READ emojiPrefix WRITE setEmojiPrefix NOTIFY settingsChanged)
+    Q_PROPERTY(bool googleSearchEnabled READ googleSearchEnabled WRITE setGoogleSearchEnabled NOTIFY settingsChanged)
+    Q_PROPERTY(QString googleSearchPrefix READ googleSearchPrefix WRITE setGoogleSearchPrefix NOTIFY settingsChanged)
+    Q_PROPERTY(bool googleSuggestionsEnabled READ googleSuggestionsEnabled WRITE setGoogleSuggestionsEnabled NOTIFY settingsChanged)
     Q_PROPERTY(bool adaptiveRankingEnabled READ adaptiveRankingEnabled WRITE setAdaptiveRankingEnabled NOTIFY settingsChanged)
 
     Q_PROPERTY(bool bookmarksEnabled READ bookmarksEnabled WRITE setBookmarksEnabled NOTIFY settingsChanged)
@@ -128,6 +134,7 @@ public:
     bool fileMode() const { return m_fileMode; }
     bool clipboardMode() const { return m_clipboardMode; }
     bool emojiMode() const { return m_emojiMode; }
+    bool googleMode() const { return m_googleMode; }
     int emojiGridColumns() const { return 8; }
     QVariantList emojiCategories() const;
     QString emojiCategory() const { return m_emojiCategory; }
@@ -162,6 +169,12 @@ public:
     void setEmojiEnabled(bool on);
     QString emojiPrefix() const { return m_settings->settings().emojiPrefix; }
     void setEmojiPrefix(const QString &prefix);
+    bool googleSearchEnabled() const { return m_settings->settings().googleSearchEnabled; }
+    void setGoogleSearchEnabled(bool on);
+    QString googleSearchPrefix() const { return m_settings->settings().googleSearchPrefix; }
+    void setGoogleSearchPrefix(const QString &prefix);
+    bool googleSuggestionsEnabled() const { return m_settings->settings().googleSuggestionsEnabled; }
+    void setGoogleSuggestionsEnabled(bool on);
     bool adaptiveRankingEnabled() const { return m_settings->settings().adaptiveRankingEnabled; }
     void setAdaptiveRankingEnabled(bool on);
 
@@ -246,6 +259,7 @@ public:
     void setClipboardHistoryPathForTest(const QString &path);
     void setFileIndexSnapshotForTest(const FileIndexSnapshot &snap);
     void setBookmarkSearchRootsForTest(const QHash<QString, QStringList> &roots);
+    void setGoogleSuggestEndpointForTest(const QUrl &url, int debounceMs = 0);
     void setSyncBookmarksForTest(bool sync) { m_syncBookmarksForTest = sync; }
     void setOpenUrlDisabledForTest(bool disabled) { m_openUrlDisabledForTest = disabled; }
     void rescanBookmarksSync();
@@ -253,6 +267,7 @@ public:
     void clearSensitiveCaches();
     QString lastOpenedUrl() const { return m_lastOpenedUrl; }
     QString lastOpenedBrowserId() const { return m_lastOpenedBrowserId; }
+    QStringList googleSuggestionsForTest() const { return m_googleSuggestions; }
     int launchedAppCount() const { return m_launchedAppCount; }
     QString lastLaunchedAppId() const { return m_lastLaunchedAppId; }
 
@@ -289,6 +304,7 @@ public:
     Q_INVOKABLE void enterFileMode();
     Q_INVOKABLE void enterClipboardMode();
     Q_INVOKABLE void enterEmojiMode();
+    Q_INVOKABLE void enterGoogleMode();
     Q_INVOKABLE void selectEmojiCategory(const QString &category);
     Q_INVOKABLE void clearActiveQuery();
     Q_INVOKABLE void backspaceWord();
@@ -338,7 +354,9 @@ private:
     static void splitDisplayTitle(const Entry &e, QString *primaryOut, QString *tagOut);
     static QString compactDetail(const Entry &e);
 
-    void recomputeFilter(bool preserveSelection = false, const QString &prevIdOverride = {});
+    void recomputeFilter(bool preserveSelection = false,
+                         const QString &prevIdOverride = {},
+                         bool allowGoogleRequest = true);
     void recomputeActions();
     const Entry *entryAt(int idx) const;
     int totalEntryCount() const;
@@ -349,6 +367,9 @@ private:
     QString verifiedExecutableForBrowser(const QString &browserId) const;
     bool extractBookmarkQuery(const QString &queryLower, QString *subQueryOut) const;
     bool extractPrefixQuery(const QString &queryLower, const QString &prefix, QString *subQueryOut) const;
+    static bool extractPrefixQueryPreserveCase(const QString &rawTrimmed,
+                                               const QString &prefix,
+                                               QString *subQueryOut);
     Entry makeBookmarkEntry(const BookmarkEntry &bm) const;
     Entry makeFileEntry(const FileHit &hit) const;
     Entry makeClipboardEntry(const ClipboardItem &item) const;
@@ -396,6 +417,12 @@ private:
     bool m_emojiMode = false;
     bool m_emojiSearchActive = false;
     QString m_emojiCategory = QStringLiteral("Smileys");
+
+    GoogleSearchClient *m_googleClient = nullptr;
+    bool m_googleMode = false;
+    QString m_googleQuery;
+    QString m_googleSuggestionsQuery;
+    QStringList m_googleSuggestions;
 
     QVector<Entry> m_transientEntries;
     QVector<Entry> m_entries;

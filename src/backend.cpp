@@ -5,6 +5,7 @@
 #include "desktop_apps.h"
 #include "emoji_catalog.h"
 #include "file_index.h"
+#include "google_search.h"
 #include "hyprland.h"
 #include "omarchy_controls.h"
 #include "settings_store.h"
@@ -12,6 +13,7 @@
 #include "worktree_store.h"
 
 #include <QClipboard>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -73,7 +75,23 @@ Backend::Backend(const QString &backendName, Mode mode, QObject *parent)
     , m_controls(new OmarchyControls(QString(), this))
     , m_settings(new SettingsStore())
     , m_usage(new UsageStore(QString(), this))
+    , m_googleClient(new GoogleSearchClient(this))
     , m_backendName(backendName) {
+    connect(m_googleClient, &GoogleSearchClient::suggestionsReady, this,
+            [this](const QString &query, const QStringList &suggestions) {
+        if (!m_googleMode || !m_settings ||
+            !m_settings->settings().googleSearchEnabled ||
+            !m_settings->settings().googleSuggestionsEnabled) {
+            return;
+        }
+        if (query != m_googleSuggestionsQuery)
+            return;
+        if (suggestions == m_googleSuggestions)
+            return;
+        m_googleSuggestions = suggestions;
+        recomputeFilter(true);
+    });
+
     if (m_mode == Mode::Sample) {
         m_usage->setAutoSaveEnabled(false);
         // Initialize browser metadata list for Settings UI without reading user profiles in tests.
@@ -138,6 +156,8 @@ Backend::Backend(const QString &backendName, Mode mode, QObject *parent)
 Backend::~Backend() {
     m_bookmarkScanGen.fetch_add(1, std::memory_order_relaxed);
     m_fileScanGen.fetch_add(1, std::memory_order_relaxed);
+    if (m_googleClient)
+        m_googleClient->cancel();
     clearClipboardMemory();
     delete m_worktrees;
     m_worktrees = nullptr;
@@ -355,6 +375,8 @@ QString Backend::entryIcon(const Entry &e) {
         return QStringLiteral("\U000F09EE"); // nf-md-file_document_outline
     if (e.kind == QStringLiteral("BOOKMARK"))
         return QStringLiteral("\U000F00C0"); // nf-md-bookmark_outline
+    if (e.kind == QStringLiteral("GOOGLE"))
+        return QStringLiteral("\U000F0349"); // nf-md-magnify
     return QStringLiteral("\U000F0493");
 }
 
@@ -394,7 +416,8 @@ QString Backend::actionIcon(const QString &actionId) {
         return QStringLiteral("\U000F0438"); // pulse
     if (actionId == QStringLiteral("launch-app"))
         return QStringLiteral("\U000F003B"); // apps
-    if (actionId == QStringLiteral("open-bookmark") || actionId == QStringLiteral("open-in-browser"))
+    if (actionId == QStringLiteral("open-bookmark") || actionId == QStringLiteral("open-in-browser") ||
+        actionId == QStringLiteral("open-google"))
         return QStringLiteral("\U000F03CC"); // open-in-new
     if (actionId == QStringLiteral("copy-url") || actionId == QStringLiteral("copy-title-url") ||
         actionId == QStringLiteral("copy-result") || actionId == QStringLiteral("copy-expr") ||
@@ -436,6 +459,8 @@ QString Backend::kindDisplayLabel(const QString &kind) {
         return QStringLiteral("Clipboard");
     if (kind == QStringLiteral("EMOJI"))
         return QStringLiteral("Emoji");
+    if (kind == QStringLiteral("GOOGLE"))
+        return QStringLiteral("Google");
     if (kind == QStringLiteral("LAUNCHER"))
         return QStringLiteral("Launcher");
     return kind;
@@ -458,6 +483,8 @@ QString Backend::groupDisplayLabel(const QString &kind) {
         return QStringLiteral("FILES");
     if (kind == QStringLiteral("OMARCHY"))
         return QStringLiteral("SYSTEM");
+    if (kind == QStringLiteral("GOOGLE"))
+        return QStringLiteral("GOOGLE SEARCH");
     return QStringLiteral("FILES & LAUNCHER");
 }
 
@@ -498,6 +525,12 @@ void Backend::setWorktreeConfigPathForTest(const QString &path) {
 }
 
 void Backend::setSettingsConfigPathForTest(const QString &path) {
+    if (m_googleClient)
+        m_googleClient->cancel();
+    m_googleMode = false;
+    m_googleQuery.clear();
+    m_googleSuggestionsQuery.clear();
+    m_googleSuggestions.clear();
     delete m_settings;
     m_settings = new SettingsStore(path);
     m_rawBookmarksByBrowser.clear();
@@ -518,6 +551,13 @@ void Backend::setBookmarkSearchRootsForTest(const QHash<QString, QStringList> &r
         rescanBookmarks();
         rebuildEntries(false);
     }
+}
+
+void Backend::setGoogleSuggestEndpointForTest(const QUrl &url, int debounceMs) {
+    if (m_googleClient)
+        m_googleClient->setEndpointForTest(url, debounceMs);
+    m_googleSuggestionsQuery.clear();
+    m_googleSuggestions.clear();
 }
 
 QString Backend::settingsConfigPath() const {
@@ -749,6 +789,25 @@ bool Backend::extractPrefixQuery(const QString &queryLower, const QString &prefi
     return false;
 }
 
+bool Backend::extractPrefixQueryPreserveCase(const QString &rawTrimmed,
+                                             const QString &prefix,
+                                             QString *subQueryOut) {
+    if (prefix.isEmpty())
+        return false;
+    const QString lower = rawTrimmed.toLower();
+    if (lower == prefix) {
+        if (subQueryOut)
+            subQueryOut->clear();
+        return true;
+    }
+    if (lower.startsWith(prefix + QLatin1Char(' '))) {
+        if (subQueryOut)
+            *subQueryOut = rawTrimmed.mid(prefix.size() + 1).trimmed();
+        return true;
+    }
+    return false;
+}
+
 bool Backend::extractBookmarkQuery(const QString &queryLower, QString *subQueryOut) const {
     if (!m_settings || !m_settings->settings().bookmarksEnabled)
         return false;
@@ -859,6 +918,12 @@ void Backend::clearClipboardMemory() {
 
 void Backend::clearSensitiveCaches() {
     clearClipboardMemory();
+    const bool hadGoogle = m_googleMode || !m_googleSuggestions.isEmpty() ||
+                           !m_googleSuggestionsQuery.isEmpty();
+    if (m_googleClient)
+        m_googleClient->cancel();
+    m_googleSuggestions.clear();
+    m_googleSuggestionsQuery.clear();
     if (m_clipboardMode) {
         m_clipboardMode = false;
         m_transientEntries.clear();
@@ -866,13 +931,17 @@ void Backend::clearSensitiveCaches() {
         ++m_queryGen;
         emit queryChanged();
         recomputeFilter(false);
+    } else if (hadGoogle && m_googleMode) {
+        // Re-render the visible direct search row without retaining suggestions or issuing network I/O.
+        recomputeFilter(false, {}, false);
     }
 }
 
 void Backend::recordUsageIfEligible(const Entry &entry) {
     if (!m_usage || !m_settings || !m_settings->settings().adaptiveRankingEnabled)
         return;
-    if (entry.kind == QLatin1String("CALC") || entry.kind == QLatin1String("CLIP"))
+    if (entry.kind == QLatin1String("CALC") || entry.kind == QLatin1String("CLIP") ||
+        entry.kind == QLatin1String("GOOGLE"))
         return;
     // Never store query text for bookmarks (privacy) or when in clipboard mode.
     const QString qForStore = (entry.kind == QLatin1String("BOOKMARK") || m_clipboardMode)
@@ -1145,6 +1214,43 @@ void Backend::setEmojiPrefix(const QString &prefix) {
     recomputeFilter(true);
 }
 
+void Backend::setGoogleSearchEnabled(bool on) {
+    if (!m_settings || m_settings->settings().googleSearchEnabled == on)
+        return;
+    m_settings->settings().googleSearchEnabled = on;
+    if (!on) {
+        if (m_googleClient)
+            m_googleClient->cancel();
+        m_googleSuggestions.clear();
+        m_googleSuggestionsQuery.clear();
+    }
+    saveAndNotifySettings(false, false);
+    recomputeFilter(true);
+}
+
+void Backend::setGoogleSearchPrefix(const QString &prefix) {
+    if (!m_settings)
+        return;
+    const QString norm = LauncherSettings::normalizePrefix(prefix, QStringLiteral("gg"));
+    if (m_settings->settings().googleSearchPrefix == norm)
+        return;
+    m_settings->settings().googleSearchPrefix = norm;
+    saveAndNotifySettings(false, false);
+    recomputeFilter(true);
+}
+
+void Backend::setGoogleSuggestionsEnabled(bool on) {
+    if (!m_settings || m_settings->settings().googleSuggestionsEnabled == on)
+        return;
+    m_settings->settings().googleSuggestionsEnabled = on;
+    if (m_googleClient)
+        m_googleClient->cancel();
+    m_googleSuggestions.clear();
+    m_googleSuggestionsQuery.clear();
+    saveAndNotifySettings(false, false);
+    recomputeFilter(true);
+}
+
 void Backend::setAdaptiveRankingEnabled(bool on) {
     if (!m_settings || m_settings->settings().adaptiveRankingEnabled == on)
         return;
@@ -1380,6 +1486,16 @@ void Backend::enterEmojiMode() {
     setQuery(prefix + QLatin1Char(' '));
 }
 
+void Backend::enterGoogleMode() {
+    if (!m_settings || !m_settings->settings().googleSearchEnabled)
+        return;
+    const QString prefix = LauncherSettings::normalizePrefix(m_settings->settings().googleSearchPrefix, QStringLiteral("gg"));
+    closeSettings();
+    closeActions();
+    m_userMovedSelection = false;
+    setQuery(prefix + QLatin1Char(' '));
+}
+
 void Backend::setBrowserEnabled(const QString &browserId, bool enabled) {
     if (!m_settings)
         return;
@@ -1533,6 +1649,12 @@ void Backend::resetSettings() {
     if (!m_settings)
         return;
     m_settings->reset();
+    if (m_googleClient)
+        m_googleClient->cancel();
+    m_googleMode = false;
+    m_googleQuery.clear();
+    m_googleSuggestionsQuery.clear();
+    m_googleSuggestions.clear();
     if (m_mode == Mode::Live) {
         m_settings->save();
         m_rawBookmarksByBrowser.clear();
@@ -1544,6 +1666,7 @@ void Backend::resetSettings() {
             src.enabled = !m_settings->settings().disabledBrowsers.contains(src.id);
         rebuildBookmarkSourcesVariant();
         emit bookmarksChanged();
+        recomputeFilter(true);
     }
     emit settingsChanged();
     emit themeSettingChanged(m_settings->settings().themeId);
@@ -2280,6 +2403,8 @@ QString Backend::emptyMessage() const {
     }
     if (m_emojiMode)
         return QStringLiteral("No matching emojis");
+    if (m_googleMode)
+        return QStringLiteral("Type to search Google");
     if (m_mode == Mode::Live && !m_hyprland->available())
         return QStringLiteral("Window search unavailable");
     const QString trimmed = m_query.trimmed();
@@ -2333,14 +2458,18 @@ QString Backend::statsLine() const {
         .arg(m_maxKeyUs);
 }
 
-void Backend::recomputeFilter(bool preserveSelection, const QString &prevIdOverride) {
+void Backend::recomputeFilter(bool preserveSelection,
+                              const QString &prevIdOverride,
+                              bool allowGoogleRequest) {
     const QString prevId = prevIdOverride.isEmpty() ? selectedEntryId() : prevIdOverride;
-    const QString q = m_query.trimmed().toLower();
+    const QString rawTrimmed = m_query.trimmed();
+    const QString q = rawTrimmed.toLower();
 
     QString bookmarkSubQuery;
     QString fileSubQuery;
     QString clipSubQuery;
     QString emojiSubQuery;
+    QString googleSubQuery;
 
     const QString fPrefix = m_settings
         ? LauncherSettings::normalizePrefix(m_settings->settings().filePrefix, QStringLiteral("f"))
@@ -2351,6 +2480,9 @@ void Backend::recomputeFilter(bool preserveSelection, const QString &prevIdOverr
     const QString emPrefix = m_settings
         ? LauncherSettings::normalizePrefix(m_settings->settings().emojiPrefix, QStringLiteral("em"))
         : QStringLiteral("em");
+    const QString gPrefix = m_settings
+        ? LauncherSettings::normalizePrefix(m_settings->settings().googleSearchPrefix, QStringLiteral("gg"))
+        : QStringLiteral("gg");
 
     const bool bmMode = (m_mode == Mode::Live) && extractBookmarkQuery(q, &bookmarkSubQuery);
     const bool fMode = !bmMode && m_settings && m_settings->settings().fileSearchEnabled &&
@@ -2361,16 +2493,50 @@ void Backend::recomputeFilter(bool preserveSelection, const QString &prevIdOverr
                         extractPrefixQuery(q, cbPrefix, &clipSubQuery);
     const bool emMode = !bmMode && !fMode && !cbMode && (!m_settings || m_settings->settings().emojiEnabled) &&
                         extractPrefixQuery(q, emPrefix, &emojiSubQuery);
+    const bool gmMode = !bmMode && !fMode && !cbMode && !emMode && m_settings &&
+                        extractPrefixQueryPreserveCase(rawTrimmed, gPrefix, &googleSubQuery);
 
     if (m_clipboardMode && !cbMode)
         clearClipboardMemory();
+
+    if (!gmMode) {
+        if (m_googleClient && (m_googleMode || !m_googleSuggestions.isEmpty() ||
+                               !m_googleSuggestionsQuery.isEmpty())) {
+            m_googleClient->cancel();
+        }
+        m_googleQuery.clear();
+        m_googleSuggestions.clear();
+        m_googleSuggestionsQuery.clear();
+    }
 
     m_bookmarkMode = bmMode;
     m_fileMode = fMode;
     m_clipboardMode = cbMode;
     m_emojiMode = emMode;
+    m_googleMode = gmMode;
     m_emojiSearchActive = emMode && !emojiSubQuery.isEmpty();
     m_transientEntries.clear();
+
+    if (gmMode) {
+        m_googleQuery = googleSubQuery;
+        const bool enabled = m_settings && m_settings->settings().googleSearchEnabled;
+        const bool suggestionsOn = enabled && m_settings && m_settings->settings().googleSuggestionsEnabled;
+        if (!enabled || googleSubQuery.isEmpty() || !suggestionsOn) {
+            if (m_googleClient)
+                m_googleClient->cancel();
+            m_googleSuggestions.clear();
+            m_googleSuggestionsQuery.clear();
+        } else if (m_googleSuggestionsQuery != googleSubQuery) {
+            m_googleSuggestions.clear();
+            if (allowGoogleRequest) {
+                m_googleSuggestionsQuery = googleSubQuery;
+                if (m_googleClient)
+                    m_googleClient->request(googleSubQuery);
+            } else {
+                m_googleSuggestionsQuery.clear();
+            }
+        }
+    }
 
     struct Scored {
         int index;
@@ -2488,6 +2654,78 @@ void Backend::recomputeFilter(bool preserveSelection, const QString &prevIdOverr
             m_transientEntries.push_back(std::move(ee));
             matches.push_back({transBase + idx, 10000 - rank + usageBoost * 20});
         }
+    } else if (gmMode) {
+        if (!m_settings || !m_settings->settings().googleSearchEnabled) {
+            Entry optIn;
+            optIn.id = QStringLiteral("google:enable");
+            optIn.kind = QStringLiteral("GOOGLE");
+            optIn.badge = QStringLiteral("GG");
+            optIn.title = QStringLiteral("Google search is off");
+            optIn.subtitle = QStringLiteral("Press Enter to enable opt-in Google search & suggestions");
+            optIn.verb = QStringLiteral("Enable");
+            optIn.iconGlyph = QStringLiteral("\U000F0349"); // nf-md-magnify
+            optIn.sourcePriority = 520;
+            optIn.actions = {
+                {QStringLiteral("enable-google-search"), QStringLiteral("Enable Google search"),
+                 QStringLiteral("Opt-in to Google search & suggestions"), QStringLiteral("Enter"), {}, {}},
+                {QStringLiteral("open-settings"), QStringLiteral("Open Settings"),
+                 QStringLiteral("Configure Google search in Settings"), QStringLiteral("Alt+S"), {}, {}},
+            };
+            m_transientEntries.push_back(std::move(optIn));
+            matches.push_back({transBase, 5000});
+        } else if (!googleSubQuery.isEmpty()) {
+            auto googleEntry = [](const QString &searchText,
+                                  const QString &title,
+                                  const QString &subtitle,
+                                  bool direct) {
+                Entry ge;
+                if (direct) {
+                    ge.id = QStringLiteral("google:search");
+                } else {
+                    const QByteArray digest = QCryptographicHash::hash(
+                        searchText.toUtf8(), QCryptographicHash::Sha1).toHex().left(12);
+                    ge.id = QStringLiteral("google:s:%1").arg(QString::fromLatin1(digest));
+                }
+                ge.kind = QStringLiteral("GOOGLE");
+                ge.badge = QStringLiteral("GG");
+                ge.title = title;
+                ge.subtitle = subtitle;
+                ge.verb = QStringLiteral("Search");
+                ge.keywords = QStringLiteral("%1 google search web").arg(searchText);
+                ge.url = GoogleSearchClient::searchUrl(searchText).toString(QUrl::FullyEncoded);
+                ge.iconGlyph = QStringLiteral("\U000F0349"); // nf-md-magnify
+                ge.sourcePriority = 260;
+                ge.actions = {
+                    {QStringLiteral("open-google"),
+                     direct ? QStringLiteral("Search on Google")
+                            : QStringLiteral("Search Google for this suggestion"),
+                     direct ? QStringLiteral("Open in default browser") : searchText,
+                     QStringLiteral("Enter"), {}, {}},
+                    {QStringLiteral("copy-url"), QStringLiteral("Copy search URL"),
+                     ge.url, QStringLiteral("Alt+C"), {}, {}},
+                };
+                return ge;
+            };
+
+            const int directIdx = static_cast<int>(m_transientEntries.size());
+            m_transientEntries.push_back(googleEntry(
+                googleSubQuery,
+                QStringLiteral("Search Google for \"%1\"").arg(googleSubQuery),
+                QStringLiteral("Google search"),
+                true));
+            matches.push_back({transBase + directIdx, 200000});
+
+            int rank = 0;
+            for (const QString &suggestion : m_googleSuggestions) {
+                if (rank >= GoogleSearchClient::kMaxSuggestions)
+                    break;
+                const int idx = static_cast<int>(m_transientEntries.size());
+                m_transientEntries.push_back(googleEntry(
+                    suggestion, suggestion, QStringLiteral("Google suggestion"), false));
+                matches.push_back({transBase + idx, 100000 - rank});
+                ++rank;
+            }
+        }
     } else {
         // 0. Instant pinned Calculator row (pure C++ recursive descent, <10 us).
         if (!m_settings || m_settings->settings().calculatorEnabled) {
@@ -2561,10 +2799,10 @@ void Backend::recomputeFilter(bool preserveSelection, const QString &prevIdOverr
         }
     }
 
-    std::stable_sort(matches.begin(), matches.end(), [this, bmMode, fMode, cbMode, emMode, &bookmarkSubQuery](const Scored &a, const Scored &b) {
+    std::stable_sort(matches.begin(), matches.end(), [this, bmMode, fMode, cbMode, emMode, gmMode, &bookmarkSubQuery](const Scored &a, const Scored &b) {
         if (a.score != b.score)
             return a.score > b.score;
-        if ((bmMode && bookmarkSubQuery.isEmpty()) || fMode || cbMode || emMode)
+        if ((bmMode && bookmarkSubQuery.isEmpty()) || fMode || cbMode || emMode || gmMode)
             return a.index < b.index;
         const Entry *ea = entryAt(a.index);
         const Entry *eb = entryAt(b.index);
@@ -2574,7 +2812,7 @@ void Backend::recomputeFilter(bool preserveSelection, const QString &prevIdOverr
     });
 
     // Bound rendered list size so typing and scrolling remain instant.
-    const int maxRows = (bmMode || fMode || cbMode || emMode)
+    const int maxRows = (bmMode || fMode || cbMode || emMode || gmMode)
         ? 200
         : ((m_mode == Mode::Live && m_settings && q.isEmpty())
                ? std::max(5, m_settings->settings().maxVisibleResults)
@@ -2586,7 +2824,7 @@ void Backend::recomputeFilter(bool preserveSelection, const QString &prevIdOverr
     m_resultsVariant.clear();
     m_filtered.reserve(matches.size());
     m_resultsVariant.reserve(matches.size());
-    const bool groupHeaders = (q.isEmpty() || bmMode || fMode || cbMode || emMode);
+    const bool groupHeaders = (q.isEmpty() || bmMode || fMode || cbMode || emMode || gmMode);
     QString prevGroup;
     for (const Scored &m : matches) {
         const Entry *ep = entryAt(m.index);
@@ -2605,7 +2843,9 @@ void Backend::recomputeFilter(bool preserveSelection, const QString &prevIdOverr
                           ? QStringLiteral("CLIPBOARD · %1").arg(matches.size())
                           : (emMode
                                  ? QStringLiteral("EMOJIS · %1").arg(matches.size())
-                                 : groupDisplayLabel(e.kind))));
+                                 : (gmMode
+                                        ? QStringLiteral("GOOGLE · %1").arg(matches.size())
+                                        : groupDisplayLabel(e.kind)))));
         const bool showGroup = groupHeaders && (group != prevGroup);
         if (groupHeaders)
             prevGroup = group;
@@ -2613,7 +2853,9 @@ void Backend::recomputeFilter(bool preserveSelection, const QString &prevIdOverr
             ? QStringLiteral("ws %1").arg(e.workspaceId)
             : (e.kind == QStringLiteral("BOOKMARK")
                    ? e.browserId
-                   : (e.kind == QStringLiteral("CALC") ? QStringLiteral("calc") : QString()));
+                   : (e.kind == QStringLiteral("CALC")
+                          ? QStringLiteral("calc")
+                          : (e.kind == QStringLiteral("GOOGLE") ? QStringLiteral("google") : QString())));
         m_resultsVariant.push_back(QVariantMap{
             {QStringLiteral("id"), e.id},
             {QStringLiteral("kind"), e.kind},
@@ -2931,6 +3173,60 @@ bool Backend::executeAction(const Entry &entry, const ItemAction &action, bool i
         emit statusChanged();
         emit executed(m_lastOutcome);
         return false;
+    }
+
+    // Google search actions work in both Sample and Live modes.
+    if (action.id == QStringLiteral("enable-google-search")) {
+        closeActions();
+        setGoogleSearchEnabled(true);
+        m_lastStatus = QStringLiteral("Google search enabled");
+        m_lastOutcome = QStringLiteral("google:enable");
+        emit statusChanged();
+        emit executed(m_lastOutcome);
+        return false;
+    }
+    if (action.id == QStringLiteral("open-google")) {
+        if (!BookmarksImporter::isSafeHttpUrl(entry.url)) {
+            const QString msg = QStringLiteral("Blocked invalid Google search URL");
+            setStatusBanner(msg);
+            m_lastStatus = msg;
+            m_lastOutcome = QStringLiteral("error:%1").arg(entry.id);
+            emit statusChanged();
+            emit executed(m_lastOutcome);
+            return false;
+        }
+        m_lastOpenedUrl = entry.url;
+        m_lastOpenedBrowserId.clear();
+        if (!m_openUrlDisabledForTest) {
+            QString err;
+            if (!BookmarksImporter::openUrl(entry.url, {}, {}, &err)) {
+                const QString msg = err.isEmpty() ? QStringLiteral("Failed to open Google search") : err;
+                setStatusBanner(msg);
+                m_lastStatus = msg;
+                m_lastOutcome = QStringLiteral("error:%1").arg(entry.id);
+                emit statusChanged();
+                emit executed(m_lastOutcome);
+                return false;
+            }
+        }
+        m_hyprland->clearPreviousWindow();
+        m_lastStatus = QStringLiteral("Opened Google search");
+        m_lastOutcome = QStringLiteral("%1:open-google").arg(entry.id);
+        setStatusBanner({});
+        closeActions();
+        emit statusChanged();
+        emit executed(m_lastOutcome);
+        return true;
+    }
+    if (entry.kind == QLatin1String("GOOGLE") && action.id == QStringLiteral("copy-url")) {
+        if (auto *cb = QGuiApplication::clipboard())
+            cb->setText(entry.url);
+        m_lastStatus = QStringLiteral("Copied search URL");
+        m_lastOutcome = QStringLiteral("%1:copy-url").arg(entry.id);
+        closeActions();
+        emit statusChanged();
+        emit executed(m_lastOutcome);
+        return true;
     }
 
     if (m_mode == Mode::Sample) {
@@ -3392,6 +3688,12 @@ void Backend::resetForOpen() {
     m_actionSelected = 0;
     m_statusBanner.clear();
     clearClipboardMemory();
+    if (shouldClear) {
+        if (m_googleClient)
+            m_googleClient->cancel();
+        m_googleSuggestions.clear();
+        m_googleSuggestionsQuery.clear();
+    }
     if (m_mode == Mode::Live) {
         m_hyprland->capturePreviousWindow();
         refreshLiveState();

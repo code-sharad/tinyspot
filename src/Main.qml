@@ -147,7 +147,7 @@ Window {
                                  : (backend.clipboardMode ? "\u{F0147}"
                                     : (backend.emojiMode ? "\u{F01F5}" : "\u{F0349}")))
                         textFormat: Text.PlainText
-                        color: (backend.bookmarkMode || backend.fileMode || backend.clipboardMode || backend.emojiMode) ? theme.accent : theme.dim
+                        color: (backend.bookmarkMode || backend.fileMode || backend.clipboardMode || backend.emojiMode || backend.googleMode) ? theme.accent : theme.dim
                         font.family: theme.monoFontFamily
                         font.pixelSize: 17
                         Layout.alignment: Qt.AlignVCenter
@@ -219,7 +219,9 @@ Window {
                             visible: searchInput.text.length === 0
                             text: backend.actionsOpen
                                   ? "Filter actions..."
-                                  : "Search apps, windows, files, math, or commands"
+                                  : (backend.googleSearchEnabled
+                                     ? "Search apps, windows, files, math, or " + backend.googleSearchPrefix + " to Google"
+                                     : "Search apps, windows, files, math, or commands")
                             textFormat: Text.PlainText
                             color: theme.dim
                             font.family: theme.uiFontFamily
@@ -985,15 +987,17 @@ Window {
 
                         Text {
                             Layout.alignment: Qt.AlignHCenter
-                            text: backend.bookmarkMode
-                                  ? "Open Settings (Ctrl+,) to choose browsers or rescan"
-                                  : (backend.fileMode
-                                     ? "Open Settings (Ctrl+,) to configure indexed folders"
-                                     : (backend.clipboardMode
-                                        ? "Clipboard history reads Omarchy's local history on demand"
-                                        : (backend.windowsAvailable
-                                           ? "Try a shorter keyword or press Ctrl+U to clear"
-                                           : "Installed applications and system controls remain available")))
+                            text: backend.googleMode
+                                  ? "Suggestions load as you type; Enter opens Google"
+                                  : (backend.bookmarkMode
+                                     ? "Open Settings (Ctrl+,) to choose browsers or rescan"
+                                     : (backend.fileMode
+                                        ? "Open Settings (Ctrl+,) to configure indexed folders"
+                                        : (backend.clipboardMode
+                                           ? "Clipboard history reads Omarchy's local history on demand"
+                                           : (backend.windowsAvailable
+                                              ? "Try a shorter keyword or press Ctrl+U to clear"
+                                              : "Installed applications and system controls remain available"))))
                             textFormat: Text.PlainText
                             color: theme.dim
                             font.family: theme.uiFontFamily
@@ -1361,7 +1365,7 @@ Window {
 
                     // Subtle quick-mode hints when idle (files, emoji, clipboard, bookmarks)
                     RowLayout {
-                        visible: !backend.actionsOpen && backend.fileSearchEnabled && !backend.fileMode && !backend.emojiMode && !backend.bookmarkMode && !backend.clipboardMode && backend.lastStatus.length === 0
+                        visible: !backend.actionsOpen && backend.fileSearchEnabled && !backend.fileMode && !backend.emojiMode && !backend.bookmarkMode && !backend.clipboardMode && !backend.googleMode && backend.lastStatus.length === 0
                         spacing: 5
 
                         HoverHandler {
@@ -1386,7 +1390,7 @@ Window {
                     }
 
                     RowLayout {
-                        visible: !backend.actionsOpen && backend.emojiEnabled && !backend.emojiMode && !backend.fileMode && !backend.bookmarkMode && !backend.clipboardMode && backend.lastStatus.length === 0
+                        visible: !backend.actionsOpen && backend.emojiEnabled && !backend.emojiMode && !backend.fileMode && !backend.bookmarkMode && !backend.clipboardMode && !backend.googleMode && backend.lastStatus.length === 0
                         spacing: 5
 
                         HoverHandler {
@@ -1411,7 +1415,7 @@ Window {
                     }
 
                     RowLayout {
-                        visible: !backend.actionsOpen && backend.clipboardEnabled && !backend.clipboardMode && !backend.emojiMode && !backend.bookmarkMode && !backend.fileMode && backend.lastStatus.length === 0
+                        visible: !backend.actionsOpen && backend.clipboardEnabled && !backend.clipboardMode && !backend.emojiMode && !backend.bookmarkMode && !backend.fileMode && !backend.googleMode && backend.lastStatus.length === 0
                         spacing: 5
 
                         HoverHandler {
@@ -1436,7 +1440,7 @@ Window {
                     }
 
                     RowLayout {
-                        visible: !backend.actionsOpen && backend.bookmarksEnabled && !backend.bookmarkMode && !backend.emojiMode && !backend.fileMode && !backend.clipboardMode && backend.lastStatus.length === 0
+                        visible: !backend.actionsOpen && backend.bookmarksEnabled && !backend.bookmarkMode && !backend.emojiMode && !backend.fileMode && !backend.clipboardMode && !backend.googleMode && backend.lastStatus.length === 0
                         spacing: 5
 
                         HoverHandler {
@@ -1455,6 +1459,31 @@ Window {
                             text: "bookmarks"
                             textFormat: Text.PlainText
                             color: bmHintHover.hovered ? theme.foregroundBright : theme.dim
+                            font.family: theme.uiFontFamily
+                            font.pixelSize: 12
+                        }
+                    }
+
+                    RowLayout {
+                        visible: !backend.actionsOpen && backend.googleSearchEnabled && !backend.googleMode && !backend.emojiMode && !backend.fileMode && !backend.bookmarkMode && !backend.clipboardMode && backend.lastStatus.length === 0
+                        spacing: 5
+
+                        HoverHandler {
+                            id: googleHintHover
+                            cursorShape: Qt.PointingHandCursor
+                        }
+                        TapHandler {
+                            onTapped: {
+                                backend.enterGoogleMode()
+                                root.focusSearch()
+                            }
+                        }
+
+                        KeyCap { label: backend.googleSearchPrefix }
+                        Text {
+                            text: "google"
+                            textFormat: Text.PlainText
+                            color: googleHintHover.hovered ? theme.foregroundBright : theme.dim
                             font.family: theme.uiFontFamily
                             font.pixelSize: 12
                         }

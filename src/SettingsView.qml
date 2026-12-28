@@ -1093,6 +1093,7 @@ Item {
                                     { keys: backend.emojiPrefix + " <q>", desc: "Open emoji picker grid with labels" },
                                     { keys: backend.clipboardPrefix + " <q>", desc: "Browse Omarchy clipboard history (opt-in)" },
                                     { keys: backend.bookmarkPrefix + " <q>", desc: "Search imported browser bookmarks" },
+                                    { keys: backend.googleSearchPrefix + " <q>", desc: "Search Google with live suggestions (opt-in)" },
                                     { keys: "= <expr>", desc: "Evaluate math, percentages, bases, or units" },
                                     { keys: "Ctrl+K", desc: "Open actions drawer for selected item" },
                                     { keys: "Ctrl+,", desc: "Open or close Settings" },
@@ -1387,6 +1388,37 @@ Item {
                                 ActionChip { label: "cb"; active: backend.clipboardPrefix === "cb"; onClicked: backend.clipboardPrefix = "cb" }
                                 ActionChip { label: "clip"; active: backend.clipboardPrefix === "clip"; onClicked: backend.clipboardPrefix = "clip" }
                                 ActionChip { label: "v"; active: backend.clipboardPrefix === "v"; onClicked: backend.clipboardPrefix = "v" }
+                            }
+
+                            SectionLabel { label: "GOOGLE SEARCH (OPT-IN)" }
+
+                            SettingRow {
+                                title: "Enable Google search"
+                                description: "Type prefix + query to open google.com in your default browser; off by default"
+                                checked: backend.googleSearchEnabled
+                                onToggled: function(next) { backend.googleSearchEnabled = next }
+                            }
+
+                            SettingRow {
+                                title: "Show live suggestions"
+                                description: "Fetches Google autocomplete as you type; sends the typed query to Google"
+                                checked: backend.googleSuggestionsEnabled
+                                onToggled: function(next) { backend.googleSuggestionsEnabled = next }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 6
+                                Text {
+                                    text: "Prefix:"
+                                    textFormat: Text.PlainText
+                                    color: theme.dim
+                                    font.family: theme.uiFontFamily
+                                    font.pixelSize: 11
+                                }
+                                ActionChip { label: "gg"; active: backend.googleSearchPrefix === "gg"; onClicked: backend.googleSearchPrefix = "gg" }
+                                ActionChip { label: "g"; active: backend.googleSearchPrefix === "g"; onClicked: backend.googleSearchPrefix = "g" }
+                                ActionChip { label: "google"; active: backend.googleSearchPrefix === "google"; onClicked: backend.googleSearchPrefix = "google" }
                             }
                         }
 

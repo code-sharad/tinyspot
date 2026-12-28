@@ -21,6 +21,7 @@ Each row has a recognizable name, one useful clue such as a branch or folder, an
 | `Ctrl+Backspace` | Delete the preceding word in the query. |
 | `Ctrl+V` | Paste normalized text into the query. |
 | `<prefix> <query>` (default `br`) | Enter bookmark search mode across enabled Chromium/Gecko browsers (configurable prefix). |
+| `<prefix> <query>` (default `gg`, opt-in) | Search Google with live autocomplete suggestions; Enter opens the typed query or selected suggestion in the default browser. Typing `gg` while off shows an explicit opt-in row. |
 | `Escape` | Close Settings or the action drawer first, then dismiss the palette and restore focus. |
 
 A late result must never steal a manually selected row. If the target disappears, explain what changed and let the user choose again. Show “No matching windows” for a completed empty window search and “Window search unavailable” when the compositor connection is down.
@@ -36,6 +37,7 @@ A late result must never steal a manually selected row. If the target disappears
 | M2 | `12*84` | Display and copy the result | Parse bounded arithmetic locally |
 | M2 | `clip meeting` | Copy a previous text item | Opt-in history, explicit source, pause, delete or clear |
 | M2 *(implemented early)* | `br qt` | Open a matching deduplicated bookmark in default browser | Auto-discovers installed Chromium & Gecko browsers (plus Flatpak/Snap and custom paths); `Alt+O` opens in source browser; opt-out toggles in Settings |
+| M2 *(implemented early)* | `gg qt wayland` | Open Google results for the typed query or selected suggestion | Opt-in network source (off by default); live Google suggestions debounce, time out, cancel stale requests, and clear on hide; `Alt+C` copies the search URL; can disable suggestions separately |
 | M2 *(partial)* | `theme` | Browse built-in presets and installed Omarchy themes | Live picker & desktop apply (`omarchy-theme-set`) in Settings; cancel-rollback preview pending |
 | M2 | `wifi` | Open network controls | Show current state if available |
 | M2 *(partial)* | `Ctrl+,` / `settings` | Configure bookmarks, appearance, corner radius, enabled sources, and behavior | Reset defaults and diagnostics implemented; shortcut editor, ranking reset, and data deletion pending |

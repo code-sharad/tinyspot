@@ -220,6 +220,12 @@ bool SettingsStore::load(QString *errorOut) {
         s.emojiEnabled = root.value(QStringLiteral("emojiEnabled")).toBool(s.emojiEnabled);
     if (root.contains(QStringLiteral("emojiPrefix")))
         s.emojiPrefix = LauncherSettings::normalizePrefix(root.value(QStringLiteral("emojiPrefix")).toString(), QStringLiteral("em"));
+    if (root.contains(QStringLiteral("googleSearchEnabled")))
+        s.googleSearchEnabled = root.value(QStringLiteral("googleSearchEnabled")).toBool(s.googleSearchEnabled);
+    if (root.contains(QStringLiteral("googleSearchPrefix")))
+        s.googleSearchPrefix = LauncherSettings::normalizePrefix(root.value(QStringLiteral("googleSearchPrefix")).toString(), QStringLiteral("gg"));
+    if (root.contains(QStringLiteral("googleSuggestionsEnabled")))
+        s.googleSuggestionsEnabled = root.value(QStringLiteral("googleSuggestionsEnabled")).toBool(s.googleSuggestionsEnabled);
     if (root.contains(QStringLiteral("adaptiveRankingEnabled")))
         s.adaptiveRankingEnabled = root.value(QStringLiteral("adaptiveRankingEnabled")).toBool(s.adaptiveRankingEnabled);
 
@@ -307,6 +313,9 @@ bool SettingsStore::save(QString *errorOut) const {
     root.insert(QStringLiteral("clipboardPrefix"), LauncherSettings::normalizePrefix(m_settings.clipboardPrefix, QStringLiteral("cb")));
     root.insert(QStringLiteral("emojiEnabled"), m_settings.emojiEnabled);
     root.insert(QStringLiteral("emojiPrefix"), LauncherSettings::normalizePrefix(m_settings.emojiPrefix, QStringLiteral("em")));
+    root.insert(QStringLiteral("googleSearchEnabled"), m_settings.googleSearchEnabled);
+    root.insert(QStringLiteral("googleSearchPrefix"), LauncherSettings::normalizePrefix(m_settings.googleSearchPrefix, QStringLiteral("gg")));
+    root.insert(QStringLiteral("googleSuggestionsEnabled"), m_settings.googleSuggestionsEnabled);
     root.insert(QStringLiteral("adaptiveRankingEnabled"), m_settings.adaptiveRankingEnabled);
 
     root.insert(QStringLiteral("themeId"), isSafeThemeId(m_settings.themeId) ? m_settings.themeId : QStringLiteral("system"));
@@ -368,6 +377,7 @@ void SettingsStore::setSettings(const LauncherSettings &settings) {
     m_settings.filePrefix = LauncherSettings::normalizePrefix(m_settings.filePrefix, QStringLiteral("f"));
     m_settings.clipboardPrefix = LauncherSettings::normalizePrefix(m_settings.clipboardPrefix, QStringLiteral("cb"));
     m_settings.emojiPrefix = LauncherSettings::normalizePrefix(m_settings.emojiPrefix, QStringLiteral("em"));
+    m_settings.googleSearchPrefix = LauncherSettings::normalizePrefix(m_settings.googleSearchPrefix, QStringLiteral("gg"));
     m_settings.cornerRadiusOverride = m_settings.cornerRadiusOverride < 0
         ? -1
         : std::clamp(m_settings.cornerRadiusOverride, 0, 16);
