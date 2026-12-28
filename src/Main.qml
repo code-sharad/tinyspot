@@ -7,7 +7,7 @@ import "icons.js" as Icons
 // Geometry, type scale and the monochrome alpha ramp mirror Tinycast's design
 // system (docs/TINYCAST-UI.md): a translucent scrim over compositor blur, a
 // borderless search header, floating list rows that dissolve at the bars, and
-// a glass footer capsule carrying the primary action.
+// a glass footer Actions capsule and a rounded-square menu button.
 Window {
     id: root
     width: 750
@@ -349,36 +349,6 @@ Window {
             return calcUnitLabel(m[1])
         const clean = String(detail || "").split(" \u00B7 ")[0]
         return clean.length > 0 ? root.sectionTitle(clean) : "Result"
-    }
-
-    function primaryActionLabel() {
-        if (backend.actionsOpen)
-            return "Run Action"
-        const verb = backend.selectedEntryVerb.length > 0 ? backend.selectedEntryVerb : "Open"
-        const v = capitalize(verb)
-        if (backend.resultCount === 0)
-            return v
-        const kind = backend.selectedEntryKind
-        const rawTitle = backend.selectedEntryTitle
-        const shortTitle = rawTitle.split(" \u00B7 ")[0]
-        if (kind === "OMARCHY" || kind === "LAUNCHER") {
-            if (shortTitle.length > 0)
-                return v + " " + shortTitle
-            return v
-        }
-        const nouns = {
-            WORKTREE: "Worktree",
-            WINDOW: "Window",
-            TERMINAL: "Terminal",
-            APP: "Application",
-            BOOKMARK: "Bookmark",
-            FILE: "File",
-            CLIP: "Clipboard",
-            EMOJI: "Emoji",
-            GOOGLE: "Search"
-        }
-        const noun = nouns[kind] || ""
-        return noun.length > 0 ? v + " " + noun : v
     }
 
     function searchPlaceholder() {
@@ -844,6 +814,21 @@ Window {
             } else if (backend.statusBanner.length === 0 && backend.lastStatus.length === 0) {
                 root.hudMessage = ""
             }
+        }
+        function onPanelVisibleChanged() {
+            if (backend.panelVisible)
+                return
+            // Hiding the palette should not preserve transient in-window menus
+            // or HUD/scroll state for the next open.
+            root.appMenuOpen = false
+            root.emojiMenuOpen = false
+            root.appMenuQuery = ""
+            root.emojiMenuQuery = ""
+            root.appMenuSelected = 0
+            root.emojiMenuSelected = 0
+            root.hudMessage = ""
+            root.scrollThumbActive = false
+            root.emojiScrollActive = false
         }
     }
 
@@ -1718,7 +1703,7 @@ Window {
         visible: !backend.settingsOpen
         z: 20
 
-        // Menu circle (matches Tinycast's two-bar glyph).
+        // Menu button (rounded square with Tinycast's two-bar glyph).
         Rectangle {
             id: menuCircle
             objectName: "launcherMenuButton"
@@ -1726,7 +1711,7 @@ Window {
             y: 8
             width: root.menuButtonSize
             height: root.menuButtonSize
-            radius: width / 2
+            radius: 10
             color: theme.tinyGlassFill
             border.color: theme.tinyGlassBorder
             border.width: 1
@@ -1769,7 +1754,7 @@ Window {
             }
         }
 
-        // Glass action capsule: primary action + Actions.
+        // Glass action capsule: Actions.
         Rectangle {
             id: actionCapsule
             visible: backend.resultCount > 0
@@ -1787,47 +1772,6 @@ Window {
                 id: capsuleContent
                 anchors.centerIn: parent
                 spacing: 2
-
-                Rectangle {
-                    id: primaryButton
-                    height: 28
-                    width: primaryContent.implicitWidth + 16
-                    radius: 14
-                    color: primaryHover.hovered ? theme.tinyHover : "transparent"
-
-                    Accessible.role: Accessible.Button
-                    Accessible.name: root.primaryActionLabel()
-                    Accessible.onPressAction: backend.activate()
-
-                    HoverHandler {
-                        id: primaryHover
-                        cursorShape: Qt.PointingHandCursor
-                    }
-                    TapHandler {
-                        gesturePolicy: TapHandler.WithinBounds
-                        onTapped: backend.activate()
-                    }
-
-                    Row {
-                        id: primaryContent
-                        anchors.centerIn: parent
-                        spacing: 6
-
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: root.primaryActionLabel()
-                            textFormat: Text.PlainText
-                            color: theme.tinyTextPrimary
-                            font.family: theme.uiFontFamily
-                            font.pixelSize: 12
-                            font.weight: Font.Medium
-                        }
-                        KeyCap {
-                            anchors.verticalCenter: parent.verticalCenter
-                            label: "\u21B5"
-                        }
-                    }
-                }
 
                 Rectangle {
                     id: actionsButton

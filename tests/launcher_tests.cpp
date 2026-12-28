@@ -422,6 +422,16 @@ private slots:
         win->resize(750, 475);
         QTRY_COMPARE(win->height(), 475);
 
+        // Hiding the palette clears transient in-window menus for the next open.
+        backend.setPanelVisible(true);
+        clickItemCenter(menuButton);
+        QTRY_VERIFY(win->property("appMenuOpen").toBool());
+        QTRY_VERIFY(appPopover->isVisible());
+        backend.setPanelVisible(false);
+        QTRY_VERIFY(!win->property("appMenuOpen").toBool());
+        QTRY_VERIFY(!appPopover->isVisible());
+        backend.setPanelVisible(true);
+
         // Emoji header dropdown opens its category popover with search focus.
         backend.setQuery(QStringLiteral("em "));
         QTRY_VERIFY(backend.emojiMode());
