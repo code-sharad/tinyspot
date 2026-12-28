@@ -1516,50 +1516,10 @@ Window {
             opacity: (root.scrollThumbActive || resultScrollThumb.dragging) ? 0.42 : 0.0
         }
 
-        // Emoji section header (shared header grammar, count trails the title).
-        Item {
-            id: emojiSectionHeader
-            visible: root.emojiGridMode && backend.resultCount > 0
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.topMargin: root.headerExtent
-            anchors.leftMargin: root.emojiGridInset
-            anchors.rightMargin: root.emojiGridInset
-            height: 30
-
-            Row {
-                anchors.left: parent.left
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: 8
-                spacing: 6
-
-                Text {
-                    objectName: "emojiSectionTitle"
-                    height: root.sectionLineHeight
-                    verticalAlignment: Text.AlignVCenter
-                    text: backend.emojiSearchActive ? "Results" : backend.emojiCategoryTitle
-                    textFormat: Text.PlainText
-                    color: theme.uiTextSecondary
-                    font.family: theme.uiFontFamily
-                    font.pixelSize: 11
-                    font.weight: Font.Medium
-                }
-                Text {
-                    height: root.sectionLineHeight
-                    verticalAlignment: Text.AlignVCenter
-                    text: String(backend.resultCount)
-                    textFormat: Text.PlainText
-                    color: theme.uiTextTertiary
-                    font.family: theme.uiFontFamily
-                    font.pixelSize: 11
-                    font.weight: Font.Medium
-                }
-            }
-        }
-
-        // Emoji grid: square tonal tiles with a bright selection ring.
-        GridView {
+        // Grouped emoji grid: clean inline category headers above 8-column sections.
+        // Using a Flickable + Column keeps contentHeight/originY exact so section jumps,
+        // scrollbar clamping, atYEnd and edge fades are deterministic across all categories.
+        Flickable {
             id: emojiGrid
             objectName: "emojiGrid"
             Accessible.name: "Emoji grid"
@@ -1587,6 +1547,8 @@ Window {
             WheelScroll { flickable: emojiGrid }
 
             onContentYChanged: {
+                emojiTooltipTimer.stop()
+                emojiGrid.tooltipVisible = false
                 if (root.scrollReady) {
                     root.emojiScrollActive = true
                     emojiScrollThumbTimer.restart()
@@ -1594,6 +1556,7 @@ Window {
                 }
             }
             onMovementStarted: {
+                emojiGrid.clearHover()
                 if (root.scrollReady) {
                     root.emojiScrollActive = true
                     emojiScrollThumbTimer.restart()
@@ -1603,11 +1566,52 @@ Window {
             property int hoveredIndex: -1
             property string hoveredGlyph: ""
             property string hoveredLabel: ""
+            property Item hoveredCellItem: null
+            property bool tooltipVisible: false
+            property real tooltipCenterX: 0
+            property real tooltipTileTop: 0
+            property real tooltipTileBottom: 0
+
+            Timer {
+                id: emojiTooltipTimer
+                objectName: "emojiTooltipTimer"
+                interval: 1000
+                repeat: false
+                onTriggered: {
+                    if (!root.emojiGridMode || root.anyMenuOpen || root.emojiJumping
+                            || backend.settingsOpen || backend.onboardingOpen
+                            || !emojiGrid.hoveredCellItem || emojiGrid.hoveredLabel.length === 0) {
+                        return
+                    }
+                    const tileW = emojiGrid.hoveredCellItem.width - root.emojiSpacing
+                    const tileH = emojiGrid.hoveredCellItem.height - root.emojiSpacing
+                    const topLeft = emojiGrid.hoveredCellItem.mapToItem(emojiTooltipLayer, 0, 0)
+                    emojiGrid.tooltipCenterX = topLeft.x + tileW / 2
+                    emojiGrid.tooltipTileTop = topLeft.y
+                    emojiGrid.tooltipTileBottom = topLeft.y + tileH
+                    emojiGrid.tooltipVisible = true
+                }
+            }
 
             function clearHover() {
+                emojiTooltipTimer.stop()
+                tooltipVisible = false
+                hoveredCellItem = null
                 hoveredIndex = -1
                 hoveredGlyph = ""
                 hoveredLabel = ""
+            }
+
+            Connections {
+                target: root
+                function onAnyMenuOpenChanged() {
+                    if (root.anyMenuOpen)
+                        emojiGrid.clearHover()
+                }
+                function onEmojiGridModeChanged() {
+                    if (!root.emojiGridMode)
+                        emojiGrid.clearHover()
+                }
             }
 
             Connections {
@@ -1616,9 +1620,12 @@ Window {
                     emojiGrid.clearHover()
                 }
                 function onSelectionChanged() {
+                    emojiTooltipTimer.stop()
+                    emojiGrid.tooltipVisible = false
                     root.syncEmojiSelectionVisible()
                 }
                 function onEmojiCategoryJumpRequested(category) {
+                    emojiGrid.clearHover()
                     root.jumpEmojiGridToCategory(category)
                 }
             }
@@ -1741,17 +1748,23 @@ Window {
                                         id: emHover
                                         cursorShape: Qt.PointingHandCursor
                                         onHoveredChanged: {
-                                            if (hovered && !root.emojiJumping) {
+                                            if (hovered && !root.emojiJumping && !root.anyMenuOpen) {
                                                 emojiGrid.hoveredIndex = emojiCell.resultIndex
                                                 emojiGrid.hoveredGlyph = emojiCell.modelData.icon
                                                 emojiGrid.hoveredLabel = emojiCell.modelData.primaryTitle
+                                                emojiGrid.hoveredCellItem = emojiCell
+                                                emojiGrid.tooltipVisible = false
+                                                emojiTooltipTimer.restart()
                                             } else if (emojiGrid.hoveredIndex === emojiCell.resultIndex) {
                                                 emojiGrid.clearHover()
                                             }
                                         }
                                     }
                                     TapHandler {
-                                        onTapped: backend.activateIndex(emojiCell.resultIndex)
+                                        onTapped: {
+                                            emojiGrid.clearHover()
+                                            backend.activateIndex(emojiCell.resultIndex)
+                                        }
                                     }
 
                                     Text {
@@ -2992,6 +3005,72 @@ Window {
                 color: theme.uiTextTertiary
                 font.family: theme.uiFontFamily
                 font.pixelSize: 13
+            }
+        }
+    }
+
+    // ── Emoji hover tooltip (Variant A · Minimal Pill) ─────────────────
+
+    Item {
+        id: emojiTooltipLayer
+        anchors.fill: parent
+        z: 45
+        visible: true
+
+        Rectangle {
+            id: emojiHoverTooltip
+            objectName: "emojiHoverTooltip"
+            readonly property bool showBelow: (emojiGrid.tooltipTileTop - height - 9) < root.headerExtent
+            visible: emojiGrid.tooltipVisible && root.emojiGridMode
+                     && !root.anyMenuOpen && !backend.settingsOpen && !backend.onboardingOpen
+                     && emojiGrid.hoveredLabel.length > 0
+            width: emojiTooltipText.implicitWidth + 20
+            height: emojiTooltipText.implicitHeight + 10
+            radius: 8
+            x: Math.max(8, Math.min(parent.width - width - 8, emojiGrid.tooltipCenterX - width / 2))
+            y: showBelow
+               ? (emojiGrid.tooltipTileBottom + 9)
+               : (emojiGrid.tooltipTileTop - height - 9)
+            color: Qt.alpha(theme.uiPopoverBackground, 1)
+            border.width: 1
+            border.color: theme.uiPopoverBorder
+
+            Rectangle {
+                id: emojiTooltipArrow
+                width: 8
+                height: 8
+                rotation: 45
+                color: emojiHoverTooltip.color
+                border.width: 1
+                border.color: emojiHoverTooltip.border.color
+                x: Math.max(emojiHoverTooltip.radius + 2,
+                            Math.min(emojiHoverTooltip.width - emojiHoverTooltip.radius - 10,
+                                     emojiGrid.tooltipCenterX - emojiHoverTooltip.x - 4))
+                y: emojiHoverTooltip.showBelow ? -4 : (emojiHoverTooltip.height - 4)
+                z: -1
+            }
+
+            // Cover the rotated square's inner seam so the arrow merges cleanly with the pill.
+            Rectangle {
+                x: emojiTooltipArrow.x - 2
+                y: emojiHoverTooltip.showBelow ? 1 : (emojiHoverTooltip.height - 6)
+                width: 12
+                height: 5
+                color: emojiHoverTooltip.color
+            }
+
+            Text {
+                id: emojiTooltipText
+                objectName: "emojiHoverTooltipText"
+                anchors.centerIn: parent
+                text: emojiGrid.hoveredLabel
+                textFormat: Text.PlainText
+                color: theme.uiTextPrimary
+                font.family: theme.uiFontFamily
+                font.pixelSize: 12
+                font.weight: Font.Medium
+                font.letterSpacing: -0.1
+                Accessible.ignored: true
             }
         }
     }

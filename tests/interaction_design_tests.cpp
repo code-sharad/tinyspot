@@ -1033,6 +1033,75 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!statusNote->isVisible(), 4000);
         QCOMPARE(g_qmlWarnings, 0);
     }
+
+    void emojiHoverTooltipAppearsAfterDelayAndCancels() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        Theme theme(dir.filePath(QStringLiteral("missing.toml")));
+        theme.setThemeSelection(QStringLiteral("t3-dark"));
+        Backend backend;
+
+        g_qmlWarnings = 0;
+        g_prevHandler = qInstallMessageHandler(warningCounter);
+        auto restoreHandler = qScopeGuard([&]() { qInstallMessageHandler(g_prevHandler); });
+
+        QQmlApplicationEngine engine;
+        installIconImageProvider(engine);
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *win = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+        QVERIFY(win != nullptr);
+        win->show();
+        QVERIFY(QTest::qWaitForWindowExposed(win));
+
+        backend.setQuery(QStringLiteral("em "));
+        QTRY_VERIFY(backend.emojiMode());
+        auto *grid = win->findChild<QQuickItem *>(QStringLiteral("emojiGrid"));
+        auto *tooltip = win->findChild<QQuickItem *>(QStringLiteral("emojiHoverTooltip"));
+        auto *tooltipText = win->findChild<QQuickItem *>(QStringLiteral("emojiHoverTooltipText"));
+        auto *timer = win->findChild<QObject *>(QStringLiteral("emojiTooltipTimer"));
+        QVERIFY(grid != nullptr);
+        QVERIFY(tooltip != nullptr);
+        QVERIFY(tooltipText != nullptr);
+        QVERIFY(timer != nullptr);
+        QCOMPARE(timer->property("interval").toInt(), 1000);
+        QCOMPARE(tooltip->property("color").value<QColor>().alpha(), 255);
+        QTRY_VERIFY(grid->isVisible() && grid->width() > 0 && grid->height() > 0);
+
+        // Hover row 2, col 3 so the tooltip has room to sit above the tile.
+        const qreal cellW = grid->width() / backend.emojiGridColumns();
+        const QPointF cellCenter(cellW * 3.5, 20 + cellW * 1.5);
+        const QPoint hoverPt = grid->mapToScene(cellCenter).toPoint();
+        QTest::mouseMove(win, hoverPt);
+        QTRY_VERIFY(grid->property("hoveredIndex").toInt() == backend.emojiGridColumns() + 3);
+        QVERIFY(!tooltip->isVisible());
+
+        // Tooltip appears after ~1 s with the hovered emoji's label, above the tile.
+        QTRY_VERIFY_WITH_TIMEOUT(tooltip->isVisible(), 2000);
+        const QString expectedLabel =
+            backend.results().at(backend.emojiGridColumns() + 3).toMap().value(QStringLiteral("title")).toString();
+        QCOMPARE(tooltipText->property("text").toString(), expectedLabel);
+        QVERIFY(tooltip->y() + tooltip->height() < hoverPt.y());
+
+        // Scrolling hides the tooltip immediately.
+        grid->setProperty("contentY", 24.0);
+        QTRY_VERIFY(!tooltip->isVisible());
+
+        // Hovering row 1 (near the header) flips the tooltip below the tile.
+        grid->setProperty("contentY", 0.0);
+        QTRY_VERIFY(grid->property("atYBeginning").toBool());
+        const QPoint topRowPt = grid->mapToScene(QPointF(cellW * 1.5, 20 + cellW * 0.5)).toPoint();
+        QTest::mouseMove(win, topRowPt);
+        QTRY_VERIFY_WITH_TIMEOUT(tooltip->isVisible(), 2000);
+        QVERIFY(tooltip->y() > topRowPt.y());
+
+        // Moving away hides the tooltip immediately.
+        QTest::mouseMove(win, QPoint(5, 5));
+        QTRY_VERIFY(!tooltip->isVisible());
+        QCOMPARE(g_qmlWarnings, 0);
+    }
 };
 
 QTEST_MAIN(InteractionDesignTests)

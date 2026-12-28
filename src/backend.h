@@ -396,6 +396,8 @@ signals:
     void cornerRadiusSettingChanged(int r);
     void closeOnBlurChanged(bool enabled);
     void selectionChanged();
+    void emojiCategoryChanged();
+    void emojiCategoryJumpRequested(const QString &category);
     void resultsChanged();
     void actionsChanged();
     void previewChanged();
