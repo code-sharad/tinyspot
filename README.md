@@ -48,14 +48,15 @@ You have two branches of Atlas open, each in a different editor window. Press th
 | [Roadmap](docs/ROADMAP.md) | Milestones, acceptance checks and the first engineering tasks |
 | [Phase changelogs](docs/phases/README.md) | Per-phase context logs, decisions, files touched and verification results |
 | [UI stack decision](docs/BLOOD-WAYLAND.md) | Why we benchmarked Blood, GTK4, and Qt Quick and moved to Qt Quick + `layer-shell-qt` |
-| [ReUI design system](docs/REUI-DESIGN.md) | Full reui.io UI analysis (palette, typography, radius, spacing, motion, components) and the built-in ReUI Light/Dark launcher themes |
+| [Tinycast UI/UX profile](docs/TINYCAST-UI.md) | Current palette and Settings design: geometry, monochrome alpha ramp, popovers, calculator card, emoji grid and interaction mapping |
+| [ReUI design system](docs/REUI-DESIGN.md) | Historical reui.io UI analysis (palette, typography, radius, spacing, motion, components) and the built-in ReUI Light/Dark themes |
 | [T3 Code UI/UX checklist](docs/T3-UI-CHECKLIST.md) | T3 Code design principles, the built-in **T3 Code Dark** theme palette, and concrete interaction/accessibility checks for `Main.qml` and `SettingsView.qml` |
 | [Architecture](docs/ARCHITECTURE.md) | Search, ranking, project identity, data boundaries and extensions |
 | [Performance](docs/PERFORMANCE.md) | Latency and memory goals, head-to-head toolkit benchmarks and Hyprland results |
 
 ## Decisions so far
 
-- **Chosen** — Omarchy first, native Wayland UI in **C++20 / Qt Quick + `layer-shell-qt`**, `QT_QUICK_BACKEND=software` by default (with `--backend gpu` option), single-process C++ core with live Omarchy theme following and presets (`system`/`dark`/`light`/`reui`/`reui-dark`/`t3-dark` + installed Omarchy themes) unified on the T3 layout with frosted-glass tokens, local search (apps/windows/worktrees/files/calculator/bookmarks/emoji/opt-in clipboard/opt-in Google), adaptive ranking, multi-browser bookmarks (with dynamic `libsqlite3` loading for Gecko profiles), allowlisted Omarchy/power controls, a lightweight `Qt6::DBus` tray icon, and a high performance bar.
+- **Chosen** — Omarchy first, native Wayland UI in **C++20 / Qt Quick + `layer-shell-qt`**, `QT_QUICK_BACKEND=software` by default (with `--backend gpu` option), single-process C++ core with live Omarchy theme following and presets (`system`/`dark`/`light`/`reui`/`reui-dark`/`t3-dark` + installed Omarchy themes) unified on the Tinycast floating-palette layout (`750×475`, glass popovers, lead card, emoji grid, grouped Settings), local search (apps/windows/worktrees/files/calculator/bookmarks/emoji/opt-in clipboard/opt-in Google), adaptive ranking, multi-browser bookmarks (with dynamic `libsqlite3` loading for Gecko profiles), allowlisted Omarchy/power controls, a lightweight `Qt6::DBus` tray icon, and a high performance bar.
 - **Archived** — The original Blood `0.0.24` M0 prototype lives in [`experiments/blood-m0/`](experiments/blood-m0/) for reference.
 - **Proposed** — Split out a separate Rust search service only if benchmarks justify the IPC boundary.
 - **Open** — Product name, license, first supported editor and terminal pair for M3 auto-discovery, and exact public launch scope.

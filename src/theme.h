@@ -68,6 +68,41 @@ class Theme : public QObject {
     Q_PROPERTY(QVariantList availableThemes READ availableThemes NOTIFY availableThemesChanged)
     Q_PROPERTY(QVariantMap colors READ colors NOTIFY changed)
 
+    // Tinycast palette: monochrome alpha-ramp tokens over the compositor blur.
+    Q_PROPERTY(QColor tinyScrim READ tinyScrim NOTIFY changed)
+    Q_PROPERTY(QColor tinyTextPrimary READ tinyTextPrimary NOTIFY changed)
+    Q_PROPERTY(QColor tinyTextSecondary READ tinyTextSecondary NOTIFY changed)
+    Q_PROPERTY(QColor tinyTextTertiary READ tinyTextTertiary NOTIFY changed)
+    Q_PROPERTY(QColor tinySelection READ tinySelection NOTIFY changed)
+    Q_PROPERTY(QColor tinyHover READ tinyHover NOTIFY changed)
+    Q_PROPERTY(QColor tinyMenuHover READ tinyMenuHover NOTIFY changed)
+    Q_PROPERTY(QColor tinySeparator READ tinySeparator NOTIFY changed)
+    Q_PROPERTY(QColor tinyControlSurface READ tinyControlSurface NOTIFY changed)
+    Q_PROPERTY(QColor tinyControlHover READ tinyControlHover NOTIFY changed)
+    Q_PROPERTY(QColor tinyControlPressed READ tinyControlPressed NOTIFY changed)
+    Q_PROPERTY(QColor tinyControlBorder READ tinyControlBorder NOTIFY changed)
+    Q_PROPERTY(QColor tinyCardFill READ tinyCardFill NOTIFY changed)
+    Q_PROPERTY(QColor tinyCardStroke READ tinyCardStroke NOTIFY changed)
+    Q_PROPERTY(QColor tinyIconPlaceholder READ tinyIconPlaceholder NOTIFY changed)
+    Q_PROPERTY(QColor tinyGlassFill READ tinyGlassFill NOTIFY changed)
+    Q_PROPERTY(QColor tinyGlassBorder READ tinyGlassBorder NOTIFY changed)
+    Q_PROPERTY(QColor tinyGlassHighlight READ tinyGlassHighlight NOTIFY changed)
+    Q_PROPERTY(QColor tinyMenuBackground READ tinyMenuBackground NOTIFY changed)
+    Q_PROPERTY(QColor tinyMenuBorder READ tinyMenuBorder NOTIFY changed)
+    Q_PROPERTY(QColor tinyEmojiCell READ tinyEmojiCell NOTIFY changed)
+    Q_PROPERTY(QColor tinyEmojiHoverBorder READ tinyEmojiHoverBorder NOTIFY changed)
+    Q_PROPERTY(QColor tinyEmojiSelectionBorder READ tinyEmojiSelectionBorder NOTIFY changed)
+    Q_PROPERTY(QColor tinyEmojiInnerBorder READ tinyEmojiInnerBorder NOTIFY changed)
+    Q_PROPERTY(QColor tinyAccent READ tinyAccent NOTIFY changed)
+    Q_PROPERTY(QColor tinyDanger READ tinyDanger NOTIFY changed)
+    Q_PROPERTY(QColor tinySettingsBackground READ tinySettingsBackground NOTIFY changed)
+    Q_PROPERTY(QColor tinySettingsSidebar READ tinySettingsSidebar NOTIFY changed)
+    Q_PROPERTY(QColor tinySettingsCard READ tinySettingsCard NOTIFY changed)
+    Q_PROPERTY(QColor tinySettingsCardStroke READ tinySettingsCardStroke NOTIFY changed)
+    Q_PROPERTY(QColor tinySettingsSidebarSelection READ tinySettingsSidebarSelection NOTIFY changed)
+    Q_PROPERTY(QColor tinySettingsRowHover READ tinySettingsRowHover NOTIFY changed)
+    Q_PROPERTY(QColor tinySettingsControl READ tinySettingsControl NOTIFY changed)
+
 public:
     explicit Theme(const QString &themeFileOverride = {}, QObject *parent = nullptr);
     ~Theme() override;
@@ -116,6 +151,40 @@ public:
     QVariantList availableThemes() const { return m_availableThemesVariant; }
     QVariantMap colors() const { return m_colors; }
 
+    QColor tinyScrim() const { return m_tinyScrim; }
+    QColor tinyTextPrimary() const { return m_tinyTextPrimary; }
+    QColor tinyTextSecondary() const { return m_tinyTextSecondary; }
+    QColor tinyTextTertiary() const { return m_tinyTextTertiary; }
+    QColor tinySelection() const { return m_tinySelection; }
+    QColor tinyHover() const { return m_tinyHover; }
+    QColor tinyMenuHover() const { return m_tinyMenuHover; }
+    QColor tinySeparator() const { return m_tinySeparator; }
+    QColor tinyControlSurface() const { return m_tinyControlSurface; }
+    QColor tinyControlHover() const { return m_tinyControlHover; }
+    QColor tinyControlPressed() const { return m_tinyControlPressed; }
+    QColor tinyControlBorder() const { return m_tinyControlBorder; }
+    QColor tinyCardFill() const { return m_tinyCardFill; }
+    QColor tinyCardStroke() const { return m_tinyCardStroke; }
+    QColor tinyIconPlaceholder() const { return m_tinyIconPlaceholder; }
+    QColor tinyGlassFill() const { return m_tinyGlassFill; }
+    QColor tinyGlassBorder() const { return m_tinyGlassBorder; }
+    QColor tinyGlassHighlight() const { return m_tinyGlassHighlight; }
+    QColor tinyMenuBackground() const { return m_tinyMenuBackground; }
+    QColor tinyMenuBorder() const { return m_tinyMenuBorder; }
+    QColor tinyEmojiCell() const { return m_tinyEmojiCell; }
+    QColor tinyEmojiHoverBorder() const { return m_tinyEmojiHoverBorder; }
+    QColor tinyEmojiSelectionBorder() const { return m_tinyEmojiSelectionBorder; }
+    QColor tinyEmojiInnerBorder() const { return m_tinyEmojiInnerBorder; }
+    QColor tinyAccent() const { return m_tinyAccent; }
+    QColor tinyDanger() const { return m_tinyDanger; }
+    QColor tinySettingsBackground() const { return m_tinySettingsBackground; }
+    QColor tinySettingsSidebar() const { return m_tinySettingsSidebar; }
+    QColor tinySettingsCard() const { return m_tinySettingsCard; }
+    QColor tinySettingsCardStroke() const { return m_tinySettingsCardStroke; }
+    QColor tinySettingsSidebarSelection() const { return m_tinySettingsSidebarSelection; }
+    QColor tinySettingsRowHover() const { return m_tinySettingsRowHover; }
+    QColor tinySettingsControl() const { return m_tinySettingsControl; }
+
     Q_INVOKABLE void setThemeSelection(const QString &themeId);
     Q_INVOKABLE void setRadiusOverride(int r);
     Q_INVOKABLE void refreshAvailableThemes();
@@ -132,6 +201,7 @@ signals:
 
 private:
     void reloadColors();
+    void applyTinyTokens();
     void applyReuiPalette(bool dark);
     void applyT3DarkPalette();
     void applyPalette(const QVariantMap &parsed, const QColor &fallbackBg, const QColor &fallbackFg, const QColor &fallbackAccent, bool forceLightValid = false, bool forceLight = false);
@@ -199,4 +269,38 @@ private:
     bool m_t3 = false;
     int m_radius = 12;
     QVariantMap m_colors;
+
+    QColor m_tinyScrim;
+    QColor m_tinyTextPrimary;
+    QColor m_tinyTextSecondary;
+    QColor m_tinyTextTertiary;
+    QColor m_tinySelection;
+    QColor m_tinyHover;
+    QColor m_tinyMenuHover;
+    QColor m_tinySeparator;
+    QColor m_tinyControlSurface;
+    QColor m_tinyControlHover;
+    QColor m_tinyControlPressed;
+    QColor m_tinyControlBorder;
+    QColor m_tinyCardFill;
+    QColor m_tinyCardStroke;
+    QColor m_tinyIconPlaceholder;
+    QColor m_tinyGlassFill;
+    QColor m_tinyGlassBorder;
+    QColor m_tinyGlassHighlight;
+    QColor m_tinyMenuBackground;
+    QColor m_tinyMenuBorder;
+    QColor m_tinyEmojiCell;
+    QColor m_tinyEmojiHoverBorder;
+    QColor m_tinyEmojiSelectionBorder;
+    QColor m_tinyEmojiInnerBorder;
+    QColor m_tinyAccent;
+    QColor m_tinyDanger;
+    QColor m_tinySettingsBackground;
+    QColor m_tinySettingsSidebar;
+    QColor m_tinySettingsCard;
+    QColor m_tinySettingsCardStroke;
+    QColor m_tinySettingsSidebarSelection;
+    QColor m_tinySettingsRowHover;
+    QColor m_tinySettingsControl;
 };

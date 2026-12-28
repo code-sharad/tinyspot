@@ -1,7 +1,9 @@
 # ReUI Design System
 
 **Source:** [reui.io](https://reui.io/) — homepage, component gallery, and compiled `style-nova` CSS, inspected in Chromium at 1440×1000 on 2026-12-28.
-**Purpose:** Record the visual system precisely enough to reproduce it in Omarchy Launcher, and document the built-in **ReUI Light** / **ReUI Dark** launcher themes that apply it.
+**Purpose:** Record the visual system precisely enough to reproduce it in Omarchy Launcher, and document the built-in **ReUI Light** / **ReUI Dark** launcher theme palettes.
+
+> Historical design reference: the current launcher geometry and surface tokens follow the [Tinycast UI/UX profile](TINYCAST-UI.md); ReUI Light/Dark remain available as palette presets.
 
 Values below come from the live CSS custom properties, computed styles, and measured element boxes. The compiled site defines the same colors twice (hex fallbacks and `lab()` values); sRGB hex values are listed here.
 

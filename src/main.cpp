@@ -25,8 +25,8 @@
 
 namespace {
 
-constexpr int kPanelWidth = 680;
-constexpr int kPanelHeight = 520;
+constexpr int kPanelWidth = 750;
+constexpr int kPanelHeight = 475;
 
 qint64 monotonicNs() {
     using namespace std::chrono;
@@ -228,6 +228,10 @@ int main(int argc, char *argv[]) {
             backend.openActions();
         if (qEnvironmentVariableIntValue("OMARCHY_LOOK_SETTINGS") > 0)
             backend.openSettings();
+        if (qEnvironmentVariableIntValue("OMARCHY_LOOK_APP_MENU") > 0)
+            QMetaObject::invokeMethod(win, "toggleAppMenu");
+        if (qEnvironmentVariableIntValue("OMARCHY_LOOK_EMOJI_MENU") > 0)
+            QMetaObject::invokeMethod(win, "toggleEmojiMenu");
         if (const int lookTab = qEnvironmentVariableIntValue("OMARCHY_LOOK_TAB"); lookTab > 0) {
             QTimer::singleShot(60, win, [win, lookTab]() {
                 if (auto *settingsView = win->findChild<QQuickItem *>(QStringLiteral("settingsView")))

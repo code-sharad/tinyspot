@@ -87,6 +87,19 @@ Measured on 2026-12-28 on `eDP-1` (`1920×1080@60`, `1.25×` fractional scale, l
 
 **Decision:** Default to **Qt Quick + `layer-shell-qt` with `QT_QUICK_BACKEND=software`**, keeping `--backend gpu` selectable if future in-panel effects ever warrant it. Hyprland compositor layer rules can provide blur/shadows/rounding even in software mode.
 
+### Tinycast UI profile check (2026-12-28)
+
+The Tinycast floating-palette redesign (`feat/tinycast-uiux`, `750×475`) changes QML layout and startup scene size; see [TINYCAST-UI.md](TINYCAST-UI.md#verification-notes-2026-12-28) for method notes and the live layer check.
+
+| Check | Result |
+| --- | --- |
+| Offscreen sample hidden PSS (fresh / after 80 cycles) | **29,279 kB / 34,019 kB** (previous after-cycles baseline 33,870 kB) |
+| Warm show/hide `frameSwapped` proxy (20 warmups + 60 measured, `opens=80`) | **0.165 ms median / 0.598 ms p95**, max 9.52 ms |
+| Live hidden PSS (real data, temp socket, `--no-tray`) | **30,550 kB** (~29.8 MiB), under the 40 MiB target |
+| Live layer mapping | `omarchy-launcher` overlay level 3 on `eDP-1`, `393, 207`, `750×475` |
+
+Full live interactive checklist and compositor presentation feedback remain to be run on the desktop.
+
 ## Results template
 
 Copy this table for each run and link the raw samples. Leave unknown measurements blank.
