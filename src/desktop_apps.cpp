@@ -4,9 +4,11 @@
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QProcess>
 #include <QSet>
 #include <QStandardPaths>
+#include <QUrl>
 
 #include <algorithm>
 #include <array>
@@ -385,6 +387,159 @@ QVector<DesktopApp> DesktopApps::scanDirectories(const QStringList &dirs) {
 
 QVector<DesktopApp> DesktopApps::scanDefaultDirectories() {
     return scanDirectories(defaultApplicationDirs());
+}
+
+namespace {
+
+QString stripIconExt(const QString &name) {
+    for (const QLatin1String ext : {QLatin1String(".png"), QLatin1String(".svg"),
+                                    QLatin1String(".svgz"), QLatin1String(".xpm")}) {
+        if (name.endsWith(ext, Qt::CaseInsensitive))
+            return name.left(name.size() - ext.size());
+    }
+    return name;
+}
+
+QString probeIconBasePath(const QString &dirPath, const QString &bareName, bool hasExt, const QString &rawName) {
+    if (hasExt) {
+        const QString full = dirPath + QLatin1Char('/') + rawName;
+        if (QFileInfo::exists(full))
+            return full;
+    }
+    for (const QLatin1String ext : {QLatin1String(".png"), QLatin1String(".svg"), QLatin1String(".xpm")}) {
+        const QString full = dirPath + QLatin1Char('/') + bareName + ext;
+        if (QFileInfo::exists(full))
+            return full;
+    }
+    return {};
+}
+
+} // namespace
+
+void DesktopApps::resolveIconUrls(QVector<DesktopApp> &apps) {
+    bool anyUnresolved = false;
+    for (DesktopApp &app : apps) {
+        const QString raw = app.icon.trimmed();
+        if (raw.isEmpty() || !app.iconUrl.isEmpty())
+            continue;
+        if (raw.startsWith(QLatin1Char('/'))) {
+            if (QFileInfo::exists(raw))
+                app.iconUrl = QUrl::fromLocalFile(raw).toString();
+            continue;
+        }
+        anyUnresolved = true;
+    }
+
+    if (!anyUnresolved)
+        return;
+
+    QStringList dataDirs;
+    QString dataHome = qEnvironmentVariable("XDG_DATA_HOME").trimmed();
+    if (dataHome.isEmpty())
+        dataHome = QDir::homePath() + QStringLiteral("/.local/share");
+    dataDirs.append(dataHome);
+
+    QString xdgDirs = qEnvironmentVariable("XDG_DATA_DIRS").trimmed();
+    if (xdgDirs.isEmpty())
+        xdgDirs = QStringLiteral("/usr/local/share:/usr/share");
+    for (const QString &d : xdgDirs.split(QLatin1Char(':'), Qt::SkipEmptyParts)) {
+        const QString clean = QDir::cleanPath(d.trimmed());
+        if (!clean.isEmpty() && !dataDirs.contains(clean))
+            dataDirs.append(clean);
+    }
+
+    // Build only the existing candidate directories once (avoids recursive tree walks).
+    QStringList searchDirs;
+    auto addIfDir = [&](const QString &dir) {
+        if (QFileInfo(dir).isDir())
+            searchDirs.append(dir);
+    };
+
+    const QStringList hicolorSubdirs = {
+        QStringLiteral("48x48/apps"),
+        QStringLiteral("32x32/apps"),
+        QStringLiteral("64x64/apps"),
+        QStringLiteral("scalable/apps"),
+        QStringLiteral("128x128/apps"),
+        QStringLiteral("24x24/apps"),
+        QStringLiteral("256x256/apps"),
+        QStringLiteral("16x16/apps"),
+        QStringLiteral("512x512/apps"),
+        QStringLiteral("48x48/devices"),
+        QStringLiteral("scalable/devices"),
+        QStringLiteral("48x48/categories"),
+        QStringLiteral("scalable/categories"),
+    };
+    for (const QString &sub : hicolorSubdirs) {
+        for (const QString &dataDir : dataDirs)
+            addIfDir(dataDir + QStringLiteral("/icons/hicolor/") + sub);
+    }
+
+    addIfDir(QDir::homePath() + QStringLiteral("/.local/share/pixmaps"));
+    addIfDir(QStringLiteral("/usr/share/pixmaps"));
+
+    const QStringList fallbackThemes = {
+        QStringLiteral("breeze-dark"),
+        QStringLiteral("Adwaita"),
+        QStringLiteral("breeze"),
+        QStringLiteral("elementary"),
+        QStringLiteral("AdwaitaLegacy"),
+    };
+    const QStringList fallbackSubdirs = {
+        QStringLiteral("apps/48"),
+        QStringLiteral("apps/scalable"),
+        QStringLiteral("apps/32"),
+        QStringLiteral("apps/64"),
+        QStringLiteral("scalable/apps"),
+        QStringLiteral("48x48/apps"),
+        QStringLiteral("devices/48"),
+        QStringLiteral("scalable/devices"),
+        QStringLiteral("categories/48"),
+        QStringLiteral("scalable/categories"),
+        QStringLiteral("places/48"),
+        QStringLiteral("scalable/places"),
+        QStringLiteral("apps/24"),
+        QStringLiteral("apps/22"),
+        QStringLiteral("apps/16"),
+    };
+    for (const QString &theme : fallbackThemes) {
+        for (const QString &dataDir : dataDirs) {
+            const QString root = dataDir + QStringLiteral("/icons/") + theme;
+            if (!QFileInfo(root).isDir())
+                continue;
+            for (const QString &sub : fallbackSubdirs)
+                addIfDir(root + QLatin1Char('/') + sub);
+        }
+    }
+
+    // Small per-reload cache for duplicate icons (e.g. multiple Thunar/foot entries).
+    QHash<QString, QString> cache;
+    for (DesktopApp &app : apps) {
+        if (!app.iconUrl.isEmpty())
+            continue;
+        const QString raw = app.icon.trimmed();
+        if (raw.isEmpty())
+            continue;
+
+        auto cached = cache.constFind(raw);
+        if (cached != cache.constEnd()) {
+            app.iconUrl = *cached;
+            continue;
+        }
+
+        const QString bare = stripIconExt(raw);
+        const bool hasExt = (bare != raw);
+        QString resolved;
+        for (const QString &dir : searchDirs) {
+            const QString found = probeIconBasePath(dir, bare, hasExt, raw);
+            if (!found.isEmpty()) {
+                resolved = QUrl::fromLocalFile(found).toString();
+                break;
+            }
+        }
+        cache.insert(raw, resolved);
+        app.iconUrl = resolved;
+    }
 }
 
 bool DesktopApps::matchesWindowClass(const DesktopApp &app, const HyprlandWindow &win) {

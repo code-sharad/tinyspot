@@ -455,6 +455,48 @@ private slots:
         QVERIFY(!b.hyprland()->focusWindow(QStringLiteral("0xdead")));
         QCOMPARE(b.launchedAppCount(), 0);
     }
+
+    void iconUrlResolution() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString iconDir = dir.path() + QStringLiteral("/icons/hicolor/48x48/apps");
+        QVERIFY(QDir().mkpath(iconDir));
+        const QString pngPath = iconDir + QStringLiteral("/demo-app.png");
+        QFile f(pngPath);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("png");
+        f.close();
+
+        const QByteArray prevDataHome = qgetenv("XDG_DATA_HOME");
+        qputenv("XDG_DATA_HOME", dir.path().toUtf8());
+
+        QVector<DesktopApp> apps;
+        DesktopApp themed;
+        themed.id = QStringLiteral("demo-app");
+        themed.icon = QStringLiteral("demo-app");
+        apps.push_back(themed);
+
+        DesktopApp absolute;
+        absolute.id = QStringLiteral("abs-app");
+        absolute.icon = pngPath;
+        apps.push_back(absolute);
+
+        DesktopApp missing;
+        missing.id = QStringLiteral("missing-app");
+        missing.icon = QStringLiteral("no-such-icon-xyz-9999");
+        apps.push_back(missing);
+
+        DesktopApps::resolveIconUrls(apps);
+
+        if (prevDataHome.isEmpty())
+            qunsetenv("XDG_DATA_HOME");
+        else
+            qputenv("XDG_DATA_HOME", prevDataHome);
+
+        QCOMPARE(apps.at(0).iconUrl, QUrl::fromLocalFile(pngPath).toString());
+        QCOMPARE(apps.at(1).iconUrl, QUrl::fromLocalFile(pngPath).toString());
+        QVERIFY(apps.at(2).iconUrl.isEmpty());
+    }
 };
 
 QTEST_MAIN(M1Tests)

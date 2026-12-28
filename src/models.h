@@ -29,6 +29,7 @@ struct Entry {
     bool ambiguous = false;
     int sourcePriority = 0; // higher prefers live windows/worktrees over generic launches
     QVector<ItemAction> actions;
+    QString iconUrl = {};  // resolved file:// app icon URL when available
 };
 
 struct DesktopApp {
@@ -45,6 +46,7 @@ struct DesktopApp {
     QString wmClass;
     QString workingPath;
     bool terminal = false;
+    QString iconUrl = {}; // resolved file:// URL for icon theme lookup
 };
 
 struct HyprlandWindow {

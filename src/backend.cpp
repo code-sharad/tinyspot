@@ -401,6 +401,7 @@ void Backend::setDesktopApps(const QVector<DesktopApp> &apps) {
 
 void Backend::reloadDesktopApps() {
     m_apps = DesktopApps::scanDefaultDirectories();
+    DesktopApps::resolveIconUrls(m_apps);
     if (m_mode == Mode::Live)
         rebuildEntries(true);
 }
@@ -627,6 +628,7 @@ void Backend::rebuildEntries(bool preserveSelection) {
             ambiguous,
             200,
             actions,
+            matchedApp ? matchedApp->iconUrl : QString(),
         });
     }
 
@@ -718,6 +720,7 @@ void Backend::rebuildEntries(bool preserveSelection) {
             ambiguous,
             priority,
             actions,
+            app.iconUrl,
         });
     }
 
@@ -947,6 +950,15 @@ QString Backend::selectedEntryIcon() const {
     return entryIcon(m_entries.at(entryIdx));
 }
 
+QString Backend::selectedEntryIconUrl() const {
+    if (m_filtered.isEmpty() || m_selected < 0 || m_selected >= m_filtered.size())
+        return {};
+    const int entryIdx = m_filtered.at(m_selected);
+    if (entryIdx < 0 || entryIdx >= m_entries.size())
+        return {};
+    return m_entries.at(entryIdx).iconUrl;
+}
+
 QString Backend::selectedEntryWorkspace() const {
     if (m_filtered.isEmpty() || m_selected < 0 || m_selected >= m_filtered.size())
         return {};
@@ -1066,6 +1078,7 @@ void Backend::recomputeFilter(bool preserveSelection, const QString &prevIdOverr
             {QStringLiteral("badge"), e.badge},
             {QStringLiteral("kindLabel"), kindDisplayLabel(e.kind)},
             {QStringLiteral("icon"), entryIcon(e)},
+            {QStringLiteral("iconUrl"), e.iconUrl},
             {QStringLiteral("title"), e.title},
             {QStringLiteral("primaryTitle"), primaryTitle},
             {QStringLiteral("titleTag"), titleTag},

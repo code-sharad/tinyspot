@@ -18,6 +18,7 @@ public:
                               QStringList *argsOut);
     static QVector<DesktopApp> scanDirectories(const QStringList &dirs);
     static QVector<DesktopApp> scanDefaultDirectories();
+    static void resolveIconUrls(QVector<DesktopApp> &apps);
     static bool matchesWindowClass(const DesktopApp &app, const HyprlandWindow &win);
     static bool launchApp(const DesktopApp &app, QString *errorOut = nullptr);
 };

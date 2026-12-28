@@ -123,12 +123,31 @@ Window {
                         Layout.maximumWidth: 230
                         spacing: 7
 
-                        Text {
-                            text: backend.selectedEntryIcon
-                            textFormat: Text.PlainText
-                            color: theme.muted
-                            font.family: theme.monoFontFamily
-                            font.pixelSize: 15
+                        Item {
+                            Layout.preferredWidth: 18
+                            Layout.preferredHeight: 18
+                            Layout.alignment: Qt.AlignVCenter
+
+                            Image {
+                                id: crumbIconImg
+                                anchors.fill: parent
+                                visible: backend.selectedEntryIconUrl.length > 0 && status === Image.Ready
+                                source: backend.selectedEntryIconUrl
+                                sourceSize: Qt.size(36, 36)
+                                fillMode: Image.PreserveAspectFit
+                                smooth: true
+                                cache: true
+                            }
+
+                            Text {
+                                anchors.centerIn: parent
+                                visible: !crumbIconImg.visible
+                                text: backend.selectedEntryIcon
+                                textFormat: Text.PlainText
+                                color: theme.muted
+                                font.family: theme.monoFontFamily
+                                font.pixelSize: 15
+                            }
                         }
 
                         Text {
@@ -484,16 +503,33 @@ Window {
                                     anchors.rightMargin: 10
                                     spacing: 11
 
-                                    // Naked monochrome outline icon (no square box!)
-                                    Text {
-                                        Layout.preferredWidth: 18
-                                        horizontalAlignment: Text.AlignHCenter
+                                    // Real app icon when resolved, else crisp monochrome glyph
+                                    Item {
+                                        Layout.preferredWidth: 20
+                                        Layout.preferredHeight: 20
                                         Layout.alignment: Qt.AlignVCenter
-                                        text: rowWrap.modelData.icon
-                                        textFormat: Text.PlainText
-                                        color: rowWrap.isSelected ? theme.foregroundBright : theme.muted
-                                        font.family: theme.monoFontFamily
-                                        font.pixelSize: 15
+
+                                        Image {
+                                            id: rowIconImg
+                                            anchors.fill: parent
+                                            visible: rowWrap.modelData.iconUrl.length > 0 && status === Image.Ready
+                                            source: rowWrap.modelData.iconUrl
+                                            sourceSize: Qt.size(40, 40)
+                                            fillMode: Image.PreserveAspectFit
+                                            smooth: true
+                                            cache: true
+                                            opacity: rowWrap.isSelected ? 1.0 : 0.92
+                                        }
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            visible: !rowIconImg.visible
+                                            text: rowWrap.modelData.icon
+                                            textFormat: Text.PlainText
+                                            color: rowWrap.isSelected ? theme.foregroundBright : theme.muted
+                                            font.family: theme.monoFontFamily
+                                            font.pixelSize: 15
+                                        }
                                     }
 
                                     // Primary title + calm inline context clue (single clean line)
