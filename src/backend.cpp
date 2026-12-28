@@ -3,6 +3,7 @@
 #include "calculator.h"
 #include "clipboard_history.h"
 #include "desktop_apps.h"
+#include "emoji_catalog.h"
 #include "file_index.h"
 #include "hyprland.h"
 #include "omarchy_controls.h"
@@ -385,7 +386,9 @@ QString Backend::actionIcon(const QString &actionId) {
         return QStringLiteral("\U000F03CC"); // open-in-new
     if (actionId == QStringLiteral("copy-url") || actionId == QStringLiteral("copy-title-url") ||
         actionId == QStringLiteral("copy-result") || actionId == QStringLiteral("copy-expr") ||
-        actionId == QStringLiteral("copy-clip") || actionId == QStringLiteral("copy-filename"))
+        actionId == QStringLiteral("copy-clip") || actionId == QStringLiteral("copy-filename") ||
+        actionId == QStringLiteral("copy-emoji") || actionId == QStringLiteral("copy-emoji-label") ||
+        actionId == QStringLiteral("copy-label"))
         return QStringLiteral("\U000F018F"); // copy
     if (actionId == QStringLiteral("use-result"))
         return QStringLiteral("\U000F00EC"); // calc
@@ -419,6 +422,8 @@ QString Backend::kindDisplayLabel(const QString &kind) {
         return QStringLiteral("Calculator");
     if (kind == QStringLiteral("CLIP"))
         return QStringLiteral("Clipboard");
+    if (kind == QStringLiteral("EMOJI"))
+        return QStringLiteral("Emoji");
     if (kind == QStringLiteral("LAUNCHER"))
         return QStringLiteral("Launcher");
     return kind;
@@ -1109,6 +1114,25 @@ void Backend::setClipboardPrefix(const QString &prefix) {
     recomputeFilter(true);
 }
 
+void Backend::setEmojiEnabled(bool on) {
+    if (!m_settings || m_settings->settings().emojiEnabled == on)
+        return;
+    m_settings->settings().emojiEnabled = on;
+    saveAndNotifySettings(false, false);
+    recomputeFilter(true);
+}
+
+void Backend::setEmojiPrefix(const QString &prefix) {
+    if (!m_settings)
+        return;
+    const QString norm = LauncherSettings::normalizePrefix(prefix, QStringLiteral("em"));
+    if (m_settings->settings().emojiPrefix == norm)
+        return;
+    m_settings->settings().emojiPrefix = norm;
+    saveAndNotifySettings(false, false);
+    recomputeFilter(true);
+}
+
 void Backend::setAdaptiveRankingEnabled(bool on) {
     if (!m_settings || m_settings->settings().adaptiveRankingEnabled == on)
         return;
@@ -1226,6 +1250,16 @@ void Backend::enterClipboardMode() {
     if (!m_settings)
         return;
     const QString prefix = LauncherSettings::normalizePrefix(m_settings->settings().clipboardPrefix, QStringLiteral("cb"));
+    closeSettings();
+    closeActions();
+    m_userMovedSelection = false;
+    setQuery(prefix + QLatin1Char(' '));
+}
+
+void Backend::enterEmojiMode() {
+    if (!m_settings)
+        return;
+    const QString prefix = LauncherSettings::normalizePrefix(m_settings->settings().emojiPrefix, QStringLiteral("em"));
     closeSettings();
     closeActions();
     m_userMovedSelection = false;
@@ -2130,6 +2164,8 @@ QString Backend::emptyMessage() const {
             return QStringLiteral("Clipboard history is turned off");
         return QStringLiteral("No matching clipboard entries");
     }
+    if (m_emojiMode)
+        return QStringLiteral("No matching emojis");
     if (m_mode == Mode::Live && !m_hyprland->available())
         return QStringLiteral("Window search unavailable");
     const QString trimmed = m_query.trimmed();
@@ -2190,6 +2226,7 @@ void Backend::recomputeFilter(bool preserveSelection, const QString &prevIdOverr
     QString bookmarkSubQuery;
     QString fileSubQuery;
     QString clipSubQuery;
+    QString emojiSubQuery;
 
     const QString fPrefix = m_settings
         ? LauncherSettings::normalizePrefix(m_settings->settings().filePrefix, QStringLiteral("f"))
@@ -2197,6 +2234,9 @@ void Backend::recomputeFilter(bool preserveSelection, const QString &prevIdOverr
     const QString cbPrefix = m_settings
         ? LauncherSettings::normalizePrefix(m_settings->settings().clipboardPrefix, QStringLiteral("cb"))
         : QStringLiteral("cb");
+    const QString emPrefix = m_settings
+        ? LauncherSettings::normalizePrefix(m_settings->settings().emojiPrefix, QStringLiteral("em"))
+        : QStringLiteral("em");
 
     const bool bmMode = (m_mode == Mode::Live) && extractBookmarkQuery(q, &bookmarkSubQuery);
     const bool fMode = !bmMode && m_settings && m_settings->settings().fileSearchEnabled &&
@@ -2205,6 +2245,8 @@ void Backend::recomputeFilter(bool preserveSelection, const QString &prevIdOverr
     const bool cbMode = !bmMode && !fMode && m_settings &&
                         (m_mode == Mode::Live || !m_clipboardPathOverride.isEmpty()) &&
                         extractPrefixQuery(q, cbPrefix, &clipSubQuery);
+    const bool emMode = !bmMode && !fMode && !cbMode && (!m_settings || m_settings->settings().emojiEnabled) &&
+                        extractPrefixQuery(q, emPrefix, &emojiSubQuery);
 
     if (m_clipboardMode && !cbMode)
         clearClipboardMemory();
@@ -2212,6 +2254,7 @@ void Backend::recomputeFilter(bool preserveSelection, const QString &prevIdOverr
     m_bookmarkMode = bmMode;
     m_fileMode = fMode;
     m_clipboardMode = cbMode;
+    m_emojiMode = emMode;
     m_transientEntries.clear();
 
     struct Scored {
@@ -2269,6 +2312,40 @@ void Backend::recomputeFilter(bool preserveSelection, const QString &prevIdOverr
                 m_transientEntries.push_back(makeClipboardEntry(it));
                 matches.push_back({transBase + idx, 10000 - i});
             }
+        }
+    } else if (emMode) {
+        const auto &catalog = EmojiCatalog::all();
+        const QVector<int> hits = EmojiCatalog::search(emojiSubQuery, 150);
+        m_transientEntries.reserve(hits.size());
+        matches.reserve(hits.size());
+        const bool boostUsage = m_usage && (!m_settings || m_settings->settings().adaptiveRankingEnabled);
+        for (int rank = 0; rank < hits.size(); ++rank) {
+            const EmojiEntry &em = catalog.at(hits.at(rank));
+            const QString id = EmojiCatalog::stableId(em.emoji);
+            const QString glyph = QString::fromUtf8(em.emoji);
+            const QString label = QString::fromUtf8(em.label);
+
+            Entry ee;
+            ee.id = id;
+            ee.kind = QStringLiteral("EMOJI");
+            ee.badge = QStringLiteral("EM");
+            ee.title = label;
+            ee.subtitle = QString::fromUtf8(em.category);
+            ee.verb = QStringLiteral("Copy");
+            ee.iconGlyph = glyph;
+            ee.rawText = glyph;
+            ee.actions = {
+                {QStringLiteral("copy-emoji"), QStringLiteral("Copy emoji"),
+                 glyph, QStringLiteral("Enter"), {}, {}},
+                {QStringLiteral("copy-emoji-label"), QStringLiteral("Copy emoji & label"),
+                 QStringLiteral("%1 %2").arg(glyph, label), QStringLiteral("Alt+L"), {}, {}},
+                {QStringLiteral("copy-label"), QStringLiteral("Copy label"),
+                 label, QStringLiteral("Alt+N"), {}, {}},
+            };
+            const int usageBoost = boostUsage ? m_usage->scoreBoost(id, emojiSubQuery) : 0;
+            const int idx = static_cast<int>(m_transientEntries.size());
+            m_transientEntries.push_back(std::move(ee));
+            matches.push_back({transBase + idx, 10000 - rank + usageBoost * 20});
         }
     } else {
         // 0. Instant pinned Calculator row (pure C++ recursive descent, <10 us).
@@ -2343,10 +2420,10 @@ void Backend::recomputeFilter(bool preserveSelection, const QString &prevIdOverr
         }
     }
 
-    std::stable_sort(matches.begin(), matches.end(), [this, bmMode, fMode, cbMode, &bookmarkSubQuery](const Scored &a, const Scored &b) {
+    std::stable_sort(matches.begin(), matches.end(), [this, bmMode, fMode, cbMode, emMode, &bookmarkSubQuery](const Scored &a, const Scored &b) {
         if (a.score != b.score)
             return a.score > b.score;
-        if ((bmMode && bookmarkSubQuery.isEmpty()) || fMode || cbMode)
+        if ((bmMode && bookmarkSubQuery.isEmpty()) || fMode || cbMode || emMode)
             return a.index < b.index;
         const Entry *ea = entryAt(a.index);
         const Entry *eb = entryAt(b.index);
@@ -2356,7 +2433,7 @@ void Backend::recomputeFilter(bool preserveSelection, const QString &prevIdOverr
     });
 
     // Bound rendered list size so typing and scrolling remain instant.
-    const int maxRows = (bmMode || fMode || cbMode)
+    const int maxRows = (bmMode || fMode || cbMode || emMode)
         ? 200
         : ((m_mode == Mode::Live && m_settings && q.isEmpty())
                ? std::max(5, m_settings->settings().maxVisibleResults)
@@ -2368,7 +2445,7 @@ void Backend::recomputeFilter(bool preserveSelection, const QString &prevIdOverr
     m_resultsVariant.clear();
     m_filtered.reserve(matches.size());
     m_resultsVariant.reserve(matches.size());
-    const bool groupHeaders = (q.isEmpty() || bmMode || fMode || cbMode);
+    const bool groupHeaders = (q.isEmpty() || bmMode || fMode || cbMode || emMode);
     QString prevGroup;
     for (const Scored &m : matches) {
         const Entry *ep = entryAt(m.index);
@@ -2385,7 +2462,9 @@ void Backend::recomputeFilter(bool preserveSelection, const QString &prevIdOverr
                    ? QStringLiteral("FILES · %1").arg(matches.size())
                    : (cbMode
                           ? QStringLiteral("CLIPBOARD · %1").arg(matches.size())
-                          : groupDisplayLabel(e.kind)));
+                          : (emMode
+                                 ? QStringLiteral("EMOJIS · %1").arg(matches.size())
+                                 : groupDisplayLabel(e.kind))));
         const bool showGroup = groupHeaders && (group != prevGroup);
         if (groupHeaders)
             prevGroup = group;
@@ -2618,6 +2697,42 @@ bool Backend::executeAction(const Entry &entry, const ItemAction &action, bool i
         emit statusChanged();
         emit executed(m_lastOutcome);
         return false;
+    }
+
+    // Emoji picker actions work in both Sample and Live modes.
+    if (action.id == QStringLiteral("copy-emoji")) {
+        if (auto *cb = QGuiApplication::clipboard())
+            cb->setText(entry.rawText);
+        recordUsageIfEligible(entry);
+        m_lastStatus = QStringLiteral("Copied %1").arg(entry.rawText);
+        m_lastOutcome = QStringLiteral("%1:copy-emoji").arg(entry.id);
+        closeActions();
+        emit statusChanged();
+        emit executed(m_lastOutcome);
+        return true;
+    }
+    if (action.id == QStringLiteral("copy-emoji-label")) {
+        const QString combined = QStringLiteral("%1 %2").arg(entry.rawText, entry.title);
+        if (auto *cb = QGuiApplication::clipboard())
+            cb->setText(combined);
+        recordUsageIfEligible(entry);
+        m_lastStatus = QStringLiteral("Copied %1").arg(combined);
+        m_lastOutcome = QStringLiteral("%1:copy-emoji-label").arg(entry.id);
+        closeActions();
+        emit statusChanged();
+        emit executed(m_lastOutcome);
+        return true;
+    }
+    if (action.id == QStringLiteral("copy-label")) {
+        if (auto *cb = QGuiApplication::clipboard())
+            cb->setText(entry.title);
+        recordUsageIfEligible(entry);
+        m_lastStatus = QStringLiteral("Copied label");
+        m_lastOutcome = QStringLiteral("%1:copy-label").arg(entry.id);
+        closeActions();
+        emit statusChanged();
+        emit executed(m_lastOutcome);
+        return true;
     }
 
     // Clipboard history actions (never logged, never recorded in usage store).

@@ -1,6 +1,7 @@
 #include "backend.h"
 #include "calculator.h"
 #include "clipboard_history.h"
+#include "emoji_catalog.h"
 #include "file_index.h"
 #include "omarchy_controls.h"
 #include "settings_store.h"
@@ -255,6 +256,36 @@ private slots:
         QVERIFY(hasShutdown && hasReboot);
     }
 
+    void emojiCatalogAndMode() {
+        const auto &all = EmojiCatalog::all();
+        QVERIFY(all.size() >= 150);
+        for (const EmojiEntry &e : all) {
+            QVERIFY(e.emoji && e.emoji[0] != '\0');
+            QVERIFY(e.label && e.label[0] != '\0');
+            QVERIFY(e.keywords && e.keywords[0] != '\0');
+        }
+
+        const QVector<int> rocketHits = EmojiCatalog::search(QStringLiteral("rocket"));
+        QVERIFY(!rocketHits.isEmpty());
+        QCOMPARE(QString::fromUtf8(all.at(rocketHits.first()).label), QStringLiteral("Rocket"));
+
+        const QVector<int> shipHits = EmojiCatalog::search(QStringLiteral("deploy ship"));
+        QVERIFY(!shipHits.isEmpty());
+
+        Backend backend(QStringLiteral("software"), Backend::Mode::Sample);
+        backend.setQuery(QStringLiteral("em"));
+        QVERIFY(backend.emojiMode());
+        QVERIFY(backend.resultCount() >= 100);
+        QCOMPARE(backend.selectedEntryKind(), QStringLiteral("EMOJI"));
+
+        backend.setQuery(QStringLiteral("em rocket"));
+        QVERIFY(backend.emojiMode());
+        QVERIFY(backend.resultCount() >= 1);
+        QCOMPARE(backend.selectedEntryTitle(), QStringLiteral("Rocket"));
+        backend.activate();
+        QCOMPARE(backend.lastOutcome().endsWith(QLatin1String(":copy-emoji")), true);
+    }
+
     void settingsPersistenceRoundTrip() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
@@ -271,6 +302,8 @@ private slots:
         s.fileSearchRoots = {rootA};
         s.clipboardEnabled = true;
         s.clipboardPrefix = QStringLiteral("clip");
+        s.emojiEnabled = true;
+        s.emojiPrefix = QStringLiteral(":");
         s.adaptiveRankingEnabled = false;
         store.setSettings(s);
         QVERIFY(store.save());
@@ -283,6 +316,8 @@ private slots:
         QCOMPARE(loaded.settings().fileSearchRoots, QStringList{QDir::cleanPath(rootA)});
         QCOMPARE(loaded.settings().clipboardEnabled, true);
         QCOMPARE(loaded.settings().clipboardPrefix, QStringLiteral("clip"));
+        QCOMPARE(loaded.settings().emojiEnabled, true);
+        QCOMPARE(loaded.settings().emojiPrefix, QStringLiteral(":"));
         QCOMPARE(loaded.settings().adaptiveRankingEnabled, false);
     }
 

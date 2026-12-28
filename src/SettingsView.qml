@@ -1090,6 +1090,7 @@ Item {
                                 model: [
                                     { keys: "Alt+Space", desc: "Toggle launcher (Super+Space stays Omarchy menu)" },
                                     { keys: backend.filePrefix + " <q>", desc: "Search indexed local files" },
+                                    { keys: backend.emojiPrefix + " <q>", desc: "Open emoji picker grid with labels" },
                                     { keys: backend.clipboardPrefix + " <q>", desc: "Browse Omarchy clipboard history (opt-in)" },
                                     { keys: backend.bookmarkPrefix + " <q>", desc: "Search imported browser bookmarks" },
                                     { keys: "= <expr>", desc: "Evaluate math, percentages, bases, or units" },
@@ -1187,6 +1188,30 @@ Item {
                                 description: "Evaluate arithmetic, percentages, bases, and unit conversions"
                                 checked: backend.calculatorEnabled
                                 onToggled: function(next) { backend.calculatorEnabled = next }
+                            }
+
+                            SectionLabel { label: "EMOJI PICKER" }
+
+                            SettingRow {
+                                title: "Enable emoji picker"
+                                description: "Browse and copy emojis in a labeled grid layout"
+                                checked: backend.emojiEnabled
+                                onToggled: function(next) { backend.emojiEnabled = next }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 6
+                                Text {
+                                    text: "Prefix:"
+                                    textFormat: Text.PlainText
+                                    color: theme.dim
+                                    font.family: theme.uiFontFamily
+                                    font.pixelSize: 11
+                                }
+                                ActionChip { label: "em"; active: backend.emojiPrefix === "em"; onClicked: backend.emojiPrefix = "em" }
+                                ActionChip { label: "e"; active: backend.emojiPrefix === "e"; onClicked: backend.emojiPrefix = "e" }
+                                ActionChip { label: ":"; active: backend.emojiPrefix === ":"; onClicked: backend.emojiPrefix = ":" }
                             }
 
                             RowLayout {

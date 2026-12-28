@@ -31,6 +31,8 @@ class Backend : public QObject {
     Q_PROPERTY(bool bookmarkMode READ bookmarkMode NOTIFY resultsChanged)
     Q_PROPERTY(bool fileMode READ fileMode NOTIFY resultsChanged)
     Q_PROPERTY(bool clipboardMode READ clipboardMode NOTIFY resultsChanged)
+    Q_PROPERTY(bool emojiMode READ emojiMode NOTIFY resultsChanged)
+    Q_PROPERTY(int emojiGridColumns READ emojiGridColumns CONSTANT)
     Q_PROPERTY(bool bookmarksScanning READ bookmarksScanning NOTIFY bookmarksChanged)
     Q_PROPERTY(int bookmarkCount READ bookmarkCount NOTIFY bookmarksChanged)
     Q_PROPERTY(bool filesScanning READ filesScanning NOTIFY filesChanged)
@@ -48,6 +50,8 @@ class Backend : public QObject {
     Q_PROPERTY(bool includeFilesInGlobalSearch READ includeFilesInGlobalSearch WRITE setIncludeFilesInGlobalSearch NOTIFY settingsChanged)
     Q_PROPERTY(bool clipboardEnabled READ clipboardEnabled WRITE setClipboardEnabled NOTIFY settingsChanged)
     Q_PROPERTY(QString clipboardPrefix READ clipboardPrefix WRITE setClipboardPrefix NOTIFY settingsChanged)
+    Q_PROPERTY(bool emojiEnabled READ emojiEnabled WRITE setEmojiEnabled NOTIFY settingsChanged)
+    Q_PROPERTY(QString emojiPrefix READ emojiPrefix WRITE setEmojiPrefix NOTIFY settingsChanged)
     Q_PROPERTY(bool adaptiveRankingEnabled READ adaptiveRankingEnabled WRITE setAdaptiveRankingEnabled NOTIFY settingsChanged)
 
     Q_PROPERTY(bool bookmarksEnabled READ bookmarksEnabled WRITE setBookmarksEnabled NOTIFY settingsChanged)
@@ -118,6 +122,8 @@ public:
     bool bookmarkMode() const { return m_bookmarkMode; }
     bool fileMode() const { return m_fileMode; }
     bool clipboardMode() const { return m_clipboardMode; }
+    bool emojiMode() const { return m_emojiMode; }
+    int emojiGridColumns() const { return 5; }
     bool bookmarksScanning() const { return m_bookmarksScanning; }
     int bookmarkCount() const { return static_cast<int>(m_bookmarks.size()); }
     bool filesScanning() const { return m_filesScanning; }
@@ -141,6 +147,10 @@ public:
     void setClipboardEnabled(bool on);
     QString clipboardPrefix() const { return m_settings->settings().clipboardPrefix; }
     void setClipboardPrefix(const QString &prefix);
+    bool emojiEnabled() const { return m_settings->settings().emojiEnabled; }
+    void setEmojiEnabled(bool on);
+    QString emojiPrefix() const { return m_settings->settings().emojiPrefix; }
+    void setEmojiPrefix(const QString &prefix);
     bool adaptiveRankingEnabled() const { return m_settings->settings().adaptiveRankingEnabled; }
     void setAdaptiveRankingEnabled(bool on);
 
@@ -267,6 +277,7 @@ public:
     Q_INVOKABLE void enterBookmarkMode();
     Q_INVOKABLE void enterFileMode();
     Q_INVOKABLE void enterClipboardMode();
+    Q_INVOKABLE void enterEmojiMode();
     Q_INVOKABLE void clearActiveQuery();
     Q_INVOKABLE void backspaceWord();
     Q_INVOKABLE void appendNormalizedText(const QString &text);
@@ -370,6 +381,7 @@ private:
     QVector<ClipboardItem> m_clipboardItems;
     bool m_clipboardLoaded = false;
     bool m_clipboardMode = false;
+    bool m_emojiMode = false;
 
     QVector<Entry> m_transientEntries;
     QVector<Entry> m_entries;

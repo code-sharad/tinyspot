@@ -25,6 +25,10 @@ struct LauncherSettings {
     bool clipboardEnabled = false;
     QString clipboardPrefix = QStringLiteral("cb");
 
+    // Emoji picker (grid layout with labels)
+    bool emojiEnabled = true;
+    QString emojiPrefix = QStringLiteral("em");
+
     // Adaptive ranking (opaque IDs + frecency in $XDG_STATE_HOME/omarchy-launcher/usage.json)
     bool adaptiveRankingEnabled = true;
 

@@ -216,6 +216,10 @@ bool SettingsStore::load(QString *errorOut) {
         s.clipboardEnabled = root.value(QStringLiteral("clipboardEnabled")).toBool(s.clipboardEnabled);
     if (root.contains(QStringLiteral("clipboardPrefix")))
         s.clipboardPrefix = LauncherSettings::normalizePrefix(root.value(QStringLiteral("clipboardPrefix")).toString(), QStringLiteral("cb"));
+    if (root.contains(QStringLiteral("emojiEnabled")))
+        s.emojiEnabled = root.value(QStringLiteral("emojiEnabled")).toBool(s.emojiEnabled);
+    if (root.contains(QStringLiteral("emojiPrefix")))
+        s.emojiPrefix = LauncherSettings::normalizePrefix(root.value(QStringLiteral("emojiPrefix")).toString(), QStringLiteral("em"));
     if (root.contains(QStringLiteral("adaptiveRankingEnabled")))
         s.adaptiveRankingEnabled = root.value(QStringLiteral("adaptiveRankingEnabled")).toBool(s.adaptiveRankingEnabled);
 
@@ -301,6 +305,8 @@ bool SettingsStore::save(QString *errorOut) const {
     root.insert(QStringLiteral("fileSearchRoots"), fileRootsArr);
     root.insert(QStringLiteral("clipboardEnabled"), m_settings.clipboardEnabled);
     root.insert(QStringLiteral("clipboardPrefix"), LauncherSettings::normalizePrefix(m_settings.clipboardPrefix, QStringLiteral("cb")));
+    root.insert(QStringLiteral("emojiEnabled"), m_settings.emojiEnabled);
+    root.insert(QStringLiteral("emojiPrefix"), LauncherSettings::normalizePrefix(m_settings.emojiPrefix, QStringLiteral("em")));
     root.insert(QStringLiteral("adaptiveRankingEnabled"), m_settings.adaptiveRankingEnabled);
 
     root.insert(QStringLiteral("themeId"), isSafeThemeId(m_settings.themeId) ? m_settings.themeId : QStringLiteral("system"));
@@ -361,6 +367,7 @@ void SettingsStore::setSettings(const LauncherSettings &settings) {
     m_settings.bookmarkPrefix = LauncherSettings::normalizeBookmarkPrefix(m_settings.bookmarkPrefix);
     m_settings.filePrefix = LauncherSettings::normalizePrefix(m_settings.filePrefix, QStringLiteral("f"));
     m_settings.clipboardPrefix = LauncherSettings::normalizePrefix(m_settings.clipboardPrefix, QStringLiteral("cb"));
+    m_settings.emojiPrefix = LauncherSettings::normalizePrefix(m_settings.emojiPrefix, QStringLiteral("em"));
     m_settings.cornerRadiusOverride = m_settings.cornerRadiusOverride < 0
         ? -1
         : std::clamp(m_settings.cornerRadiusOverride, 0, 16);

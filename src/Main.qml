@@ -129,9 +129,10 @@ Window {
                         visible: !backend.actionsOpen
                         text: backend.bookmarkMode ? "\u{F00C0}"
                               : (backend.fileMode ? "\u{F024B}"
-                                 : (backend.clipboardMode ? "\u{F0147}" : "\u{F0349}"))
+                                 : (backend.clipboardMode ? "\u{F0147}"
+                                    : (backend.emojiMode ? "\u{F01F5}" : "\u{F0349}")))
                         textFormat: Text.PlainText
-                        color: (backend.bookmarkMode || backend.fileMode || backend.clipboardMode) ? theme.accent : theme.dim
+                        color: (backend.bookmarkMode || backend.fileMode || backend.clipboardMode || backend.emojiMode) ? theme.accent : theme.dim
                         font.family: theme.monoFontFamily
                         font.pixelSize: 17
                         Layout.alignment: Qt.AlignVCenter
@@ -235,11 +236,29 @@ Window {
 
                             Keys.onUpPressed: {
                                 backend.markKeyEventStart()
-                                backend.moveSelection(-1)
+                                backend.moveSelection(backend.emojiMode && !backend.actionsOpen ? -backend.emojiGridColumns : -1)
                             }
                             Keys.onDownPressed: {
                                 backend.markKeyEventStart()
-                                backend.moveSelection(1)
+                                backend.moveSelection(backend.emojiMode && !backend.actionsOpen ? backend.emojiGridColumns : 1)
+                            }
+                            Keys.onLeftPressed: function(event) {
+                                if (backend.emojiMode && !backend.actionsOpen) {
+                                    backend.markKeyEventStart()
+                                    backend.moveSelection(-1)
+                                    event.accepted = true
+                                } else {
+                                    event.accepted = false
+                                }
+                            }
+                            Keys.onRightPressed: function(event) {
+                                if (backend.emojiMode && !backend.actionsOpen) {
+                                    backend.markKeyEventStart()
+                                    backend.moveSelection(1)
+                                    event.accepted = true
+                                } else {
+                                    event.accepted = false
+                                }
                             }
                             Keys.onTabPressed: {
                                 backend.markKeyEventStart()
@@ -439,10 +458,138 @@ Window {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
 
-                // Main Results View
+                // Main Results View (ListView normally, 5-col GridView in emoji mode)
                 Item {
                     anchors.fill: parent
                     visible: !backend.actionsOpen
+
+                    // Emoji Grid Header
+                    Item {
+                        visible: backend.emojiMode && backend.resultCount > 0
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.topMargin: 8
+                        anchors.leftMargin: 18
+                        anchors.rightMargin: 18
+                        height: 16
+
+                        Text {
+                            anchors.left: parent.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "EMOJIS · " + backend.resultCount
+                            textFormat: Text.PlainText
+                            color: theme.dim
+                            font.family: theme.uiFontFamily
+                            font.pixelSize: 10
+                            font.weight: Font.Medium
+                            font.letterSpacing: 0.7
+                        }
+
+                        Text {
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "← ↑ ↓ → to select · enter to copy"
+                            textFormat: Text.PlainText
+                            color: theme.dim
+                            font.family: theme.uiFontFamily
+                            font.pixelSize: 10
+                        }
+                    }
+
+                    // 5-Column Emoji GridView with labels
+                    GridView {
+                        id: emojiGrid
+                        objectName: "emojiGrid"
+                        anchors.fill: parent
+                        anchors.topMargin: 28
+                        anchors.bottomMargin: 8
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
+                        clip: true
+                        model: backend.emojiMode ? backend.results : []
+                        currentIndex: backend.selectedIndex
+                        cellWidth: Math.floor(width / backend.emojiGridColumns)
+                        cellHeight: 80
+                        boundsBehavior: Flickable.StopAtBounds
+                        highlightMoveDuration: 0
+                        visible: backend.emojiMode && backend.resultCount > 0
+
+                        onCurrentIndexChanged: {
+                            if (visible && currentIndex >= 0 && currentIndex < count)
+                                positionViewAtIndex(currentIndex, GridView.Contain)
+                        }
+
+                        delegate: Item {
+                            id: emojiCell
+                            required property int index
+                            required property var modelData
+                            readonly property bool isSelected: index === backend.selectedIndex
+
+                            width: emojiGrid.cellWidth
+                            height: emojiGrid.cellHeight
+
+                            Rectangle {
+                                anchors.fill: parent
+                                anchors.margins: 4
+                                radius: root.rowRadius
+                                color: emojiCell.isSelected
+                                       ? theme.selection
+                                       : (emHover.hovered ? theme.selectionHover : "transparent")
+                                border.width: emojiCell.isSelected ? 1 : 0
+                                border.color: emojiCell.isSelected ? theme.accentBorder : "transparent"
+
+                                HoverHandler {
+                                    id: emHover
+                                    cursorShape: Qt.PointingHandCursor
+                                }
+                                TapHandler {
+                                    onTapped: backend.activateIndex(emojiCell.index)
+                                }
+
+                                ColumnLayout {
+                                    anchors.fill: parent
+                                    anchors.margins: 6
+                                    spacing: 4
+
+                                    Text {
+                                        Layout.alignment: Qt.AlignHCenter | Qt.AlignVCenter
+                                        text: emojiCell.modelData.icon
+                                        textFormat: Text.PlainText
+                                        font.family: "Noto Color Emoji"
+                                        font.pixelSize: 28
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                    }
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: emojiCell.modelData.primaryTitle
+                                        textFormat: Text.PlainText
+                                        color: emojiCell.isSelected ? theme.foregroundBright : theme.muted
+                                        font.family: theme.uiFontFamily
+                                        font.pixelSize: 11
+                                        font.weight: emojiCell.isSelected ? Font.Medium : Font.Normal
+                                        horizontalAlignment: Text.AlignHCenter
+                                        elide: Text.ElideRight
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Minimalist 3px scroll thumb for emoji grid
+                    Rectangle {
+                        visible: backend.emojiMode && emojiGrid.contentHeight > emojiGrid.height + 2
+                        anchors.right: parent.right
+                        anchors.rightMargin: 3
+                        y: emojiGrid.visibleArea.yPosition * emojiGrid.height + 28
+                        width: 3
+                        height: Math.max(24, emojiGrid.visibleArea.heightRatio * emojiGrid.height - 12)
+                        radius: 2
+                        color: theme.dim
+                        opacity: 0.45
+                    }
 
                     ListView {
                         id: resultList
@@ -451,12 +598,12 @@ Window {
                         anchors.topMargin: 6
                         anchors.bottomMargin: 6
                         clip: true
-                        model: backend.results
+                        model: backend.emojiMode ? [] : backend.results
                         currentIndex: backend.selectedIndex
                         boundsBehavior: Flickable.StopAtBounds
                         highlightMoveDuration: 0
                         highlightResizeDuration: 0
-                        visible: backend.resultCount > 0
+                        visible: !backend.emojiMode && backend.resultCount > 0
 
                         delegate: Item {
                             id: rowWrap
@@ -690,7 +837,7 @@ Window {
 
                     // Minimalist 3px scroll thumb (only when genuinely overflowing)
                     Rectangle {
-                        visible: resultList.contentHeight > resultList.height + 2
+                        visible: !backend.emojiMode && resultList.contentHeight > resultList.height + 2
                         anchors.right: parent.right
                         anchors.rightMargin: 3
                         y: resultList.visibleArea.yPosition * resultList.height + 6
@@ -1038,9 +1185,9 @@ Window {
 
                     Item { Layout.fillWidth: true }
 
-                    // Subtle quick-mode hints when idle (files, clipboard, bookmarks)
+                    // Subtle quick-mode hints when idle (files, emoji, clipboard, bookmarks)
                     RowLayout {
-                        visible: !backend.actionsOpen && backend.fileSearchEnabled && !backend.fileMode && !backend.bookmarkMode && !backend.clipboardMode && backend.lastStatus.length === 0
+                        visible: !backend.actionsOpen && backend.fileSearchEnabled && !backend.fileMode && !backend.emojiMode && !backend.bookmarkMode && !backend.clipboardMode && backend.lastStatus.length === 0
                         spacing: 5
 
                         HoverHandler {
@@ -1065,7 +1212,32 @@ Window {
                     }
 
                     RowLayout {
-                        visible: !backend.actionsOpen && backend.clipboardEnabled && !backend.clipboardMode && !backend.bookmarkMode && !backend.fileMode && backend.lastStatus.length === 0
+                        visible: !backend.actionsOpen && backend.emojiEnabled && !backend.emojiMode && !backend.fileMode && !backend.bookmarkMode && !backend.clipboardMode && backend.lastStatus.length === 0
+                        spacing: 5
+
+                        HoverHandler {
+                            id: emojiHintHover
+                            cursorShape: Qt.PointingHandCursor
+                        }
+                        TapHandler {
+                            onTapped: {
+                                backend.enterEmojiMode()
+                                root.focusSearch()
+                            }
+                        }
+
+                        KeyCap { label: backend.emojiPrefix }
+                        Text {
+                            text: "emoji"
+                            textFormat: Text.PlainText
+                            color: emojiHintHover.hovered ? theme.foregroundBright : theme.dim
+                            font.family: theme.uiFontFamily
+                            font.pixelSize: 12
+                        }
+                    }
+
+                    RowLayout {
+                        visible: !backend.actionsOpen && backend.clipboardEnabled && !backend.clipboardMode && !backend.emojiMode && !backend.bookmarkMode && !backend.fileMode && backend.lastStatus.length === 0
                         spacing: 5
 
                         HoverHandler {
@@ -1090,7 +1262,7 @@ Window {
                     }
 
                     RowLayout {
-                        visible: !backend.actionsOpen && backend.bookmarksEnabled && !backend.bookmarkMode && !backend.fileMode && !backend.clipboardMode && backend.lastStatus.length === 0
+                        visible: !backend.actionsOpen && backend.bookmarksEnabled && !backend.bookmarkMode && !backend.emojiMode && !backend.fileMode && !backend.clipboardMode && backend.lastStatus.length === 0
                         spacing: 5
 
                         HoverHandler {
