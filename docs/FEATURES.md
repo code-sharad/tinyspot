@@ -20,13 +20,16 @@ Each row has a recognizable name, one useful clue such as a branch or folder, an
 | `Ctrl+U` | Clear the current query. |
 | `Ctrl+Backspace` | Delete the preceding word in the query. |
 | `Ctrl+V` | Paste normalized text into the query. |
+| `Ctrl+Shift+P` | Toggle file previews on/off (persisted; header **Preview** pill also toggles in file search). |
 | `<prefix> <query>` (default `br`) | Enter bookmark search mode across enabled Chromium/Gecko browsers (configurable prefix). |
-| `<prefix> <query>` (default `f`) | Search the in-memory filename index across configured roots (configurable prefix); root management and rescan live in Settings → Search. |
+| `<prefix> <query>` (default `f`) | Search the in-memory filename index across configured roots (configurable prefix); root management and rescan live in Settings → Search. When previews are enabled and the screen is wide enough, dedicated file search expands with a right-hand preview pane. |
 | `<prefix> <query>` (default `cb`, opt-in) | Browse Omarchy clipboard history; off by default, reads `$XDG_STATE_HOME/omarchy/clipboard-history.json` on demand and clears memory on hide/dismiss/lock/disable. |
 | `<prefix> <query>` (default `em`) | Open the 8-column labeled emoji grid with category tabs, search, Frequently used category, and copy/label actions. |
 | `<prefix> <query>` (default `gg`, opt-in) | Search Google with live autocomplete suggestions; Enter opens the typed query or selected suggestion in the default browser. Typing `gg ` while off shows an explicit opt-in row. |
 | `= <expr>` or math-shaped input | Evaluate bounded arithmetic, percentages, constants/functions, base conversions, and unit/temperature conversions locally; strict 3-digit grouping at top level, comma-separated function arguments. |
 | `Escape` | Clear the open menu/action search, then the main query, then go back a screen; with nothing left, close Settings or dismiss the palette and restore focus. |
+
+File previews apply only to dedicated file search: normal application search, global search that includes files, narrow displays, and preview-disabled mode keep the compact launcher. Moving selection immediately shows the new file's name, type and path while hiding the previous image/text. After a `70 ms` settle, one worker loads a bounded `384×384` thumbnail for PNG/JPEG/WebP/GIF (first frame), a plain-text/source/Markdown excerpt (reads ≤ 16 KiB, renders a capped excerpt), folder icon and path, or icon + metadata + explanation for unsupported files; missing files say they are unavailable. Cache is memory-only and cleared on hide, dismiss, lock, disable or leaving file mode; there is no filesystem watcher or background work while hidden. Preview work never delays typing, Enter or Escape.
 
 A late result must never steal a manually selected row. If the target disappears, explain what changed and let the user choose again. Show “No matching windows” for a completed empty window search and “Window search unavailable” when the compositor connection is down.
 
@@ -38,7 +41,7 @@ A late result must never steal a manually selected row. If the target disappears
 | M1 | `atlas` | Focus a linked editor showing the correct worktree | Choose the related terminal or a different branch |
 | M1 | `night light` | Inspect the current Omarchy setting | Toggle explicitly, then refresh the status |
 | M1/M2 *(implemented)* | `stay awake`, `shutdown`, `restart`, `logout`, `screenshot` | Run an allowlisted Omarchy command | Power commands require explicit confirmation in the action drawer; Stay Awake status refreshes live; optional dismiss-before-run for lock/capture |
-| M2 *(implemented early)* | `invoice pdf` | Open a matching file in a chosen directory | In-memory filename index across selected roots; reveal folder, copy path, copy filename; `f ` prefix + opt-in global file results |
+| M2 *(implemented early)* | `invoice pdf` | Open a matching file in a chosen directory | In-memory filename index across selected roots; reveal folder, copy path, copy filename; `f ` prefix + opt-in global file results; dedicated file mode expands to a bounded preview pane (images/text/folders/unsupported metadata; memory-only cache, no watcher, `Ctrl+Shift+P` toggle) |
 | M2 *(implemented early)* | `12*84` / `100 c to f` | Display and copy the result | Bounded local arithmetic, percentages, functions, bases, and unit/temperature conversions; strict grouping and function-argument comma handling |
 | M2 *(implemented early)* | `clip meeting` | Copy a previous text item | Opt-in Omarchy history on demand; paste/open actions; clear-in-memory action (does not delete Omarchy history) |
 | M2 *(implemented early)* | `br qt` | Open a matching deduplicated bookmark in default browser | Auto-discovers installed Chromium & Gecko browsers (plus Flatpak/Snap and custom paths); `Alt+O` opens in source browser; opt-out toggles in Settings |
@@ -46,7 +49,7 @@ A late result must never steal a manually selected row. If the target disappears
 | M2 *(implemented early)* | `em rocket` | Copy emoji / emoji+label / label | Labeled 8-column grid with category tabs, search, hover preview, and adaptive Frequently used category |
 | M2 *(implemented early)* | `theme` | Browse built-in presets (Follow Omarchy, Graphite Dark, Paper Light, ReUI Light/Dark, T3 Code Dark) and installed Omarchy themes | Live picker & desktop apply (`omarchy-theme-set`) in Settings; palette-only unified T3 layout with frosted glass; cancel-rollback preview pending |
 | M2 | `wifi` | Open network controls | Show current state if available |
-| M2 *(implemented early)* | `Ctrl+,` / `settings` | Configure bookmarks, search sources, appearance, corner radius, enabled sources, and behavior | Reset defaults, diagnostics, prefix collision validation, path errors, ranking reset, and reload/rescan controls implemented; shortcut editor and full data deletion/export pending |
+| M2 *(implemented early)* | `Ctrl+,` / `settings` | Configure bookmarks, search sources, appearance, corner radius, enabled sources, and behavior | Reset defaults, diagnostics, prefix collision validation, path errors, ranking reset, file preview toggle, and reload/rescan controls implemented; shortcut editor and full data deletion/export pending |
 | M3 | `atlas fix-login` | Resolve repository and worktree automatically | Focus editor, attach terminal or open project folder |
 | M3 | `port 3000` | Inspect the listening process and project | Open a verified local URL, confirm before stopping a process |
 | M3 | `agent` | Find a session waiting for input | Focus it through a supported integration, omit prompt content |

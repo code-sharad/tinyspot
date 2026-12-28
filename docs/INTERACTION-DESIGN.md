@@ -58,11 +58,13 @@ Keep the search header and optional footer fixed while results scroll. Keep cont
 - Keep local search local. Send queries only within an explicitly enabled online mode. Never log private content. Clear sensitive state on hide, dismissal, lock or disable, including pending replies. A late reply must never repopulate a hidden surface.
 - Compare warm open, typing and hidden memory before and after relevant changes using the same workload and backend. Measure optional content separately. Report regressions even inside budget. Label frameSwapped as a proxy.
 
-### Proposed example for file previews
+### File previews
 
-This is a design candidate for a future feature. It does not add a shortcut or require implementation.
+File previews are available only in dedicated file search (the configured file prefix followed by a space). Normal application search, global search that happens to include file results, narrow displays, Settings, and preview-disabled mode keep the compact `750×475` launcher. On space-permitting displays (at least `1024` logical pixels wide) dedicated file search with previews enabled expands to `1000×475`: results stay on the left (`660px`) and a stable `340px` preview column appears on the right. `Ctrl+Shift+P` or the header **Preview** control toggles previews and persists the setting; turning previews off immediately returns to the compact launcher.
 
-Keep global search compact. In dedicated file search, reserve a stable side pane when space permits. On narrow displays keep the result list usable and omit the pane. Moving selection immediately replaces the previous content with the new name and icon. Keep typing focus in search. After selection settles, load only that file's bounded thumbnail or text excerpt. For unsupported or oversized files keep the icon and metadata. For a missing file explain that it is unavailable. Never make opening a file wait for its preview.
+Moving selection is the refresh point. Immediately replace the previous pane content with the new filename, type, path, and icon/metadata placeholder; never leave the previous file's image or text visible while another item is selected. Keep typing focus in search. Once selection settles for `70 ms`, one bounded worker loads that selection only; cached selections display immediately. Ordinary local images and text should reach the pane within `150 ms` p95, with cached selections under `16 ms`. Do not add spinners, flicker, or layout shifts; a preview that takes too long may wait, while the launcher and Enter never wait for it.
+
+V1 previews: PNG/JPEG/WebP/GIF first-frame thumbnails (maximum `384×384`), plain-text/source/Markdown excerpts (read at most `16 KiB`, rendered excerpt capped for responsiveness), folders (icon and path), and unsupported files (icon, type, size/modified metadata, and a short explanation). A missing file explains that it is unavailable. Preview failures never disable Open, reveal, copy, or dismissal. `Escape` keeps its existing order; leaving file mode, hiding, dismissing, locking, or disabling previews clears the visible preview and pending work. The cache is memory-only, cleared on dismissal/lock/disable, and there is no filesystem watcher. For V1.1 PDF/video support, investigate reusing existing Linux desktop thumbnails before adding more decoders.
 
 ## Verification for changed paths
 

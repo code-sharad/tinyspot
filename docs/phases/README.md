@@ -2,7 +2,7 @@
 
 Chronological context log of every completed milestone, feature batch, and desktop-integration phase in `tinyspot`. Add a new Markdown file here whenever a phase or significant change lands so decisions, files touched, verification results, and open follow-ups stay easy to review.
 
-**Latest verification (2026-12-28):** `./bin/test` 5/5 suites pass (zero compiler warnings), `qmllint` clean, hidden idle live daemon PSS 29.7 MiB (< 40 MiB target), offscreen sample warm `frameSwapped` proxy 0.12 ms med / 0.19 ms p95.
+**Latest verification (2026-12-28):** `./bin/test` 6/6 suites pass (zero compiler warnings), `qmllint` clean over Main/Settings/PreviewPane, live hidden PSS ~27.8 MiB fresh (pre-preview 27.3 MiB, +0.55 MiB; under 40 MiB target), offscreen sample warm `frameSwapped` proxy ~0.12 ms med / ~0.19 ms p95, preview image p95 81.2 ms / cached 3 µs.
 
 | Date | Phase | Status | Summary |
 | --- | --- | --- | --- |
@@ -12,3 +12,4 @@ Chronological context log of every completed milestone, feature batch, and deskt
 | 2026-12-28 | [Search features, power commands, emoji, Google & themes](search-features-and-themes.md) | Implemented (committed) | Added calculator, filename index, clipboard history, curated Omarchy commands, adaptive ranking, theme symlink watching (`68454ba`), confirmed power commands (`f8687e6`), emoji picker (`8567192`, `3a8fbfe`), Google search/suggestions (`2e95b56`), and ReUI/T3 themes + unified frosted layout (`fdedf9b`, `6a4ce40`, `2aba3e2`, `31c41f2`, `aa6d193`) |
 | 2026-12-28 | [Bug-fix pass, hardening & tray icon](bug-fix-pass-and-tray.md) | Done (committed, verified) | Step 1 launch cwd/toggles/settings focus (`98a1d48`), Step 4 radius/prefix/theme watchers (`50815e9`), Step 3 calculator/Google/IPC/URL/worktree hardening (`8577b0d`), Step 2 status/footer/reset/roots/Stay Awake/lock (`fb4722d`), tray icon (`df053cf`), and remaining scan/process/calculator cleanup (`3af62a9`); 5/5 tests + clean qmllint; hidden idle PSS 29.7 MiB |
 | 2026-12-28 | [Desktop integration — `ALT + SPACE` binding](desktop-integration-alt-space.md) | Done | Removed `ALT + SPACE` from untouched shortcuts in `AGENTS.md`, bound it in `~/.config/hypr/bindings.lua` via `o.rebind`, and validated Hyprland reload cleanly |
+| 2026-12-28 | [File previews for dedicated file search](file-previews.md) | Implemented V1 (verified; live full matrix pending) | Lazy `PreviewPane.qml` + `FilePreviewService`: 70 ms debounce, 1 worker/latest-wins, 384 px thumbnails, 2 MiB image cache, 16 KiB text reads, decoder caps, no disk cache/watcher; only dedicated file mode expands 750→1000px; `Ctrl+Shift+P` toggle; 6/6 tests, preview p95 81.2 ms, cached 3 µs, live hidden +0.55 MiB |

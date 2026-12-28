@@ -18,7 +18,8 @@ This is the current launcher UI profile for every theme. `themeId` still selects
 
 | Property | Value |
 | --- | --- |
-| Palette panel | `750 × 475`; default `26px` radius drawn as a superellipse-like continuous corner (`SmoothPanel`, 13 sample points per corner) on the main palette; Settings uses a rounded `26px` surface. Explicit radius overrides `0/4/8/12/16` still work |
+| Palette panel | `750 × 475` compact; expands to `1000 × 475` only in dedicated file search when previews are enabled and the screen is at least `1024` logical pixels wide; default `26px` radius drawn as a superellipse-like continuous corner (`SmoothPanel`, 13 sample points per corner) on the main palette; Settings uses a rounded `26px` surface. Explicit radius overrides `0/4/8/12/16` still work |
+| File preview pane | Lazy-loaded right column (`340px` wide, results left `660px`) inside dedicated file search; inset `12px` card using `tinyCardFill`/`tinyCardStroke`, fixed metadata header (two-line title, type · size, modified, monospace path), and a stable content area below for the thumbnail or plain-text excerpt. Placeholder uses a `88px` rounded control tile with a `38px` stroke icon; no spinner |
 | Header | `36px` row, `10px` top padding, `16px` outer gutter, `22px` icon slot, `12px` icon-to-field gap; the only header accessory is the emoji category pill (`28px` high, `8px` radius) in emoji mode; Settings/options live in the footer strip instead |
 | Search icon | `18px` medium, secondary ink |
 | Search field | `20px` regular, `-0.35` tracking, white/black primary ink, tertiary `40%`/`42%` placeholder |
@@ -72,6 +73,7 @@ Legacy ReUI/T3 palette tokens remain for compatibility and diagnostics; the pale
 | `⌘K` Actions popover with search | `Ctrl+K` toggles the separate Actions popover anchored bottom-right (`320px`) above the footer strip: selected item actions with icons, shortcut chips, its own search field and `Alt+<key>` shortcuts |
 | Footer options menu | The footer strip's right-aligned `Options` pill opens the Options panel anchored to the same right edge: **Settings** (full management, refresh/reset, shortcuts and modes live in the Settings window) plus **Search** modes (Search files, Emoji & symbols, Clipboard history, Search bookmarks, Search Google with prefix keys); selected-item actions are not duplicated here and stay in the `Ctrl+K` Actions popover |
 | Row activation | `Enter`, row tap, or double-click activates the selected result; the old footer Launch/Open Application button and bottom `Actions Ctrl K` pill are removed |
+| File preview pane | Dedicated file search expands once to show results left and a stable preview card right; normal/search-with-files/disabled/narrow layouts stay compact. Metadata replaces immediately on selection, then the bounded thumbnail or text excerpt loads after a short settle. `Ctrl+Shift+P` or the header `Preview` pill toggles it and persists the setting |
 | Emoji category dropdown in header | Header accessory shows the current category (`grid`/chevron icons) and opens a `220px` searchable category popover; the grid uses Tinycast's square tiles, selection ring and `11px` section header |
 | Calculator lead card | First-row calculator entry renders as a `108px` two-column lead card with expression/result, arrow and `Kilometers`/`Miles`-style unit pills; `Calculator` section header is shown above it |
 | Inline section headers and counts | Group labels are sentence-cased (`Application`, `System Action`, `System Setting`, `Search`) and split `Label · count` into title + tertiary count; filtered queries show a synthetic `Results` section |
@@ -108,3 +110,9 @@ See `docs/HYPRLAND-CHECKLIST.md` for live focus, input and compositor verificati
 - Isolated live Wayland hidden PSS (single instance, real data, temp socket, `--no-tray`, 3 s settle): **40,750 kB** (~39.8 MiB; RSS 78,564 kB; Private_Dirty 19,108 kB) versus pre-Tinycast `master` **38,090 kB** (~37.2 MiB; RSS 74,896 kB; Private_Dirty 16,780 kB) on the same session: **+2,660 kB (+2.6 MiB)** from the larger scene and shape/icon geometry; still under the 40 MiB target in this session, though PSS is sensitive to shared library mappings.
 - Live layer check: layer `omarchy-launcher` mapped on `eDP-1` at overlay level 3, **750 × 475**; scrolling verified live with the search header staying clean and the footer strip remaining above the list viewport.
 - Not run in this pass: the full interactive `docs/HYPRLAND-CHECKLIST.md` matrix (100 live cycles, fullscreen/mixed-scale/lock focus checks) and compositor presentation timing.
+
+## File preview verification notes (2026-12-28)
+
+- Dedicated file search expands the layer surface from `750×475` to `1000×475` and back to `750×475`, keeping the search header and footer fixed. The preview card is lazy-loaded and hidden in normal search, global file results, narrow screens, Settings, and preview-off mode.
+- `./bin/test`: 6/6 suites pass (including `tinyspot_preview_tests`), zero compiler warnings; `qmllint --unqualified disable src/Main.qml src/SettingsView.qml src/PreviewPane.qml` clean.
+- Offscreen/live preview checks: metadata appears immediately, previous content is hidden before the next file arrives, cached images are returned synchronously, and unsupported/missing/folder/image/text states render without layout shifts. See [Performance](PERFORMANCE.md#file-preview-measurements-2026-12-28) for latency and memory results.

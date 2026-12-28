@@ -24,7 +24,7 @@ For model preferences and examples of work that can be split, see [Agent workflo
 Every completed change satisfies every applicable check below:
 
 - **Build & offscreen tests:** `./bin/test` passes with zero warnings (`-Wall -Wextra -Wpedantic`, Release build).
-- **QML lint:** For changes to `src/Main.qml` or `src/SettingsView.qml`, run `/usr/lib/qt6/bin/qmllint --unqualified disable src/Main.qml src/SettingsView.qml`. The exception covers context properties supplied by C++. The offscreen QML test still checks runtime warnings.
+- **QML lint:** For changes to `src/Main.qml`, `src/SettingsView.qml`, or `src/PreviewPane.qml`, run `/usr/lib/qt6/bin/qmllint --unqualified disable src/Main.qml src/SettingsView.qml src/PreviewPane.qml`. The exception covers context properties supplied by C++. The offscreen QML test still checks runtime warnings.
 - **Memory budget:** For changes that can affect resident memory, compare combined idle PSS before and after on the same workload and backend, with the warm panel hidden. Read `Pss:` from `/proc/<pid>/smaps_rollup` for the launcher and any helpers it ships. Report any regression against the < 40 MiB target.
 - **Latency:** For changes that can affect responsiveness, compare before and after using [the benchmark method](docs/PERFORMANCE.md). Use `stats` for internal timing comparisons and label `frameSwapped` results as a proxy. Use compositor presentation feedback or a calibrated recording for visible latency claims.
 - **Desktop & security invariants:**

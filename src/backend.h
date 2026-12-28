@@ -14,14 +14,17 @@
 #include <QTimer>
 #include <QUrl>
 #include <QVariantList>
+#include <QVariantMap>
 #include <QVector>
 #include <atomic>
 #include <cstdint>
 #include <memory>
 
+class FilePreviewService;
 class GoogleSearchClient;
 class HyprlandAdapter;
 class OmarchyControls;
+class QQuickImageProvider;
 class UsageStore;
 class WorktreeStore;
 
@@ -56,8 +59,10 @@ class Backend : public QObject {
 
     Q_PROPERTY(bool calculatorEnabled READ calculatorEnabled WRITE setCalculatorEnabled NOTIFY settingsChanged)
     Q_PROPERTY(bool fileSearchEnabled READ fileSearchEnabled WRITE setFileSearchEnabled NOTIFY settingsChanged)
+    Q_PROPERTY(bool filePreviewEnabled READ filePreviewEnabled WRITE setFilePreviewEnabled NOTIFY settingsChanged)
     Q_PROPERTY(QString filePrefix READ filePrefix WRITE setFilePrefix NOTIFY settingsChanged)
     Q_PROPERTY(bool includeFilesInGlobalSearch READ includeFilesInGlobalSearch WRITE setIncludeFilesInGlobalSearch NOTIFY settingsChanged)
+    Q_PROPERTY(QVariantMap preview READ preview NOTIFY previewChanged)
     Q_PROPERTY(bool clipboardEnabled READ clipboardEnabled WRITE setClipboardEnabled NOTIFY settingsChanged)
     Q_PROPERTY(QString clipboardPrefix READ clipboardPrefix WRITE setClipboardPrefix NOTIFY settingsChanged)
     Q_PROPERTY(bool emojiEnabled READ emojiEnabled WRITE setEmojiEnabled NOTIFY settingsChanged)
@@ -160,6 +165,10 @@ public:
     void setCalculatorEnabled(bool on);
     bool fileSearchEnabled() const { return m_settings->settings().fileSearchEnabled; }
     void setFileSearchEnabled(bool on);
+    bool filePreviewEnabled() const { return m_settings && m_settings->settings().filePreviewEnabled; }
+    void setFilePreviewEnabled(bool on);
+    QVariantMap preview() const;
+    QQuickImageProvider *createFilePreviewImageProvider();
     QString filePrefix() const { return m_settings->settings().filePrefix; }
     void setFilePrefix(const QString &prefix);
     bool includeFilesInGlobalSearch() const { return m_settings->settings().includeFilesInGlobalSearch; }
@@ -265,6 +274,12 @@ public:
     void setGoogleSuggestEndpointForTest(const QUrl &url, int debounceMs = 0);
     void setSyncBookmarksForTest(bool sync) { m_syncBookmarksForTest = sync; }
     void setOpenUrlDisabledForTest(bool disabled) { m_openUrlDisabledForTest = disabled; }
+    void setFilePreviewDebounceMsForTest(int ms);
+    void setFilePreviewWorkerDelayMsForTest(int ms);
+    int filePreviewCacheImageBytesForTest() const;
+    int filePreviewCacheTextCharsForTest() const;
+    int filePreviewCacheEntriesForTest() const;
+    int filePreviewWorkerRunsForTest() const;
     void rescanBookmarksSync();
     void rescanFilesSync();
     void clearSensitiveCaches();
@@ -307,6 +322,8 @@ public:
     Q_INVOKABLE void resetSettings();
     Q_INVOKABLE void enterBookmarkMode();
     Q_INVOKABLE void enterFileMode();
+    Q_INVOKABLE void toggleFilePreview();
+    Q_INVOKABLE void setFilePreviewPaneAvailable(bool available);
     Q_INVOKABLE void enterClipboardMode();
     Q_INVOKABLE void enterEmojiMode();
     Q_INVOKABLE void enterGoogleMode();
@@ -341,6 +358,7 @@ signals:
     void selectionChanged();
     void resultsChanged();
     void actionsChanged();
+    void previewChanged();
     void statusChanged();
     void panelVisibleChanged();
     void dismissRequested();
@@ -366,6 +384,7 @@ private:
                          const QString &prevIdOverride = {},
                          bool allowGoogleRequest = true);
     void recomputeActions();
+    void syncPreviewSelection();
     const Entry *entryAt(int idx) const;
     int totalEntryCount() const;
     void rebuildBookmarkSourcesVariant();
@@ -432,6 +451,9 @@ private:
     bool m_emojiMode = false;
     bool m_emojiSearchActive = false;
     QString m_emojiCategory = QStringLiteral("Smileys");
+
+    FilePreviewService *m_preview = nullptr;
+    bool m_previewPaneAvailable = true;
 
     GoogleSearchClient *m_googleClient = nullptr;
     bool m_googleMode = false;

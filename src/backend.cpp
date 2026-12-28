@@ -5,6 +5,7 @@
 #include "desktop_apps.h"
 #include "emoji_catalog.h"
 #include "file_index.h"
+#include "file_preview.h"
 #include "google_search.h"
 #include "hyprland.h"
 #include "omarchy_controls.h"
@@ -86,8 +87,10 @@ Backend::Backend(const QString &backendName, Mode mode, QObject *parent)
     , m_controls(new OmarchyControls(QString(), this))
     , m_settings(new SettingsStore())
     , m_usage(new UsageStore(QString(), this))
+    , m_preview(new FilePreviewService(this))
     , m_googleClient(new GoogleSearchClient(this))
     , m_backendName(backendName) {
+    connect(m_preview, &FilePreviewService::previewChanged, this, &Backend::previewChanged);
     connect(m_googleClient, &GoogleSearchClient::suggestionsReady, this,
             [this](const QString &query, const QStringList &suggestions) {
         if (!m_googleMode || !m_settings ||
@@ -124,6 +127,8 @@ Backend::Backend(const QString &backendName, Mode mode, QObject *parent)
         recomputeFilter(false);
     } else {
         m_settings->load();
+        if (m_preview)
+            m_preview->setEnabled(m_settings->settings().filePreviewEnabled);
         m_usage->load();
         m_bookmarkWatcher = new QFileSystemWatcher(this);
         m_bookmarkWatchTimer = new QTimer(this);
@@ -195,6 +200,8 @@ Backend::~Backend() {
         m_fileScanGen->fetch_add(1, std::memory_order_relaxed);
     if (m_googleClient)
         m_googleClient->cancel();
+    if (m_preview)
+        m_preview->setVisible(false);
     clearClipboardMemory();
     delete m_worktrees;
     m_worktrees = nullptr;
@@ -680,10 +687,15 @@ void Backend::setSettingsConfigPathForTest(const QString &path) {
     m_bookmarkCache.clear();
     if (m_mode == Mode::Live) {
         m_settings->load();
+        if (m_preview) {
+            m_preview->clearAll();
+            m_preview->setEnabled(m_settings->settings().filePreviewEnabled);
+        }
         rescanBookmarks();
         rebuildEntries(false);
     }
     emit settingsChanged();
+    syncPreviewSelection();
 }
 
 void Backend::setBookmarkSearchRootsForTest(const QHash<QString, QStringList> &roots) {
@@ -959,6 +971,7 @@ Entry Backend::makeFileEntry(const FileHit &hit) const {
     e.keywords = QStringLiteral("%1 %2 file").arg(hit.name, hit.dirDisplay);
     e.canonicalPath = hit.fullPath;
     e.sourcePriority = hit.isDir ? 32 : 36;
+    e.isDirectory = hit.isDir;
     e.iconGlyph = hit.isDir ? QStringLiteral("\U000F024B") : QStringLiteral("\U000F09EE");
 
     const QString parentDir = QFileInfo(hit.fullPath).absolutePath();
@@ -1050,6 +1063,8 @@ void Backend::clearClipboardMemory() {
 }
 
 void Backend::clearSensitiveCaches() {
+    if (m_preview)
+        m_preview->clearAll();
     clearClipboardMemory();
     const bool hadGoogle = m_googleMode || !m_googleSuggestions.isEmpty() ||
                            !m_googleSuggestionsQuery.isEmpty();
@@ -1295,6 +1310,8 @@ void Backend::setFileSearchEnabled(bool on) {
         m_fileScanGen->fetch_add(1, std::memory_order_relaxed);
         m_fileIndex = FileIndexSnapshot{};
         m_filesScanning = false;
+        if (m_preview)
+            m_preview->clearAll();
         emit filesChanged();
         recomputeFilter(true);
         return;
@@ -1302,6 +1319,91 @@ void Backend::setFileSearchEnabled(bool on) {
     if (m_mode == Mode::Live)
         rescanFiles();
     recomputeFilter(true);
+}
+
+void Backend::setFilePreviewEnabled(bool on) {
+    if (!m_settings || m_settings->settings().filePreviewEnabled == on)
+        return;
+    m_settings->settings().filePreviewEnabled = on;
+    if (m_preview) {
+        m_preview->setEnabled(on);
+        if (!on)
+            m_preview->clearAll();
+    }
+    saveAndNotifySettings(false, false);
+    syncPreviewSelection();
+}
+
+void Backend::toggleFilePreview() {
+    setFilePreviewEnabled(!filePreviewEnabled());
+}
+
+QVariantMap Backend::preview() const {
+    return m_preview ? m_preview->preview() : QVariantMap{};
+}
+
+QQuickImageProvider *Backend::createFilePreviewImageProvider() {
+    return m_preview ? m_preview->createImageProvider() : nullptr;
+}
+
+void Backend::setFilePreviewPaneAvailable(bool available) {
+    if (m_previewPaneAvailable == available)
+        return;
+    m_previewPaneAvailable = available;
+    if (m_preview)
+        m_preview->setPaneAvailable(available);
+    if (available)
+        syncPreviewSelection();
+}
+
+void Backend::setFilePreviewDebounceMsForTest(int ms) {
+    if (m_preview)
+        m_preview->setDebounceMsForTest(ms);
+}
+
+void Backend::setFilePreviewWorkerDelayMsForTest(int ms) {
+    if (m_preview)
+        m_preview->setWorkerDelayMsForTest(ms);
+}
+
+int Backend::filePreviewCacheImageBytesForTest() const {
+    return m_preview ? m_preview->cacheImageBytesForTest() : 0;
+}
+
+int Backend::filePreviewCacheTextCharsForTest() const {
+    return m_preview ? m_preview->cacheTextCharsForTest() : 0;
+}
+
+int Backend::filePreviewCacheEntriesForTest() const {
+    return m_preview ? m_preview->cacheEntryCountForTest() : 0;
+}
+
+int Backend::filePreviewWorkerRunsForTest() const {
+    return m_preview ? m_preview->workerRunCountForTest() : 0;
+}
+
+void Backend::syncPreviewSelection() {
+    if (!m_preview)
+        return;
+    const bool enabled = filePreviewEnabled();
+    if (!enabled) {
+        m_preview->setEnabled(false);
+        m_preview->clearSelection();
+        return;
+    }
+    m_preview->setEnabled(true);
+    if (!m_panelVisible || !m_fileMode) {
+        m_preview->clearSelection();
+        return;
+    }
+    const Entry *entry = nullptr;
+    if (!m_filtered.isEmpty() && m_selected >= 0 && m_selected < m_filtered.size())
+        entry = entryAt(m_filtered.at(m_selected));
+    if (!entry || entry->kind != QLatin1String("FILE") || entry->canonicalPath.isEmpty()) {
+        m_preview->clearSelection();
+        return;
+    }
+    m_preview->selectFile(entry->canonicalPath, entry->title, entry->isDirectory);
 }
 
 void Backend::setFilePrefix(const QString &prefix) {
@@ -1857,6 +1959,11 @@ void Backend::resetSettings() {
         emit filesChanged();
         recomputeFilter(true);
     }
+    if (m_preview) {
+        m_preview->clearAll();
+        m_preview->setEnabled(m_settings->settings().filePreviewEnabled);
+    }
+    syncPreviewSelection();
     setPrefixError({});
     emit settingsChanged();
     emit themeSettingChanged(m_settings->settings().themeId);
@@ -2513,6 +2620,7 @@ void Backend::setSelectedIndex(int idx) {
     m_selected = clamped;
     emit selectionChanged();
     recomputeActions();
+    syncPreviewSelection();
 }
 
 void Backend::setActionSelectedIndex(int idx) {
@@ -2625,6 +2733,11 @@ void Backend::setPanelVisible(bool on) {
     if (m_panelVisible == on)
         return;
     m_panelVisible = on;
+    if (m_preview) {
+        m_preview->setVisible(on);
+        if (on)
+            syncPreviewSelection();
+    }
     if (m_lockPollTimer) {
         if (on) {
             m_lockPollTimer->start();
@@ -2651,7 +2764,7 @@ void Backend::setStatusBanner(const QString &msg) {
 }
 
 QString Backend::statsLine() const {
-    return QStringLiteral(
+    QString line = QStringLiteral(
                "backend=%1 layer_shell=%2 visible=%3 opens=%4 hides=%5 "
                "open_last_us=%6 open_med_us=%7 open_p95_us=%8 open_max_us=%9 "
                "keys=%10 key_last_us=%11 key_med_us=%12 key_p95_us=%13 key_max_us=%14")
@@ -2669,6 +2782,29 @@ QString Backend::statsLine() const {
         .arg(percentileUs(m_keySamplesUs, 50))
         .arg(percentileUs(m_keySamplesUs, 95))
         .arg(m_maxKeyUs);
+    if (m_preview) {
+        const QVector<quint64> latencies = m_preview->previewLatencySamplesUs();
+        const QVector<quint64> cached = m_preview->cachedPreviewLatencySamplesUs();
+        quint64 maxLatency = 0;
+        for (quint64 sample : latencies)
+            maxLatency = std::max(maxLatency, sample);
+        quint64 maxCached = 0;
+        for (quint64 sample : cached)
+            maxCached = std::max(maxCached, sample);
+        line += QStringLiteral(
+                    " previews=%1 preview_med_us=%2 preview_p95_us=%3 preview_max_us=%4 "
+                    "preview_cache_med_us=%5 preview_cache_p95_us=%6 preview_cache_max_us=%7 "
+                    "preview_workers=%8")
+                    .arg(static_cast<int>(latencies.size()))
+                    .arg(percentileUs(latencies, 50))
+                    .arg(percentileUs(latencies, 95))
+                    .arg(maxLatency)
+                    .arg(percentileUs(cached, 50))
+                    .arg(percentileUs(cached, 95))
+                    .arg(maxCached)
+                    .arg(m_preview->workerRunCountForTest());
+    }
+    return line;
 }
 
 void Backend::recomputeFilter(bool preserveSelection,
@@ -3114,6 +3250,7 @@ void Backend::recomputeFilter(bool preserveSelection,
     emit resultsChanged();
     emit selectionChanged();
     recomputeActions();
+    syncPreviewSelection();
 }
 
 void Backend::recomputeActions() {
@@ -3173,6 +3310,7 @@ void Backend::moveSelection(int delta) {
         m_selected = (m_selected + delta % n + n) % n;
         emit selectionChanged();
         recomputeActions();
+        syncPreviewSelection();
     }
 }
 
@@ -3889,6 +4027,8 @@ void Backend::toggleSampleNightLight() {
 }
 
 void Backend::resetForOpen() {
+    if (m_preview)
+        m_preview->clearAll();
     const bool shouldClear = !m_settings || m_settings->settings().clearQueryOnOpen;
     if (shouldClear) {
         m_query.clear();

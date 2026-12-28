@@ -22,4 +22,4 @@ jobs:
           chown -R builder:builder "$GITHUB_WORKSPACE"
           runuser -u builder -- env CXXFLAGS=-Werror CMAKE_BUILD_TYPE=Release ./bin/test
       - name: Lint QML
-        run: /usr/lib/qt6/bin/qmllint --unqualified disable src/Main.qml src/SettingsView.qml
+        run: /usr/lib/qt6/bin/qmllint --unqualified disable src/Main.qml src/SettingsView.qml src/PreviewPane.qml

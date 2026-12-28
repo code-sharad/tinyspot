@@ -1657,6 +1657,7 @@ Item {
                                 { keys: "= <expr>", desc: "Evaluate math, percentages, bases, or units" },
                                 { keys: "Ctrl+K", desc: "Open actions menu for selected item" },
                                 { keys: "Ctrl+,", desc: "Open or close Settings" },
+                                { keys: "Ctrl+Shift+P", desc: "Toggle file preview pane in file search" },
                                 { keys: "Ctrl+U", desc: "Clear current query" },
                                 { keys: "Ctrl+Bksp", desc: "Delete preceding word" },
                                 { keys: "Ctrl+N / P", desc: "Move selection down / up" },
@@ -1832,6 +1833,13 @@ Item {
                             description: "Show matching files when typing 2+ characters without prefix"
                             checked: backend.includeFilesInGlobalSearch
                             onToggled: function(next) { backend.includeFilesInGlobalSearch = next }
+                        }
+                        SettingsDivider {}
+                        SettingRow {
+                            title: "Show file previews"
+                            description: "Expand dedicated file search with a side preview pane (Ctrl+Shift+P)"
+                            checked: backend.filePreviewEnabled
+                            onToggled: function(next) { backend.filePreviewEnabled = next }
                         }
                         SettingsDivider {}
 

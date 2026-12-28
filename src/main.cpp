@@ -14,6 +14,7 @@
 #include <QProcess>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <QQuickImageProvider>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QSize>
@@ -142,7 +143,11 @@ bool configureLayerShell(QQuickWindow *win) {
     ls->setAnchors(LayerShellQt::Window::AnchorNone);
     ls->setExclusiveZone(0);
     ls->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityExclusive);
-    ls->setDesiredSize(QSize(kPanelWidth, kPanelHeight));
+    ls->setDesiredSize(QSize(win->width() > 0 ? win->width() : kPanelWidth, kPanelHeight));
+    QObject::connect(win, &QQuickWindow::widthChanged, win, [win](int width) {
+        if (auto *layer = LayerShellQt::Window::get(win))
+            layer->setDesiredSize(QSize(width, win->height()));
+    });
     return true;
 }
 
@@ -198,6 +203,7 @@ int main(int argc, char *argv[]) {
     if (!opts.sampleMode)
         backend.hyprland()->startEventStream();
     QQmlApplicationEngine engine;
+    engine.addImageProvider(QStringLiteral("filepreview"), backend.createFilePreviewImageProvider());
     engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
     engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
     engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
@@ -255,6 +261,7 @@ int main(int argc, char *argv[]) {
             }
         }
         win->setColor(Qt::transparent);
+        backend.setPanelVisible(true);
         win->show();
         QTimer::singleShot(160, &app, [win, lookShotPath]() {
             const QImage img = win->grabWindow();

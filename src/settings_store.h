@@ -17,6 +17,7 @@ struct LauncherSettings {
 
     // File search
     bool fileSearchEnabled = true;
+    bool filePreviewEnabled = true;
     QString filePrefix = QStringLiteral("f");
     bool includeFilesInGlobalSearch = true;
     QStringList fileSearchRoots; // effective when fileSearchRootsConfigured is true; empty means no roots
