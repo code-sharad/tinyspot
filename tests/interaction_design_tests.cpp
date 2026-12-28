@@ -1066,7 +1066,7 @@ private slots:
         QVERIFY(tooltip != nullptr);
         QVERIFY(tooltipText != nullptr);
         QVERIFY(timer != nullptr);
-        QCOMPARE(timer->property("interval").toInt(), 1000);
+        QCOMPARE(timer->property("interval").toInt(), 500);
         QCOMPARE(tooltip->property("color").value<QColor>().alpha(), 255);
         QTRY_VERIFY(grid->isVisible() && grid->width() > 0 && grid->height() > 0);
 
@@ -1078,8 +1078,8 @@ private slots:
         QTRY_VERIFY(grid->property("hoveredIndex").toInt() == backend.emojiGridColumns() + 3);
         QVERIFY(!tooltip->isVisible());
 
-        // Tooltip appears after ~1 s with the hovered emoji's label, above the tile.
-        QTRY_VERIFY_WITH_TIMEOUT(tooltip->isVisible(), 2000);
+        // Tooltip appears after ~500 ms with the hovered emoji's label, above the tile.
+        QTRY_VERIFY_WITH_TIMEOUT(tooltip->isVisible(), 1200);
         const QString expectedLabel =
             backend.results().at(backend.emojiGridColumns() + 3).toMap().value(QStringLiteral("title")).toString();
         QCOMPARE(tooltipText->property("text").toString(), expectedLabel);
@@ -1094,7 +1094,7 @@ private slots:
         QTRY_VERIFY(grid->property("atYBeginning").toBool());
         const QPoint topRowPt = grid->mapToScene(QPointF(cellW * 1.5, 20 + cellW * 0.5)).toPoint();
         QTest::mouseMove(win, topRowPt);
-        QTRY_VERIFY_WITH_TIMEOUT(tooltip->isVisible(), 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(tooltip->isVisible(), 1200);
         QVERIFY(tooltip->y() > topRowPt.y());
 
         // Moving away hides the tooltip immediately.

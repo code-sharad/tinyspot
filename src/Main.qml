@@ -1575,7 +1575,7 @@ Window {
             Timer {
                 id: emojiTooltipTimer
                 objectName: "emojiTooltipTimer"
-                interval: 1000
+                interval: 500
                 repeat: false
                 onTriggered: {
                     if (!root.emojiGridMode || root.anyMenuOpen || root.emojiJumping
