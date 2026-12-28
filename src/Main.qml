@@ -12,7 +12,10 @@ Window {
     id: root
     readonly property int compactWidth: 750
     readonly property int expandedWidth: 1000
-    readonly property int previewPaneWidth: 340
+    readonly property int previewPaneDefaultWidth: 340
+    readonly property int previewPaneMinWidth: 240
+    readonly property int previewPaneMaxWidth: 520
+    property int previewPaneWidth: root.previewPaneDefaultWidth
     // Test-only override for offscreen runs, whose virtual screen may be narrower than expandedWidth.
     property bool forcePreviewPane: false
     readonly property bool previewPaneFits: root.forcePreviewPane
@@ -331,20 +334,6 @@ Window {
         }
     }
 
-    function modeLabel() {
-        if (backend.emojiMode)
-            return "Emoji"
-        // Clipboard mode keeps the header clean: the back chevron, placeholder and
-        // preview toggle already identify the screen, so no mode chip is shown.
-        if (backend.fileMode)
-            return "Files"
-        if (backend.bookmarkMode)
-            return "Bookmarks"
-        if (backend.googleMode)
-            return "Google"
-        return ""
-    }
-
     function modePrefix() {
         if (backend.emojiMode)
             return String(backend.emojiPrefix) + " "
@@ -453,6 +442,12 @@ Window {
         if (!modelData)
             return ""
         if (modelData.kind === "CLIP")
+            return ""
+        if (backend.fileMode && modelData.kind === "FILE")
+            return ""
+        if (backend.bookmarkMode && modelData.kind === "BOOKMARK")
+            return ""
+        if (backend.googleMode && modelData.kind === "GOOGLE")
             return ""
         if (modelData.kind === "APP")
             return "Application"
@@ -1640,6 +1635,62 @@ Window {
         z: 5
     }
 
+    // Invisible-at-rest vertical drag handle for resizing the preview pane width.
+    Item {
+        id: previewResizeHandle
+        objectName: "previewResizeHandle"
+        visible: root.previewPaneVisible && !backend.onboardingOpen
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.topMargin: root.headerExtent
+        anchors.bottomMargin: root.footerReservedHeight
+        anchors.right: parent.right
+        anchors.rightMargin: root.previewPaneWidth - width / 2
+        width: 14
+        z: 12
+
+        property real dragStartWidth: 0
+        property real dragStartPointerX: 0
+
+        Accessible.name: "Resize preview pane"
+        Accessible.description: "Drag left or right to resize the preview pane"
+
+        Rectangle {
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            anchors.topMargin: 15
+            anchors.bottomMargin: 15
+            width: 2
+            radius: 1
+            color: theme.tinySeparator
+            visible: resizeMouse.containsMouse || resizeMouse.pressed
+        }
+
+        MouseArea {
+            id: resizeMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.SizeHorCursor
+            preventStealing: true
+
+            onPressed: function(mouse) {
+                previewResizeHandle.dragStartWidth = root.previewPaneWidth
+                previewResizeHandle.dragStartPointerX =
+                        previewResizeHandle.mapToItem(null, mouse.x, mouse.y).x
+            }
+            onPositionChanged: function(mouse) {
+                if (!pressed)
+                    return
+                const pointerX = previewResizeHandle.mapToItem(null, mouse.x, mouse.y).x
+                const delta = pointerX - previewResizeHandle.dragStartPointerX
+                const next = Math.round(previewResizeHandle.dragStartWidth - delta)
+                root.previewPaneWidth = Math.max(root.previewPaneMinWidth,
+                                                 Math.min(root.previewPaneMaxWidth, next))
+            }
+        }
+    }
+
     // ── Header overlay ────────────────────────────────────────────────────
 
     Item {
@@ -1693,37 +1744,6 @@ Window {
             }
 
             Item { Layout.preferredWidth: 12; Layout.preferredHeight: 1 }
-
-            Rectangle {
-                id: modeChip
-                objectName: "modeChip"
-                readonly property string label: root.modeLabel()
-                visible: label.length > 0
-                Layout.preferredWidth: visible ? modeChipText.implicitWidth + 16 : 0
-                Layout.preferredHeight: 24
-                Layout.alignment: Qt.AlignVCenter
-                radius: 6
-                color: theme.tinyControlSurface
-                border.width: 1
-                border.color: theme.tinyControlBorder
-
-                Text {
-                    id: modeChipText
-                    objectName: "modeChipText"
-                    anchors.centerIn: parent
-                    text: modeChip.label
-                    textFormat: Text.PlainText
-                    color: theme.tinyTextSecondary
-                    font.family: theme.uiFontFamily
-                    font.pixelSize: 11
-                    font.weight: Font.Medium
-                }
-            }
-
-            Item {
-                Layout.preferredWidth: modeChip.visible ? 8 : 0
-                Layout.preferredHeight: 1
-            }
 
             Item {
                 Layout.fillWidth: true

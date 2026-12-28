@@ -16,8 +16,8 @@
 
 ## UI polish
 
-- Clipboard mode drops the redundant `Clipboard` mode chip from the search header and the trailing `Clipboard` kind label from result rows (rows with an empty kind label are hidden so the layout reclaims that space).
-- The preview card floats beside the results without the vertical divider rule; `PreviewPane.qml` keeps its card fill/rim/radius and spacing.
+- Dedicated search modes drop the redundant mode chip from the search header (back chevron + placeholder identify the screen), and dedicated-mode result rows omit the redundant trailing kind labels (`File`, `Clipboard`, `Bookmark`, `Search`; rows with an empty kind label are hidden so the layout reclaims that space).
+- The preview card floats beside the results without a permanent divider rule. Its width is resizable `240–520px` via an invisible-at-rest vertical drag handle at the boundary that shows a subtle `2px` cue on hover/drag; result-list width reflows live and the card keeps its fill/rim/radius/spacing.
 
 ## Verification (2026-12-28)
 

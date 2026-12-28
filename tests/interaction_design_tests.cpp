@@ -690,12 +690,7 @@ private slots:
 
         backend.setQuery(QStringLiteral("em rocket"));
         QTRY_VERIFY(backend.emojiMode());
-        auto *modeChip = win->findChild<QQuickItem *>(QStringLiteral("modeChip"));
-        auto *modeChipText = win->findChild<QQuickItem *>(QStringLiteral("modeChipText"));
-        QVERIFY(modeChip != nullptr);
-        QVERIFY(modeChipText != nullptr);
-        QTRY_VERIFY(modeChip->isVisible());
-        QCOMPARE(modeChipText->property("text").toString(), QStringLiteral("Emoji"));
+        QVERIFY(win->findChild<QQuickItem *>(QStringLiteral("modeChip")) == nullptr);
 
         // Keyboard access to the emoji category picker in emoji mode.
         auto *input = win->findChild<QQuickItem *>(QStringLiteral("searchInput"));
@@ -711,7 +706,8 @@ private slots:
         QTRY_VERIFY(!win->property("emojiMenuOpen").toBool());
 
         backend.setQuery(QString());
-        QTRY_VERIFY(!modeChip->isVisible());
+        QTRY_VERIFY(!backend.emojiMode());
+        QVERIFY(win->findChild<QQuickItem *>(QStringLiteral("modeChip")) == nullptr);
 
         auto *optionsButton = win->findChild<QQuickItem *>(QStringLiteral("optionsButton"));
         QVERIFY(optionsButton != nullptr);

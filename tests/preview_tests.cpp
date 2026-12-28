@@ -680,6 +680,10 @@ private slots:
         QVERIFY(previewTitle && previewText && previewImage && previewMessage);
         QVERIFY(toggle->isVisible());
         QTRY_COMPARE(resultList->width(), 660.0);
+        for (QQuickItem *kindLabel : win->findChildren<QQuickItem *>(QStringLiteral("resultKindLabel"))) {
+            if (kindLabel->isVisible())
+                QVERIFY(kindLabel->property("text").toString() != QStringLiteral("File"));
+        }
         QTRY_COMPARE(previewTitle->property("text").toString(), QStringLiteral("note.txt"));
         QTRY_COMPARE(previewText->property("text").toString(), QStringLiteral("hello preview text\n"));
         QTRY_VERIFY(previewText->isVisible());
@@ -791,9 +795,7 @@ private slots:
         // Disabled clipboard mode stays compact and shows its off row, like other disabled sources.
         backend.setQuery(QStringLiteral("cb "));
         QVERIFY(backend.clipboardMode());
-        auto *modeChip = win->findChild<QQuickItem *>(QStringLiteral("modeChip"));
-        QVERIFY(modeChip != nullptr);
-        QTRY_VERIFY(!modeChip->isVisible());
+        QVERIFY(win->findChild<QQuickItem *>(QStringLiteral("modeChip")) == nullptr);
         QCOMPARE(backend.selectedEntryTitle(), QStringLiteral("Clipboard history is off"));
         QCOMPARE(win->width(), 750);
         QVERIFY(win->findChild<QQuickItem *>(QStringLiteral("previewPane")) == nullptr);
@@ -827,6 +829,20 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(previewText->property("text").toString(), textValue, 2000);
         QTRY_VERIFY(previewText->isVisible());
         QVERIFY(!previewImage->isVisible());
+
+        auto *resizeHandle = win->findChild<QQuickItem *>(QStringLiteral("previewResizeHandle"));
+        QVERIFY(resizeHandle != nullptr);
+        QTRY_VERIFY(resizeHandle->isVisible());
+        QCOMPARE(win->property("previewPaneWidth").toReal(), 340.0);
+        const QPointF handleCenter =
+            resizeHandle->mapToScene(QPointF(resizeHandle->width() / 2.0,
+                                             resizeHandle->height() / 2.0));
+        const QPoint dragEnd = (handleCenter - QPointF(60.0, 0.0)).toPoint();
+        QTest::mousePress(win, Qt::LeftButton, Qt::NoModifier, handleCenter.toPoint());
+        QTest::mouseMove(win, dragEnd, 20);
+        QTest::mouseRelease(win, Qt::LeftButton, Qt::NoModifier, dragEnd);
+        QTRY_VERIFY(win->property("previewPaneWidth").toReal() >= 395.0);
+        QTRY_COMPARE(resultList->width(), 1000.0 - win->property("previewPaneWidth").toReal());
 
         QTest::keyClick(win, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
         QTRY_VERIFY(!backend.filePreviewEnabled());
