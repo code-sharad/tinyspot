@@ -4,7 +4,7 @@
 
 Omarchy Launcher is the working name for a keyboard-first search and action palette for Omarchy and Hyprland. The UI uses **C++ / Qt Quick (`QML` + `layer-shell-qt`)** on native Wayland, selected after benchmarking against Blood `0.0.24` and GTK4 in M0.
 
-**Status** · M0 closed (Qt Quick + `layer-shell-qt`, `--backend software` default confirmed snappier than `gpu` on live Hyprland). **M1 in progress**, December 2026 — live adapters, XDG app icons, multi-browser bookmarks, theme presets/Omarchy picker, and lazy-loaded Settings (`Ctrl+,`) are implemented; full live Hyprland exit verification and fresh PSS/latency re-measurement remain.
+**Status** · M0 closed (Qt Quick + `layer-shell-qt`, `--backend software` default confirmed snappier than `gpu` on live Hyprland). **M1 core adapters/UI and early M2 search slices implemented**, December 2026 — live adapters, XDG app icons, multi-browser bookmarks, calculator, filename index, opt-in clipboard history, emoji picker, opt-in Google search/suggestions, adaptive ranking, curated Omarchy/power commands, ReUI/T3/frosted themes, lazy-loaded Settings (`Ctrl+,`), and a lightweight tray icon are implemented and covered by 5 passing test suites. Fresh hidden-idle PSS is **29.7 MiB** (under the 40 MiB target); full live Hyprland exit verification and a desktop-baseline task comparison remain.
 
 ## Try the launcher
 
@@ -13,12 +13,13 @@ Omarchy Launcher is the working name for a keyboard-first search and action pale
 ./bin/test
 
 # Run the resident daemon in live mode (defaults to --backend software; also supports --backend gpu)
+# A StatusNotifierItem tray icon starts automatically; pass --no-tray to disable it.
 ./build/omarchy-launcher serve --start-hidden
 
 # Use --sample for the M0 8-row regression dataset
 ./build/omarchy-launcher serve --sample --start-hidden
 
-# In another terminal (or press ALT + SPACE, bound in ~/.config/hypr/bindings.lua):
+# In another terminal (or press ALT + SPACE, bound in ~/.config/hypr/bindings.lua / tray left-click):
 ./build/omarchy-launcher toggle
 ./build/omarchy-launcher settings
 ./build/omarchy-launcher refresh
@@ -54,7 +55,7 @@ You have two branches of Atlas open, each in a different editor window. Press th
 
 ## Decisions so far
 
-- **Chosen** — Omarchy first, native Wayland UI in **C++20 / Qt Quick + `layer-shell-qt`**, `QT_QUICK_BACKEND=software` by default (with `--backend gpu` option), single-process C++ core with live Omarchy theme following and presets (including ReUI Light/Dark), local search, multi-browser bookmarks (with dynamic `libsqlite3` loading for Gecko profiles), and a high performance bar.
+- **Chosen** — Omarchy first, native Wayland UI in **C++20 / Qt Quick + `layer-shell-qt`**, `QT_QUICK_BACKEND=software` by default (with `--backend gpu` option), single-process C++ core with live Omarchy theme following and presets (`system`/`dark`/`light`/`reui`/`reui-dark`/`t3-dark` + installed Omarchy themes) unified on the T3 layout with frosted-glass tokens, local search (apps/windows/worktrees/files/calculator/bookmarks/emoji/opt-in clipboard/opt-in Google), adaptive ranking, multi-browser bookmarks (with dynamic `libsqlite3` loading for Gecko profiles), allowlisted Omarchy/power controls, a lightweight `Qt6::DBus` tray icon, and a high performance bar.
 - **Archived** — The original Blood `0.0.24` M0 prototype lives in [`experiments/blood-m0/`](experiments/blood-m0/) for reference.
 - **Proposed** — Split out a separate Rust search service only if benchmarks justify the IPC boundary.
 - **Open** — Product name, license, first supported editor and terminal pair for M3 auto-discovery, and exact public launch scope.

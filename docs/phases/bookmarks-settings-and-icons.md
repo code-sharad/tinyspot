@@ -1,7 +1,7 @@
 # XDG Icons, Multi-Browser Bookmarks, Theme Picker, and Settings
 
 - **Date:** 2026-12-28
-- **Status:** In progress (`1c4e49b`, `9d3c430`, `680b662`, and `a179c4a` committed; live Hyprland verification & PSS re-measurement pending)
+- **Status:** Implemented (`1c4e49b`, `9d3c430`, `680b662`, and `a179c4a` committed; tests and hidden-idle PSS re-measured in [Bug-fix pass and tray icon](bug-fix-pass-and-tray.md); full live Hyprland focus/visibility verification remains)
 - **Related docs:** [Roadmap](../ROADMAP.md) · [Features](../FEATURES.md) · [Architecture](../ARCHITECTURE.md) · [Performance](../PERFORMANCE.md)
 
 ## Committed changes
@@ -56,5 +56,6 @@
 ## Verification notes
 
 - `/usr/lib/qt6/bin/qmllint --unqualified disable src/Main.qml src/SettingsView.qml` — exit `0`, zero warnings.
-- Current Release binary on disk: `build/omarchy-launcher` **938 KiB** (up from 215 KiB in M0 and 530 KiB at M1 core).
-- **Pending:** Run full `./bin/test` verification if not already verified for `a179c4a`, and run live Hyprland checks + PSS/latency re-measurement against the M0 baseline (`37.8 MiB` idle PSS, `1.32 ms` med warm `frameSwapped`).
+- Release binary grew from **938 KiB** at `a179c4a` to **1,685,456 bytes (~1,646 KiB)** after the search features, tray icon, and bug-fix pass on 2026-12-28.
+- **Verified:** Full `./bin/test` (5/5 suites) and `qmllint` pass after the follow-up phases; see [Bug-fix pass and tray icon](bug-fix-pass-and-tray.md) and [Performance](../PERFORMANCE.md).
+- **Pending:** Full live Hyprland focus/visibility checklist and desktop-baseline task comparison remain for M1 exit.

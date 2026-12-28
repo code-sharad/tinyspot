@@ -2,11 +2,11 @@
 
 [Project guide](../README.md) · [Roadmap](ROADMAP.md)
 
-These are proposed behaviors. The milestone column identifies the earliest planned release for each capability.
+This document records target behavior and the implemented early slices. The milestone column identifies the earliest planned release for each capability; phase changelogs record what has shipped.
 
 ## Using the palette
 
-Open it on the active display. The search field is ready immediately. When empty, show a short list of pinned actions and recently used non-sensitive targets. Typing searches across enabled local sources. A prefix can narrow a noisy result set. Basic use never requires learning a prefix.
+Open it on the active display. The search field is ready immediately. When empty, show a short ranked list of available local targets (pinned actions remain planned). Typing searches across enabled local sources. A prefix can narrow a noisy result set. Basic use never requires learning a prefix.
 
 Each row has a recognizable name, one useful clue such as a branch or folder, and a verb indicating what Enter will do. Display enough path information to disambiguate similar names. Use text alongside icons and preserve contrast across light and dark themes.
 
@@ -16,12 +16,16 @@ Each row has a recognizable name, one useful clue such as a branch or folder, an
 | ↑ / ↓ or `Ctrl+N` / `Ctrl+P` | Move selection while keeping typing focus in search. |
 | Enter | Perform the visible primary action on the selected identity (or open the drawer when ambiguous). |
 | `Ctrl+K` | Show secondary actions for that item, with keyboard filtering and `Alt+<key>` action shortcuts. |
-| `Ctrl+,` | Open or close the lazy-loaded Settings view (Bookmarks, Appearance, General, Shortcuts). |
+| `Ctrl+,` | Open or close the lazy-loaded Settings view (Bookmarks, Search, Appearance, General, Shortcuts). |
 | `Ctrl+U` | Clear the current query. |
 | `Ctrl+Backspace` | Delete the preceding word in the query. |
 | `Ctrl+V` | Paste normalized text into the query. |
 | `<prefix> <query>` (default `br`) | Enter bookmark search mode across enabled Chromium/Gecko browsers (configurable prefix). |
+| `<prefix> <query>` (default `f`) | Search the in-memory filename index across configured roots (configurable prefix); root management and rescan live in Settings → Search. |
+| `<prefix> <query>` (default `cb`, opt-in) | Browse Omarchy clipboard history; off by default, reads `$XDG_STATE_HOME/omarchy/clipboard-history.json` on demand and clears memory on hide/dismiss/lock/disable. |
+| `<prefix> <query>` (default `em`) | Open the 8-column labeled emoji grid with category tabs, search, Frequently used category, and copy/label actions. |
 | `<prefix> <query>` (default `gg`, opt-in) | Search Google with live autocomplete suggestions; Enter opens the typed query or selected suggestion in the default browser. Typing `gg` while off shows an explicit opt-in row. |
+| `= <expr>` or math-shaped input | Evaluate bounded arithmetic, percentages, constants/functions, base conversions, and unit/temperature conversions locally; strict 3-digit grouping at top level, comma-separated function arguments. |
 | `Escape` | Close Settings or the action drawer first, then dismiss the palette and restore focus. |
 
 A late result must never steal a manually selected row. If the target disappears, explain what changed and let the user choose again. Show “No matching windows” for a completed empty window search and “Window search unavailable” when the compositor connection is down.
@@ -33,14 +37,16 @@ A late result must never steal a manually selected row. If the target disappears
 | M1 | `chr` | Focus an existing Chrome window or launch Chrome | Choose a particular window or open a new one |
 | M1 | `atlas` | Focus a linked editor showing the correct worktree | Choose the related terminal or a different branch |
 | M1 | `night light` | Inspect the current Omarchy setting | Toggle explicitly, then refresh the status |
-| M2 | `invoice pdf` | Open a matching file in a chosen directory | Reveal folder, copy path, exclude folder |
-| M2 | `12*84` | Display and copy the result | Parse bounded arithmetic locally |
-| M2 | `clip meeting` | Copy a previous text item | Opt-in history, explicit source, pause, delete or clear |
+| M1/M2 *(implemented)* | `stay awake`, `shutdown`, `restart`, `logout`, `screenshot` | Run an allowlisted Omarchy command | Power commands require explicit confirmation in the action drawer; Stay Awake status refreshes live; optional dismiss-before-run for lock/capture |
+| M2 *(implemented early)* | `invoice pdf` | Open a matching file in a chosen directory | In-memory filename index across selected roots; reveal folder, copy path, copy filename; `f` prefix + opt-in global file results |
+| M2 *(implemented early)* | `12*84` / `100 c to f` | Display and copy the result | Bounded local arithmetic, percentages, functions, bases, and unit/temperature conversions; strict grouping and function-argument comma handling |
+| M2 *(implemented early)* | `clip meeting` | Copy a previous text item | Opt-in Omarchy history on demand; paste/open actions; clear-in-memory action (does not delete Omarchy history) |
 | M2 *(implemented early)* | `br qt` | Open a matching deduplicated bookmark in default browser | Auto-discovers installed Chromium & Gecko browsers (plus Flatpak/Snap and custom paths); `Alt+O` opens in source browser; opt-out toggles in Settings |
-| M2 *(implemented early)* | `gg qt wayland` | Open Google results for the typed query or selected suggestion | Opt-in network source (off by default); live Google suggestions debounce, time out, cancel stale requests, and clear on hide; `Alt+C` copies the search URL; can disable suggestions separately |
-| M2 *(partial)* | `theme` | Browse built-in presets and installed Omarchy themes | Live picker & desktop apply (`omarchy-theme-set`) in Settings; cancel-rollback preview pending |
+| M2 *(implemented early)* | `gg qt wayland` | Open Google results for the typed query or selected suggestion | Opt-in network source (off by default); live Google suggestions debounce, time out, cancel stale requests, retry after failures, and clear on hide/dismiss/lock; `Alt+C` copies the search URL; can disable suggestions separately |
+| M2 *(implemented early)* | `em rocket` | Copy emoji / emoji+label / label | Labeled 8-column grid with category tabs, search, hover preview, and adaptive Frequently used category |
+| M2 *(implemented early)* | `theme` | Browse built-in presets (Follow Omarchy, Graphite Dark, Paper Light, ReUI Light/Dark, T3 Code Dark) and installed Omarchy themes | Live picker & desktop apply (`omarchy-theme-set`) in Settings; palette-only unified T3 layout with frosted glass; cancel-rollback preview pending |
 | M2 | `wifi` | Open network controls | Show current state if available |
-| M2 *(partial)* | `Ctrl+,` / `settings` | Configure bookmarks, appearance, corner radius, enabled sources, and behavior | Reset defaults and diagnostics implemented; shortcut editor, ranking reset, and data deletion pending |
+| M2 *(implemented early)* | `Ctrl+,` / `settings` | Configure bookmarks, search sources, appearance, corner radius, enabled sources, and behavior | Reset defaults, diagnostics, prefix collision validation, path errors, ranking reset, and reload/rescan controls implemented; shortcut editor and full data deletion/export pending |
 | M3 | `atlas fix-login` | Resolve repository and worktree automatically | Focus editor, attach terminal or open project folder |
 | M3 | `port 3000` | Inspect the listening process and project | Open a verified local URL, confirm before stopping a process |
 | M3 | `agent` | Find a session waiting for input | Focus it through a supported integration, omit prompt content |
@@ -56,7 +62,11 @@ A late result must never steal a manually selected row. If the target disappears
 
 ## Personalization and privacy
 
-Prefer exact matches, user pins, then strong contextual matches and recent successful choices. Make learned ranking optional and resettable. Keep raw queries, clipboard contents and private window titles out of analytics and diagnostic logs. Hide private sources when locked. Search only folders the user selects.
+Prefer exact matches, user pins, then strong contextual matches and recent successful choices. Make learned ranking optional and resettable. Keep raw queries, clipboard contents and private window titles out of analytics and diagnostic logs. Hide/clear private sources on screen lock (Hyprland `j/locked` polling clears clipboard/Google caches and query and dismisses the panel). Search only folders the user selects.
+
+## Desktop integration and tray
+
+The daemon can also run with a lightweight StatusNotifierItem tray icon (via `Qt6::DBus`, no Qt Widgets): left-click toggles the launcher and the right-click menu offers **Open/Hide Launcher**, **Settings**, **Refresh Index**, **Restart**, and **Quit**. Restart cleanly restarts the transient `omarchy-launcher.service` when systemd-supervised, otherwise respawns standalone with preserved flags. Use `--no-tray` to opt out.
 
 ## Later experiments
 

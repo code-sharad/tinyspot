@@ -25,15 +25,17 @@ Wait for the daemon’s `ready` line. In a scratch terminal or editor window, us
 | Check | Steps and pass criteria |
 | --- | --- |
 | First keystroke and repeat | Open and immediately type `atl`. The field reads exactly `atl` and both Atlas worktrees appear. Hold Backspace until empty. The field clears and remains empty after release. Paste `atl` and confirm the same results. |
-| Drawer and shortcuts | Search `chrome` and press Ctrl+K. Type `inc` and confirm it filters the actions. Press Alt+I. The drawer closes and the footer reports **Open incognito window**. Repeat with Enter on the highlighted action and verify the same outcome. |
+| Drawer and shortcuts | Search `chrome` and press Ctrl+K. Type `inc` and confirm it filters the actions. Press Alt+I. The drawer closes and the footer reports **Open incognito window · Google Chrome**. Repeat with Enter on the highlighted action and verify the same outcome. |
 | Navigation and cancellation | Search `atl`. Move the selection with Up and Down. Open the drawer with Ctrl+K, then press Escape once. The drawer closes and the query and selected row remain. Press Escape again. The panel disappears and the previously focused window immediately accepts typing. |
 | Repeated use | Repeat open, immediate `atl`, Escape, then type a character in the scratch window. Record the cycle count. Pass with zero missing or extra characters and zero stuck keyboard grabs. Use 100 cycles for the roadmap’s full desktop regression check. |
-| Desktop transitions | Repeat the focus check over a fullscreen window. Lock while the panel is open and verify typing goes to the lock screen. After unlock, dismiss the panel if it returns and verify the desktop receives input. On a mixed-scale setup, repeat on each monitor and after disconnecting the monitor hosting the panel. The next open must be usable on a connected display. |
+| Desktop transitions | Repeat the focus check over a fullscreen window. Lock while the panel is open and verify typing goes to the lock screen; on lock the clipboard/Google caches and query clear and the panel dismisses. After unlock, verify the desktop receives input. On a mixed-scale setup, repeat on each monitor and after disconnecting the monitor hosting the panel. The next open must be usable on a connected display. |
+| Tray integration | Click the top-bar tray icon to toggle the panel; open the right-click menu and verify **Open/Hide Launcher**, **Settings**, **Refresh Index**, **Restart**, and **Quit**. Left-click must not duplicate the palette. |
 
-For live action, window-switching, bookmark, or Settings changes, repeat the relevant checks in live mode (without `--sample`):
-- Verify real window focusing does not spawn unexpected duplicates.
-- Open Settings with `Ctrl+,` (verify lazy load and tab switching across Bookmarks, Appearance, General, Shortcuts), press `Escape`, and verify search input regains focus immediately; press `Escape` again and verify the prior window restores.
+For live action, window-switching, bookmark, file, clipboard, emoji, Google, lock, or Settings changes, repeat the relevant checks in live mode (without `--sample`):
+- Verify real window focusing does not spawn unexpected duplicates, and terminal/app launches open in `$HOME` when `Path=` is absent/relative.
+- Open Settings with `Ctrl+,` or `settings` (verify lazy load, focus on Settings, single-click toggle switches, and tab switching across Bookmarks, Search, Appearance, General, Shortcuts), press `Escape`, and verify search input regains focus immediately; press `Escape` again and verify the prior window restores.
 - Type `br` (or configured bookmark prefix) to enter bookmark mode, verify imported browser bookmarks display and open safely, and verify toggling a browser in Settings updates results immediately.
+- Exercise `f` filename mode, `= 2 + 2` calculator, `em` emoji picker, `gg` opt-in Google mode (if enabled), and a confirmed power command in a scratch session; verify source volumes/modes render cleanly and footer hints never clip.
 - For GPU-specific changes, repeat the affected checks with `--backend gpu`.
 
 Record the build, backend, Hyprland version, monitor scales, cycle count, failures and skipped cases. `hyprctl activewindow` helps confirm the restored target, and `hyprctl layers` helps verify the test panel unmapped. Mark checks that need unavailable hardware or a live session as unverified.

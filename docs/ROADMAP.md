@@ -20,7 +20,7 @@ Work in milestone order. Advance when the exit checks pass. Dates depend on the 
 
 ## M1 — Make the first project switch useful
 
-**In progress.** Core adapters, UI, real XDG app icons, and unit/offscreen tests are implemented (see [M1 changelog](phases/M1-core-and-adapters.md) and [Bookmarks, settings & icons](phases/bookmarks-settings-and-icons.md)). Live Hyprland exit verification and desktop baseline comparison remain.
+**In progress.** Core adapters, UI, real XDG app icons, curated Omarchy controls, tray integration, and unit/offscreen tests are implemented (see [M1 changelog](phases/M1-core-and-adapters.md), [Bookmarks, settings & icons](phases/bookmarks-settings-and-icons.md), [Search features & themes](phases/search-features-and-themes.md), and [Bug-fix pass & tray](phases/bug-fix-pass-and-tray.md)). Fresh hidden idle PSS (29.7 MiB) and offscreen warm `frameSwapped` proxy are recorded in [Performance](PERFORMANCE.md); full live Hyprland exit verification and a desktop-tool task baseline comparison remain.
 
 - [x] Read installed application entries (with real XDG icon URL resolution) and track open Hyprland windows. Distinguish focus from launch and expose a separate new-window action (`Alt+N`) and ambiguous-target chooser.
 - [x] Support explicit session-only links between a worktree and its live editor and terminal windows. Display the branch, canonical path, and workspace.
@@ -32,8 +32,8 @@ Work in milestone order. Advance when the exit checks pass. Dates depend on the 
 
 ## M2 — Ship a daily-use Omarchy alpha
 
-- [ ] Add filename search across selected roots, bounded arithmetic, opt-in clipboard search, theme preview/cancel rollback, network controls, and full settings. *(Early slices already landed: multi-browser bookmarks with auto-discovery, live theme picker/presets + Omarchy apply, and lazy-loaded Settings view at `Ctrl+,` — see [Bookmarks, settings & icons](phases/bookmarks-settings-and-icons.md).)*
-- [ ] Add pins, resettable local ranking, source exclusions, data deletion and shortcut conflict detection.
+- [ ] Add filename search across selected roots, bounded arithmetic, opt-in clipboard search, theme preview/cancel rollback, network controls, and full settings. *(Early slices landed: calculator, filename index, clipboard history, multi-browser bookmarks, emoji picker, opt-in Google search/suggestions, adaptive ranking, curated Omarchy/power commands, tray controls, live theme picker/presets + Omarchy apply, and lazy-loaded Settings with Search tab — see [Bookmarks, settings & icons](phases/bookmarks-settings-and-icons.md), [Search features & themes](phases/search-features-and-themes.md), and [Bug-fix pass & tray](phases/bug-fix-pass-and-tray.md). Remaining: theme cancel-rollback preview, network/Wi-Fi controls.)*
+- [ ] Add pins, full data deletion/export, shortcut editor and conflict detection. *(Early slices landed: resettable local ranking and per-source/browser/file-search exclusions.)*
 - [ ] Choose a license before accepting contributions. Prepare an Arch package, setup guide, diagnostics and reversible uninstall. Keep the stock menu available.
 - [ ] Run the [performance suite](PERFORMANCE.md) and the [five-person trial](VISION.md#how-to-validate-demand).
 

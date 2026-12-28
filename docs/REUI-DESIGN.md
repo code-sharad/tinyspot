@@ -465,7 +465,7 @@ All are accepted by `SettingsStore` validation and appear in **Settings → Appe
 
 | Launcher property | ReUI value | Equivalent site token |
 | --- | --- | --- |
-| `cardRadius` | `14px` (Auto; corner-radius override still applies) | card/frame `14px` |
+| `cardRadius` | Effective `Theme::radius` (Hyprland `decoration:rounding` in Auto; override `0–16`) | card/frame radius token |
 | `controlRadius` | `10px` | input / command input group / dialog `10px` |
 | `buttonRadius` | `8px` | site CTA, chips, verb pill, theme tiles, icon buttons |
 | `rowRadius` | `6px` | command item / kbd / nav item |
@@ -481,6 +481,8 @@ All are accepted by `SettingsStore` validation and appear in **Settings → Appe
 - Settings: `56px` header, `160px` sidebar, `36px` nav rows (`6px` radius, no selected border), cards `10px` radius, inputs `32px` high (`10px` radius, background fill, focus ring border), theme tiles `40px` high (`8px` radius), switches `32×18px`, chips `28px` high (`8px` radius), shortcut rows `40px`.
 
 ### 8.4 What changed in the implementation
+
+> Historical note: these bullets record the original ReUI rollout (`fdedf9b`). Commit `aa6d193` later unified every palette onto the T3 Code layout/geometry profile and shared frosted-glass tokens; `reui` / `reui-dark` now identify the palette family only.
 
 - `src/theme.{h,cpp}` — new `reui` / `reui-dark` built-in palettes, explicit tokens, `reui` / `frame` / `ring` properties, exact sRGB values instead of derived graphite formulas.
 - `src/settings_store.{h,cpp}` — validation allowlist accepts `reui` and `reui-dark`.
@@ -532,7 +534,7 @@ QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
 
 ### 8.6 Using the theme
 
-Open the launcher, press `Ctrl+,`, go to **Appearance → Theme**, and select **ReUI Light** or **ReUI Dark** (or set `"themeId": "reui"` / `"reui-dark"` in `~/.config/omarchy-launcher/settings.json`). Auto corner radius uses the ReUI `14px` card radius; choosing `4/8/12/16` still overrides the card radius and derives the inner radii from it. Selecting Follow Omarchy or another theme returns to the original launcher styling.
+Open the launcher, press `Ctrl+,`, go to **Appearance → Theme**, and select **ReUI Light** or **ReUI Dark** (or set `"themeId": "reui"` / `"reui-dark"` in `~/.config/omarchy-launcher/settings.json`). All themes now share the same T3 Code layout/geometry and frosted-glass alpha ladder; the theme choice changes only the palette colors. Auto corner radius follows the effective `Theme::radius` (Hyprland `decoration:rounding`); choosing `0/4/8/12/16` overrides the card radius and derives the inner radii from it.
 
 ---
 

@@ -2,7 +2,7 @@
 
 [Project guide](../README.md) · [Roadmap](ROADMAP.md) · [Blood UI](BLOOD-WAYLAND.md)
 
-The ambition is to be among the fastest Linux launchers in everyday use. **The targets below are proposed engineering goals.** See the [M0 toolkit benchmark and Hyprland baseline](#m0-toolkit-benchmark-and-hyprland-baseline) for measured M0 results; M1 live-mode benchmarks and everyday/large-index workloads have not been run yet.
+The ambition is to be among the fastest Linux launchers in everyday use. **The targets below are proposed engineering goals.** See the [M0 toolkit benchmark and Hyprland baseline](#m0-toolkit-benchmark-and-hyprland-baseline) for measured M0 results and [Post-M0 live check](#post-m0-live-check-2026-12-28) for the current hidden-idle memory and warm-toggle proxy; the full synthetic everyday/large-index benchmark suite has not been run yet.
 
 ## Initial targets
 
@@ -73,7 +73,17 @@ Measured on 2026-12-28 on `eDP-1` (`1920×1080@60`, `1.25×` fractional scale, l
 
 *(Earlier archived Blood `0.0.24` 100-cycle Sway baseline: `hide` mode 0.54 ms med / 0.82 ms p95 / 36.7 MiB PSS vs `recreate` mode 63.20 ms med / 72.55 ms p95 / 32.8 MiB PSS. Source kept in `experiments/blood-m0/`.)*
 
-**Note (post-M0):** The table above reflects the M0 baseline (`215 KiB` binary, `680×492`, sample mode). Current M1 code adds live adapters, XDG icons, multi-browser bookmarks, theme picker, and Settings (`680×520`, `938 KiB` Release binary on disk), keeping `SettingsView.qml` lazy-loaded, bookmark scanning async on `QThreadPool`, and `libsqlite3` dynamically loaded via `QLibrary` to protect hidden idle PSS. Re-measure warm hidden PSS (`/proc/<pid>/smaps_rollup`) and `stats` (`frameSwapped` proxy) on live Hyprland before recording M1 numbers.
+**Note (post-M0):** The table above reflects the M0 baseline (`215 KiB` binary, `680×492`, sample mode). Current code adds live adapters, XDG icons, multi-browser bookmarks, calculator, filename index, clipboard history, emoji picker, Google search, adaptive ranking, curated Omarchy commands, ReUI/T3 themes with frosted glass, lazy-loaded Settings (`680×520`), and the StatusNotifierItem tray icon. `SettingsView.qml` stays lazy-loaded, bookmark/file scans run asynchronously on `QThreadPool`, and `libsqlite3` is dynamically loaded via `QLibrary`; the current Release binary is **1,685,456 bytes (~1,646 KiB)** on disk.
+
+### Post-M0 live check (2026-12-28)
+
+**Environment:** same development machine (Hyprland 0.57.2, `eDP-1` `1920×1080@60`, `1.25×` fractional scale, logical `1536×864`), Qt 6.12.1 + `layer-shell-qt` 6.8.3, `--backend software`, binary **1,685,456 bytes (~1,646 KiB)**, final bug-fix pass (`3af62a9` + tray icon `df053cf`).
+
+| Check | Result | Method / caveats |
+| --- | --- | --- |
+| Hidden idle PSS (live data, default tray) | **29.7 MiB** (`30,380 kB` PSS; RSS `71,620 kB`; Private_Dirty `13,860 kB`) | Fresh `serve --start-hidden` on the live Wayland session with real user settings/data, temp socket, 3 s settle while hidden, read from `/proc/<pid>/smaps_rollup`. Under the `< 40 MiB` target. |
+| Warm show/hide latency proxy | **0.12 ms median / 0.19 ms p95** (`opens=80`, `max=8,232 µs`) | Isolated `--sample --start-hidden --no-tray` daemon on `QT_QPA_PLATFORM=offscreen`, 20 warmups + 60 measured show/hide cycles via IPC, reading `stats`. This is the internal `frameSwapped` proxy (includes buffer submission, not compositor presentation feedback); live visible presentation latency has not been re-measured in this pass. |
+| Offscreen sample hidden PSS | `33,870 kB` PSS (`76,480 kB` RSS) | Same offscreen sample daemon after 80 show/hide cycles. |
 
 **Decision:** Default to **Qt Quick + `layer-shell-qt` with `QT_QUICK_BACKEND=software`**, keeping `--backend gpu` selectable if future in-panel effects ever warrant it. Hyprland compositor layer rules can provide blur/shadows/rounding even in software mode.
 
