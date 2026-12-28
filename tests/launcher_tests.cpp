@@ -12,6 +12,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QtGlobal>
+#include <algorithm>
 
 namespace {
 
@@ -27,6 +28,35 @@ void warningCounter(QtMsgType type, const QMessageLogContext &ctx, const QString
     }
     if (g_prevHandler)
         g_prevHandler(type, ctx, msg);
+}
+
+QStringList textValuesUnder(QObject *root) {
+    QStringList out;
+    auto *rootItem = qobject_cast<QQuickItem *>(root);
+    if (!rootItem)
+        return out;
+    QList<QQuickItem *> stack = rootItem->childItems();
+    while (!stack.isEmpty()) {
+        QQuickItem *item = stack.takeLast();
+        const QVariant value = item->property("text");
+        if (value.isValid() && !value.toString().isEmpty())
+            out.push_back(value.toString());
+        stack.append(item->childItems());
+    }
+    return out;
+}
+
+QList<QQuickItem *> visualItemsUnder(QQuickItem *root, const QString &name) {
+    QList<QQuickItem *> out;
+    if (!root)
+        return out;
+    const QList<QQuickItem *> children = root->childItems();
+    for (QQuickItem *child : children) {
+        if (child->objectName() == name)
+            out.push_back(child);
+        out.append(visualItemsUnder(child, name));
+    }
+    return out;
 }
 
 } // namespace
@@ -237,6 +267,10 @@ private slots:
         QTRY_VERIFY(grid->width() > 0 && grid->height() > 0);
         QTRY_VERIFY(preview->isVisible());
         QVERIFY(strip->isVisible());
+        auto *emojiThumb = win->findChild<QQuickItem *>(QStringLiteral("emojiScrollThumb"));
+        QVERIFY(emojiThumb != nullptr);
+        QTRY_VERIFY(emojiThumb->isVisible());
+        QCOMPARE(emojiThumb->width(), 4.0);
         const QPointF previewCenter = preview->mapToScene(QPointF(preview->width() / 2.0, preview->height() / 2.0));
         const QPointF stripCenter = strip->mapToScene(QPointF(strip->width() / 2.0, strip->height() / 2.0));
         QVERIFY(previewCenter.x() < win->width() / 2.0);
@@ -449,6 +483,27 @@ private slots:
         QCOMPARE(resultList->y(), win->property("headerExtent").toReal());
         QVERIFY(resultList->y() + resultList->height()
                 <= win->height() - win->property("footerReservedHeight").toReal());
+
+        // Row pills are separated by a 4px gap so adjacent hover/selection
+        // highlights never touch, and they stop before the slim scrollbar gutter.
+        auto *scrollThumb = win->findChild<QQuickItem *>(QStringLiteral("resultScrollThumb"));
+        QVERIFY(scrollThumb != nullptr);
+        QTRY_VERIFY(scrollThumb->isVisible());
+        QCOMPARE(scrollThumb->width(), 4.0);
+        QCOMPARE(win->width() - (scrollThumb->x() + scrollThumb->width()), 4.0);
+        QTRY_VERIFY(visualItemsUnder(resultList, QStringLiteral("resultRowSurface")).size() >= 2);
+        QList<QQuickItem *> rowSurfaces = visualItemsUnder(resultList, QStringLiteral("resultRowSurface"));
+        std::sort(rowSurfaces.begin(), rowSurfaces.end(), [](QQuickItem *a, QQuickItem *b) {
+            return a->mapToScene(QPointF(0, 0)).y() < b->mapToScene(QPointF(0, 0)).y();
+        });
+        const QQuickItem *firstRow = rowSurfaces.constFirst();
+        const QQuickItem *secondRow = rowSurfaces.at(1);
+        const qreal firstRowTop = firstRow->mapToScene(QPointF(0, 0)).y();
+        const qreal secondRowTop = secondRow->mapToScene(QPointF(0, 0)).y();
+        QCOMPARE(secondRowTop - (firstRowTop + firstRow->height()), 4.0);
+        const qreal firstRowRight = firstRow->mapToScene(QPointF(firstRow->width(), 0)).x();
+        QVERIFY(scrollThumb->x() - firstRowRight >= 6.0 - 0.01);
+
         resultList->setProperty("contentY", 120.0);
         QTRY_VERIFY(resultList->property("contentY").toReal() > 0.0);
         QCOMPARE(resultList->y(), win->property("headerExtent").toReal());
@@ -478,6 +533,26 @@ private slots:
         QTRY_COMPARE(resultList->y() + resultList->height(), win->height() - 4.0);
         backend.setShowFooterStrip(true);
         QTRY_VERIFY(strip->isVisible());
+
+        // Footer Settings shortcut hint shows filled keycaps with its label and
+        // opens Settings without activating a result row behind it.
+        auto *settingsButton = win->findChild<QQuickItem *>(QStringLiteral("footerSettingsButton"));
+        QVERIFY(settingsButton != nullptr);
+        QTRY_VERIFY(settingsButton->isVisible());
+        const QStringList settingsButtonTexts = textValuesUnder(settingsButton);
+        QVERIFY2(settingsButtonTexts.contains(QStringLiteral("Settings")),
+                 qPrintable(settingsButtonTexts.join(QStringLiteral(","))));
+        QVERIFY(settingsButtonTexts.contains(QStringLiteral("Ctrl")));
+        QVERIFY(settingsButtonTexts.contains(QStringLiteral(",")));
+        const int dismissedBeforeSettingsShortcut = dismissed;
+        clickItemCenter(settingsButton);
+        QTRY_VERIFY(backend.settingsOpen());
+        QTRY_VERIFY(!strip->isVisible());
+        QCOMPARE(dismissed, dismissedBeforeSettingsShortcut);
+        QTest::keyClick(win, Qt::Key_Escape);
+        QTRY_VERIFY(!backend.settingsOpen());
+        QTRY_VERIFY(strip->isVisible());
+        QTRY_VERIFY(input->hasActiveFocus());
 
         // Regression: tapping the footer Options control must not also activate a
         // result row through the overlay.

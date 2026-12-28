@@ -34,6 +34,11 @@ Window {
     readonly property int listInset: 8
     readonly property int rowIconSize: 26
     readonly property int rowHeight: 38
+    readonly property int rowGap: 4
+    readonly property int rowLeftInset: 8
+    readonly property int rowRightInset: 14
+    readonly property int scrollbarWidth: 4
+    readonly property int scrollbarRightMargin: 4
     readonly property int rowRadius: 10
     readonly property int sectionSpacing: 12
     readonly property int sectionHeaderBottom: 4
@@ -693,6 +698,7 @@ Window {
     component ShortcutCaps: Row {
         id: shortcutRow
         property string shortcut: ""
+        property bool filled: false
 
         spacing: 2
         Repeater {
@@ -700,6 +706,7 @@ Window {
             delegate: KeyCap {
                 required property string modelData
                 label: modelData
+                filled: shortcutRow.filled
             }
         }
     }
@@ -1018,10 +1025,12 @@ Window {
                                                          && !backend.googleMode))
                 readonly property bool isFirstGroup: hasGroup && index === 0
                 readonly property int headerBlockHeight: hasGroup
-                                                         ? ((isFirstGroup ? 4 : root.sectionSpacing) + root.sectionLineHeight + root.sectionHeaderBottom)
+                                                         ? ((isFirstGroup ? 4 : root.sectionSpacing - root.rowGap)
+                                                            + root.sectionLineHeight + root.sectionHeaderBottom)
                                                          : 0
+                readonly property int rowContentHeight: isCalc ? root.calcCardHeight : root.rowHeight
                 width: resultList.width
-                height: headerBlockHeight + (isCalc ? root.calcCardHeight : root.rowHeight)
+                height: headerBlockHeight + rowContentHeight + root.rowGap
                 opacity: root.rowOpacity(rowWrap.y - resultList.contentY,
                                          rowWrap.height, resultList, resultList.contentY)
 
@@ -1029,7 +1038,7 @@ Window {
                 Item {
                     visible: rowWrap.hasGroup
                     x: 16
-                    y: rowWrap.isFirstGroup ? 4 : root.sectionSpacing
+                    y: rowWrap.isFirstGroup ? 4 : root.sectionSpacing - root.rowGap
                     width: rowWrap.width - 32
                     height: root.sectionLineHeight
 
@@ -1063,10 +1072,11 @@ Window {
 
                 // Calculator lead card.
                 Rectangle {
+                    objectName: "resultCalcCard"
                     visible: rowWrap.isCalc
-                    x: 8
+                    x: root.rowLeftInset
                     y: rowWrap.headerBlockHeight
-                    width: rowWrap.width - 16
+                    width: rowWrap.width - root.rowLeftInset - root.rowRightInset
                     height: root.calcCardHeight
                     radius: root.rowRadius
                     color: theme.tinyCardFill
@@ -1187,10 +1197,11 @@ Window {
                 // Standard result row.
                 Rectangle {
                     id: rowSurface
+                    objectName: "resultRowSurface"
                     visible: !rowWrap.isCalc
-                    x: 8
+                    x: root.rowLeftInset
                     y: rowWrap.headerBlockHeight
-                    width: rowWrap.width - 16
+                    width: rowWrap.width - root.rowLeftInset - root.rowRightInset
                     height: root.rowHeight
                     radius: root.rowRadius
                     color: rowWrap.isSelected
@@ -1293,15 +1304,16 @@ Window {
         }
 
         // Thin overlay scrollbar, visible only while the list overflows.
+        // It sits in a right gutter with a clear gap from the row pills.
         Rectangle {
             objectName: "resultScrollThumb"
             visible: !backend.emojiMode && resultList.contentHeight > resultList.height + 2
             anchors.right: parent.right
-            anchors.rightMargin: 3
+            anchors.rightMargin: root.scrollbarRightMargin
             y: resultList.y + resultList.visibleArea.yPosition * resultList.height + 6
-            width: 6
+            width: root.scrollbarWidth
             height: Math.max(28, resultList.visibleArea.heightRatio * resultList.height - 12)
-            radius: 3
+            radius: root.scrollbarWidth / 2
             color: theme.tinyTextPrimary
             opacity: root.scrollThumbActive ? 0.42 : 0.0
         }
@@ -1477,13 +1489,14 @@ Window {
 
         // Thin overlay scrollbar for the emoji grid.
         Rectangle {
+            objectName: "emojiScrollThumb"
             visible: backend.emojiMode && emojiGrid.contentHeight > emojiGrid.height + 2
             anchors.right: parent.right
-            anchors.rightMargin: 3
+            anchors.rightMargin: root.scrollbarRightMargin
             y: emojiGrid.y + emojiGrid.visibleArea.yPosition * emojiGrid.height + 6
-            width: 6
+            width: root.scrollbarWidth
             height: Math.max(28, emojiGrid.visibleArea.heightRatio * emojiGrid.height - 12)
-            radius: 3
+            radius: root.scrollbarWidth / 2
             color: theme.tinyTextPrimary
             opacity: root.emojiScrollActive ? 0.42 : 0.0
         }
@@ -1784,7 +1797,7 @@ Window {
             objectName: "emojiPreviewLabel"
             anchors.left: parent.left
             anchors.leftMargin: root.emojiGridInset
-            anchors.right: optionsButton.left
+            anchors.right: footerSettingsButton.left
             anchors.rightMargin: 12
             anchors.verticalCenter: parent.verticalCenter
             visible: backend.emojiMode && text.length > 0
@@ -1800,6 +1813,57 @@ Window {
             font.weight: Font.Medium
             elide: Text.ElideRight
             maximumLineCount: 1
+        }
+
+        // Settings shortcut hint (filled keycaps + label), styled after T3's
+        // footer shortcut hints and clickable as well as keyboard-accessible.
+        Rectangle {
+            id: footerSettingsButton
+            objectName: "footerSettingsButton"
+            anchors.right: optionsButton.left
+            anchors.rightMargin: 8
+            anchors.verticalCenter: parent.verticalCenter
+            height: 28
+            implicitWidth: footerSettingsRow.implicitWidth + 22
+            radius: 8
+            color: footerSettingsHover.hovered ? theme.tinyHover : "transparent"
+
+            Accessible.role: Accessible.Button
+            Accessible.name: "Settings"
+            Accessible.description: "Ctrl+,"
+            Accessible.onPressAction: backend.toggleSettings()
+
+            HoverHandler {
+                id: footerSettingsHover
+                cursorShape: Qt.PointingHandCursor
+            }
+            TapHandler {
+                gesturePolicy: TapHandler.WithinBounds
+                onTapped: backend.toggleSettings()
+            }
+
+            Row {
+                id: footerSettingsRow
+                anchors.centerIn: parent
+                spacing: 6
+
+                ShortcutCaps {
+                    anchors.verticalCenter: parent.verticalCenter
+                    filled: true
+                    shortcut: "Ctrl+,"
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Settings"
+                    textFormat: Text.PlainText
+                    color: footerSettingsHover.hovered
+                           ? theme.tinyTextPrimary
+                           : theme.tinyTextSecondary
+                    font.family: theme.uiFontFamily
+                    font.pixelSize: 12
+                    font.weight: Font.Medium
+                }
+            }
         }
 
         Rectangle {
