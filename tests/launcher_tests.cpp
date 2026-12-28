@@ -13,6 +13,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QQmlApplicationEngine>
+#include <QQmlComponent>
 #include <QQmlContext>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -490,7 +491,39 @@ private slots:
                  QStringLiteral("Clipboard text · #1"));
     }
 
-    void resultRowsStayCrispAtEdgesAndSelectedRowNeverFades() {
+private:
+    // A white strip gives a constant input across the viewport, including gaps
+    // between rows. Sample the rendered result, not the delegate opacity.
+    static void checkFade(QQuickItem *view, bool top, bool bottom) {
+        QQmlComponent component(qmlEngine(view));
+        component.setData("import QtQuick\nRectangle { width: 8; color: '#faffffff'; z: 5 }", QUrl());
+        QScopedPointer<QObject> object(component.create());
+        auto *strip = qobject_cast<QQuickItem *>(object.data());
+        QVERIFY(strip);
+        strip->setParentItem(view);
+        strip->setX(20);
+        strip->setHeight(view->height());
+        QCoreApplication::processEvents();
+        const QImage frame = view->window()->grabWindow();
+        QVERIFY(!frame.isNull());
+        for (bool lower : {false, true}) {
+            auto red = [&](int distance) {
+                const QPointF point = view->mapToScene({24, lower ? view->height() - distance : qreal(distance)});
+                return frame.pixelColor((point * view->window()->devicePixelRatio()).toPoint()).red();
+            };
+            QVERIFY(red(28) > 245);
+            if (lower ? bottom : top) {
+                QVERIFY(red(2) < 90);
+                QVERIFY(red(12) > red(2) + 40);
+                QVERIFY(red(12) < red(28) - 40);
+            } else {
+                QVERIFY(red(2) > 245);
+            }
+        }
+    }
+
+private slots:
+    void resultViewportFadesAndKeyboardSelectionStaysVisible() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         Theme theme(dir.filePath(QStringLiteral("missing.toml")));
@@ -517,42 +550,13 @@ private slots:
         QVERIFY(resultList != nullptr);
         QTRY_VERIFY(visualItemsUnder(resultList, QStringLiteral("resultRowSurface")).size() >= 2);
 
-        auto sortedRowDelegates = [resultList]() {
-            QList<QQuickItem *> delegates;
-            const QList<QQuickItem *> rows = visualItemsUnder(resultList, QStringLiteral("resultRowSurface"));
-            for (QQuickItem *row : rows) {
-                if (row->parentItem())
-                    delegates.push_back(row->parentItem());
-            }
-            std::sort(delegates.begin(), delegates.end(), [](QQuickItem *a, QQuickItem *b) {
-                return a->mapToScene(QPointF(0, 0)).y() < b->mapToScene(QPointF(0, 0)).y();
-            });
-            return delegates;
-        };
-
-        // First row + section header are opaque at rest (no top fade), including
-        // when the selection moves off it; the selected row is always opaque.
-        QList<QQuickItem *> delegates = sortedRowDelegates();
-        QVERIFY(!delegates.isEmpty());
-        QQuickItem *firstDelegate = delegates.constFirst();
-        QCOMPARE(firstDelegate->opacity(), 1.0);
-        backend.setSelectedIndex(1);
-        QTRY_COMPARE(firstDelegate->opacity(), 1.0);
-        QTRY_COMPARE(sortedRowDelegates().constFirst()->opacity(), 1.0);
-
-        // Scrolling activates the top dissolve for unselected edge rows, but
-        // never washes out the selected row.
-        resultList->setProperty("contentY", 40.0);
+        QTRY_VERIFY(resultList->property("atYBeginning").toBool());
+        checkFade(resultList, false, true);
+        resultList->setProperty("contentY", 20.0);
         QTRY_VERIFY(!resultList->property("atYBeginning").toBool());
         QTRY_VERIFY(!resultList->property("atYEnd").toBool());
-        QTRY_VERIFY(firstDelegate->opacity() < 0.75);
-        QTRY_VERIFY(firstDelegate->opacity() >= 0.35);
-        QTRY_VERIFY(sortedRowDelegates().constLast()->opacity() < 0.75);
-        QTRY_VERIFY(sortedRowDelegates().constLast()->opacity() >= 0.35);
-        const auto scrolledRows = sortedRowDelegates();
-        QCOMPARE(scrolledRows.at(scrolledRows.size() / 2)->opacity(), 1.0);
-        backend.setSelectedIndex(0);
-        QTRY_COMPARE(firstDelegate->opacity(), 1.0);
+        checkFade(resultList, true, true);
+        QVERIFY(QMetaObject::invokeMethod(resultList, "positionViewAtBeginning"));
 
         // Exercise the real keyboard path with the pointer over another row.
         const auto rows = visualItemsUnder(resultList, QStringLiteral("resultRowSurface"));
@@ -561,6 +565,7 @@ private slots:
             QPointF(hoverRow->width() / 2, hoverRow->height() / 2)).toPoint();
         QTest::mouseMove(win, pointer);
         QTRY_VERIFY(resultList->property("showRowHover").toBool());
+        QCoreApplication::processEvents();
 
         for (Qt::Key key : {Qt::Key_Down, Qt::Key_Up}) {
             for (int step = 0; step < 2 * backend.resultCount(); ++step) {
@@ -568,7 +573,6 @@ private slots:
                 auto *selected = qvariant_cast<QQuickItem *>(resultList->property("currentItem"));
                 QVERIFY(selected != nullptr);
                 QCOMPARE(selected->property("index").toInt(), backend.selectedIndex());
-                QCOMPARE(selected->opacity(), 1.0);
                 QVERIFY(!resultList->property("showRowHover").toBool());
                 const qreal top = selected->mapToItem(resultList, QPointF()).y();
                 QVERIFY(top >= -1.0);
@@ -576,11 +580,9 @@ private slots:
 
                 if (backend.selectedIndex() == 0) {
                     QVERIFY(resultList->property("atYBeginning").toBool());
-                    QCOMPARE(sortedRowDelegates().constFirst()->opacity(), 1.0);
                 }
                 if (backend.selectedIndex() == backend.resultCount() - 1) {
                     QVERIFY(resultList->property("atYEnd").toBool());
-                    QCOMPARE(sortedRowDelegates().constLast()->opacity(), 1.0);
                 }
             }
         }
@@ -591,14 +593,14 @@ private slots:
         QTRY_VERIFY(resultList->property("atYEnd").toBool());
         backend.setSelectedIndex(backend.resultCount() - 2);
         QTRY_VERIFY(resultList->property("atYEnd").toBool());
-        QCOMPARE(sortedRowDelegates().constLast()->opacity(), 1.0);
+        checkFade(resultList, true, false);
         QTest::mouseMove(win, pointer + QPoint(5, 0));
         QTRY_VERIFY(resultList->property("showRowHover").toBool());
         QCOMPARE(backend.selectedIndex(), backend.resultCount() - 2);
         QCOMPARE(g_qmlWarnings, 0);
     }
 
-    void emojiGridUsesScrollEdgeFadeAndKeepsSelectionCrisp() {
+    void emojiViewportFadesIncludingSelection() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         Theme theme(dir.filePath(QStringLiteral("missing.toml")));
@@ -628,86 +630,30 @@ private slots:
         QTRY_VERIFY(grid->isVisible());
         QTRY_VERIFY(grid->property("contentHeight").toReal() > grid->height() + 2.0);
 
-        auto emojiCells = [grid]() {
-            QList<QQuickItem *> cells;
-            QQuickItem *content = qvariant_cast<QQuickItem *>(grid->property("contentItem"));
-            if (!content)
-                return cells;
-            for (QQuickItem *child : content->childItems()) {
-                if (child->property("index").isValid() && child->property("isSelected").isValid())
-                    cells.push_back(child);
-            }
-            std::sort(cells.begin(), cells.end(), [](QQuickItem *a, QQuickItem *b) {
-                return a->y() < b->y();
-            });
-            return cells;
-        };
-
-        // At the start the top row is crisp, including unselected cells, while
-        // the bottom edge fades because more rows continue below.
-        QTRY_VERIFY(emojiCells().size() >= 8);
         QTRY_VERIFY(grid->property("atYBeginning").toBool());
-        QList<QQuickItem *> cells = emojiCells();
-        QQuickItem *selectedCell = nullptr;
-        for (QQuickItem *cell : cells) {
-            if (cell->property("isSelected").toBool())
-                selectedCell = cell;
-        }
-        QVERIFY(selectedCell != nullptr);
-        QCOMPARE(selectedCell->opacity(), 1.0);
-        QQuickItem *topUnselected = nullptr;
-        for (QQuickItem *cell : cells) {
-            if (!cell->property("isSelected").toBool()
-                && cell->y() < grid->property("cellHeight").toReal()) {
-                topUnselected = cell;
-                break;
-            }
-        }
-        QVERIFY(topUnselected != nullptr);
-        QCOMPARE(topUnselected->opacity(), 1.0);
-        QQuickItem *bottomCell = cells.constLast();
-        QVERIFY(bottomCell->opacity() < 1.0);
-
-        // Mid-list both edges fade, whole middle cells stay clear, and the
-        // selected cell remains at full opacity even when it sits in a fade band.
-        const qreal middleY = grid->height() * 0.6;
-        grid->setProperty("contentY", middleY);
+        checkFade(grid, false, true);
+        grid->setProperty("contentY", 32.0);
         QTRY_VERIFY(!grid->property("atYBeginning").toBool());
-        QTRY_VERIFY(!grid->property("atYEnd").toBool());
-        QTRY_VERIFY(emojiCells().size() >= 8);
-        cells = emojiCells();
-        const qreal cellH = grid->property("cellHeight").toReal();
-        QQuickItem *topVisible = nullptr;
-        QQuickItem *middleVisible = nullptr;
-        QQuickItem *bottomVisible = nullptr;
-        for (QQuickItem *cell : cells) {
-            const qreal center = cell->y() - grid->property("contentY").toReal() + cellH / 2.0;
-            if (center > 0.0 && center < 80.0 && !topVisible)
-                topVisible = cell;
-            if (center > 100.0 && center < grid->height() - 100.0 && !middleVisible)
-                middleVisible = cell;
-            if (center > grid->height() - 80.0 && center < grid->height())
-                bottomVisible = cell;
-        }
-        QVERIFY(topVisible != nullptr);
-        QVERIFY(middleVisible != nullptr);
-        QVERIFY(bottomVisible != nullptr);
-        QTRY_VERIFY(topVisible->opacity() < 0.9);
-        QTRY_VERIFY(topVisible->opacity() >= 0.35);
-        QTRY_VERIFY(bottomVisible->opacity() < 0.9);
-        QTRY_VERIFY(bottomVisible->opacity() >= 0.35);
-        QCOMPARE(middleVisible->opacity(), 1.0);
+        checkFade(grid, true, true);
 
-        backend.setSelectedIndex(topVisible->property("index").toInt());
-        QTRY_COMPARE(topVisible->opacity(), 1.0);
+        // The same selected tile's vertical border crosses the entire fade.
+        auto *cell = qvariant_cast<QQuickItem *>(grid->property("currentItem"));
+        QVERIFY(cell && cell->property("isSelected").toBool());
+        const QImage frame = win->grabWindow();
+        const auto border = [&](int y) {
+            const QPointF point = grid->mapToScene(QPointF(1, y));
+            return frame.pixelColor((point * win->devicePixelRatio()).toPoint()).blue();
+        };
+        QVERIFY(border(2) < border(12));
+        QVERIFY(border(12) < border(28));
 
-        // At the end the bottom row is crisp again.
-        const qreal maxY = grid->property("contentHeight").toReal() - grid->height();
-        grid->setProperty("contentY", maxY);
+        grid->setProperty("contentY", grid->property("contentHeight").toReal() - grid->height());
         QTRY_VERIFY(grid->property("atYEnd").toBool());
-        QTRY_VERIFY(emojiCells().size() >= 8);
-        cells = emojiCells();
-        QCOMPARE(cells.constLast()->opacity(), 1.0);
+        checkFade(grid, true, false);
+        backend.setQuery(QStringLiteral("em grinning"));
+        QTRY_VERIFY(grid->isVisible() && grid->property("atYBeginning").toBool()
+                    && grid->property("atYEnd").toBool());
+        checkFade(grid, false, false);
         QCOMPARE(g_qmlWarnings, 0);
     }
 

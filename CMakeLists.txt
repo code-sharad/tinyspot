@@ -13,6 +13,13 @@ find_package(SQLite3 REQUIRED)
 file(GLOB LIB_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")
 list(REMOVE_ITEM LIB_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp")
 
+# Link the QML type registration into each executable that loads Main.qml.
+list(REMOVE_ITEM LIB_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/edge_mask.cpp")
+add_library(tinyspot_mask OBJECT src/edge_mask.cpp)
+target_compile_options(tinyspot_mask PRIVATE -Wall -Wextra -Wpedantic)
+target_link_libraries(tinyspot_mask PRIVATE Qt6::Quick)
+set(UI_SOURCES src/resources.qrc $<TARGET_OBJECTS:tinyspot_mask>)
+
 add_library(tinyspot_lib STATIC
     ${LIB_SOURCES}
 )
@@ -31,7 +38,7 @@ target_link_libraries(tinyspot_lib PUBLIC
 
 add_executable(tinyspot
     src/main.cpp
-    src/resources.qrc
+    ${UI_SOURCES}
 )
 target_compile_options(tinyspot PRIVATE -Wall -Wextra -Wpedantic)
 target_link_libraries(tinyspot PRIVATE tinyspot_lib)
@@ -40,7 +47,7 @@ enable_testing()
 
 add_executable(tinyspot_tests
     tests/launcher_tests.cpp
-    src/resources.qrc
+    ${UI_SOURCES}
 )
 target_compile_options(tinyspot_tests PRIVATE -Wall -Wextra -Wpedantic)
 target_link_libraries(tinyspot_tests PRIVATE tinyspot_lib Qt6::Test)
@@ -55,7 +62,7 @@ add_test(NAME tinyspot_m1_tests COMMAND tinyspot_m1_tests)
 
 add_executable(tinyspot_bookmarks_settings_tests
     tests/bookmarks_settings_tests.cpp
-    src/resources.qrc
+    ${UI_SOURCES}
 )
 target_compile_options(tinyspot_bookmarks_settings_tests PRIVATE -Wall -Wextra -Wpedantic)
 target_link_libraries(tinyspot_bookmarks_settings_tests PRIVATE tinyspot_lib Qt6::Test SQLite3::SQLite3)
@@ -70,7 +77,7 @@ add_test(NAME tinyspot_features_tests COMMAND tinyspot_features_tests)
 
 add_executable(tinyspot_polish_tests
     tests/polish_tests.cpp
-    src/resources.qrc
+    ${UI_SOURCES}
 )
 target_compile_options(tinyspot_polish_tests PRIVATE -Wall -Wextra -Wpedantic)
 target_link_libraries(tinyspot_polish_tests PRIVATE tinyspot_lib Qt6::Test)
@@ -78,7 +85,7 @@ add_test(NAME tinyspot_polish_tests COMMAND tinyspot_polish_tests)
 
 add_executable(tinyspot_preview_tests
     tests/preview_tests.cpp
-    src/resources.qrc
+    ${UI_SOURCES}
 )
 target_compile_options(tinyspot_preview_tests PRIVATE -Wall -Wextra -Wpedantic)
 target_link_libraries(tinyspot_preview_tests PRIVATE tinyspot_lib Qt6::Test)
@@ -86,7 +93,7 @@ add_test(NAME tinyspot_preview_tests COMMAND tinyspot_preview_tests)
 
 add_executable(tinyspot_interaction_tests
     tests/interaction_design_tests.cpp
-    src/resources.qrc
+    ${UI_SOURCES}
 )
 target_compile_options(tinyspot_interaction_tests PRIVATE -Wall -Wextra -Wpedantic)
 target_link_libraries(tinyspot_interaction_tests PRIVATE tinyspot_lib Qt6::Test)
@@ -94,7 +101,7 @@ add_test(NAME tinyspot_interaction_tests COMMAND tinyspot_interaction_tests)
 
 add_executable(tinyspot_onboarding_tests
     tests/onboarding_tests.cpp
-    src/resources.qrc
+    ${UI_SOURCES}
 )
 target_compile_options(tinyspot_onboarding_tests PRIVATE -Wall -Wextra -Wpedantic)
 target_link_libraries(tinyspot_onboarding_tests PRIVATE tinyspot_lib Qt6::Test)

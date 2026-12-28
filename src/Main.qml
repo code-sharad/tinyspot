@@ -459,16 +459,6 @@ Window {
         return "Installed applications and system controls remain available"
     }
 
-    function resultEdgeOpacity(center, viewportHeight, atBeginning, atEnd) {
-        // Soft edge hint: keep most of the row readable while signaling more
-        // content beyond the viewport edge.
-        const fadeDepth = 80
-        const top = atBeginning ? 1 : Math.max(0, Math.min(1, center / fadeDepth))
-        const bottom = atEnd ? 1 : Math.max(0, Math.min(1, (viewportHeight - center) / fadeDepth))
-        const edge = Math.min(top, bottom)
-        return 0.35 + 0.65 * edge
-    }
-
     function focusSearch() {
         if (backend.settingsOpen || backend.onboardingOpen)
             return
@@ -980,6 +970,10 @@ Window {
             anchors.bottom: parent.bottom
             anchors.topMargin: root.headerExtent
             anchors.bottomMargin: root.footerReservedHeight + 4
+            layer.enabled: visible && (!atYBeginning || !atYEnd)
+            layer.sourceRect: resultListFade.sourceRect
+            layer.effect: resultListFade.effect
+            ResultFade { id: resultListFade; view: resultList }
             clip: true
             interactive: !root.anyMenuOpen
             model: !root.emojiGridMode ? backend.results : []
@@ -1068,9 +1062,6 @@ Window {
                 readonly property int rowContentHeight: isCalc ? root.calcCardHeight : root.rowHeight
                 width: resultList.width
                 height: headerBlockHeight + rowContentHeight + root.rowGap
-                opacity: rowWrap.isSelected ? 1 : root.resultEdgeOpacity(
-                    rowWrap.y - resultList.contentY + rowWrap.headerBlockHeight + rowWrap.rowContentHeight / 2,
-                    resultList.height, resultList.atYBeginning, resultList.atYEnd)
 
                 // Section header (shared grammar across all lists).
                 Item {
@@ -1422,6 +1413,10 @@ Window {
             anchors.bottomMargin: root.footerReservedHeight + 8
             anchors.leftMargin: root.emojiGridInset
             anchors.rightMargin: 8
+            layer.enabled: visible && (!atYBeginning || !atYEnd)
+            layer.sourceRect: emojiGridFade.sourceRect
+            layer.effect: emojiGridFade.effect
+            ResultFade { id: emojiGridFade; view: emojiGrid }
             clip: true
             interactive: !root.anyMenuOpen
             visible: root.emojiGridMode && backend.resultCount > 0
@@ -1473,11 +1468,6 @@ Window {
 
                 width: emojiGrid.cellWidth
                 height: emojiGrid.cellHeight
-                opacity: emojiCell.isSelected
-                         ? 1
-                         : root.resultEdgeOpacity(
-                               emojiCell.y - emojiGrid.contentY + emojiCell.height / 2,
-                               emojiGrid.height, emojiGrid.atYBeginning, emojiGrid.atYEnd)
 
                 Accessible.role: Accessible.ListItem
                 Accessible.name: emojiCell.modelData.primaryTitle

@@ -1,6 +1,7 @@
 <RCC>
     <qresource prefix="/">
         <file alias="Main.qml">Main.qml</file>
+        <file alias="ResultFade.qml">ResultFade.qml</file>
         <file alias="SettingsView.qml">SettingsView.qml</file>
         <file alias="PreviewPane.qml">PreviewPane.qml</file>
         <file alias="IconView.qml">IconView.qml</file>
