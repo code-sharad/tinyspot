@@ -689,8 +689,8 @@ Window {
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.top: emojiCategoryBar.bottom
-                        anchors.leftMargin: 18
-                        anchors.rightMargin: 18
+                        anchors.leftMargin: root.t3 ? 20 : 18
+                        anchors.rightMargin: root.t3 ? 20 : 18
                         height: 28
 
                         Text {
@@ -832,8 +832,8 @@ Window {
                         objectName: "resultList"
                         Accessible.name: "Results"
                         anchors.fill: parent
-                        anchors.topMargin: root.reui ? 8 : 6
-                        anchors.bottomMargin: root.reui ? 8 : 6
+                        anchors.topMargin: root.t3 ? 12 : (root.reui ? 8 : 6)
+                        anchors.bottomMargin: root.t3 ? 10 : (root.reui ? 8 : 6)
                         clip: true
                         model: backend.emojiMode ? [] : backend.results
                         currentIndex: backend.selectedIndex
@@ -848,29 +848,29 @@ Window {
                             required property var modelData
                             readonly property bool isSelected: index === backend.selectedIndex
                             readonly property bool hasGroup: backend.showSectionHeaders && modelData.showGroup === true
-                            readonly property bool showGroupRule: hasGroup && index > 0 && modelData.groupLabel === "SYSTEM"
-                            readonly property int headerHeight: hasGroup ? (index === 0 ? 22 : (showGroupRule ? 28 : 24)) : 0
+                            readonly property bool isFirstGroup: hasGroup && index === 0
+                            readonly property int headerHeight: hasGroup ? (isFirstGroup ? 26 : 40) : 0
 
                             width: resultList.width
                             height: headerHeight + root.rowHeight
 
-                            // Whisper horizontal divider separating primary context from system/files
+                            // Inset hairline between sections, aligned to the content gutter (20px).
                             Rectangle {
-                                visible: rowWrap.showGroupRule
-                                x: 0
-                                y: 3
-                                width: rowWrap.width
+                                visible: rowWrap.hasGroup && !rowWrap.isFirstGroup
+                                x: 20
+                                y: 4
+                                width: rowWrap.width - 40
                                 height: 1
-                                color: theme.borderSubtle
+                                color: root.t3 ? theme.border : theme.borderSubtle
                             }
 
-                            // Quiet section header row (matches RECENT / ACTIONS + right action link)
+                            // Quiet section header row (matches the content gutter + right Clear link)
                             Item {
                                 visible: rowWrap.hasGroup
-                                x: 18
-                                y: rowWrap.showGroupRule ? 10 : (rowWrap.index === 0 ? 4 : 6)
-                                width: rowWrap.width - 36
-                                height: 14
+                                x: 20
+                                y: rowWrap.isFirstGroup ? 4 : 18
+                                width: rowWrap.width - 40
+                                height: 16
 
                                 Text {
                                     anchors.left: parent.left
@@ -948,9 +948,9 @@ Window {
 
                                 RowLayout {
                                     anchors.fill: parent
-                                    anchors.leftMargin: root.reui ? 8 : 10
-                                    anchors.rightMargin: root.reui ? 8 : 10
-                                    spacing: root.reui ? 8 : 11
+                                    anchors.leftMargin: root.t3 ? 12 : (root.reui ? 8 : 10)
+                                    anchors.rightMargin: root.t3 ? 12 : (root.reui ? 8 : 10)
+                                    spacing: root.t3 ? 10 : (root.reui ? 8 : 11)
 
                                     // Real app icon when resolved, else crisp monochrome glyph
                                     Item {
@@ -1180,8 +1180,8 @@ Window {
 
                     RowLayout {
                         Layout.fillWidth: true
-                        Layout.leftMargin: root.reui ? 16 : 18
-                        Layout.rightMargin: root.reui ? 16 : 18
+                        Layout.leftMargin: root.t3 ? 20 : (root.reui ? 16 : 18)
+                        Layout.rightMargin: root.t3 ? 20 : (root.reui ? 16 : 18)
                         Layout.topMargin: root.reui ? 4 : 2
                         Layout.bottomMargin: root.reui ? 4 : 2
 
@@ -1260,9 +1260,9 @@ Window {
 
                                 RowLayout {
                                     anchors.fill: parent
-                                    anchors.leftMargin: root.reui ? 8 : 10
-                                    anchors.rightMargin: root.reui ? 8 : 10
-                                    spacing: root.reui ? 8 : 11
+                                    anchors.leftMargin: root.t3 ? 12 : (root.reui ? 8 : 10)
+                                    anchors.rightMargin: root.t3 ? 12 : (root.reui ? 8 : 10)
+                                    spacing: root.t3 ? 10 : (root.reui ? 8 : 11)
 
                                     // Naked monochrome outline glyph
                                     Text {
@@ -1370,8 +1370,8 @@ Window {
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: root.reui ? 12 : 16
-                    anchors.rightMargin: root.reui ? 12 : 16
+                    anchors.leftMargin: root.t3 ? 20 : (root.reui ? 12 : 16)
+                    anchors.rightMargin: root.t3 ? 20 : (root.reui ? 12 : 16)
                     spacing: 11
 
                     Rectangle {
@@ -1431,9 +1431,9 @@ Window {
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: root.reui ? 12 : 16
-                    anchors.rightMargin: root.reui ? 12 : 16
-                    spacing: root.reui ? 12 : 14
+                    anchors.leftMargin: root.t3 ? 20 : (root.reui ? 12 : 16)
+                    anchors.rightMargin: root.t3 ? 20 : (root.reui ? 12 : 16)
+                    spacing: root.t3 ? 12 : (root.reui ? 12 : 14)
 
                     // ↑ ↓ navigate
                     RowLayout {

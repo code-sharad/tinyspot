@@ -497,8 +497,8 @@ void Theme::applyT3DarkPalette() {
     m_foregroundBright = QColor(QStringLiteral("#ffffff"));
     m_muted = QColor(QStringLiteral("#a3a3a3"));
     m_dim = QColor(QStringLiteral("#818181"));
-    m_selection = QColor(26, 27, 27, 184);
-    m_selectionHover = QColor(19, 19, 19, 128);
+    m_selection = QColor(255, 255, 255, 26);
+    m_selectionHover = QColor(255, 255, 255, 14);
     m_border = QColor(QStringLiteral("#191919"));
     m_borderSubtle = QColor(QStringLiteral("#141414"));
     m_accent = QColor(QStringLiteral("#346bf1"));

@@ -73,7 +73,7 @@ For live focus/visibility checks, run `docs/HYPRLAND-CHECKLIST.md`; memory/laten
 | `pillBorder` / `keycapBorder` | `#262626` / `#1e1e1e` | control outlines |
 | `foreground` / `foregroundBright` | `#f5f5f5` / `#ffffff` | primary text |
 | `muted` / `dim` | `#a3a3a3` / `#818181` | sidebar-muted / placeholder-muted text |
-| `selection` / `selectionHover` | `#1a1b1b` / `#131313` | active row / row hover |
+| `selection` / `selectionHover` | white 10% / white 5.5% | active row / row hover lift on glass |
 | `border` / `borderSubtle` | `#191919` / `#141414` | hairline borders |
 | `accent` / `accentForeground` | `#346bf1` / `#ffffff` | primary action, focus ring, switch |
 | `ring` | `#346bf1` | focus border + 3px 50% ring |
@@ -85,11 +85,12 @@ Profile behavior (`theme.t3`, implemented in `Main.qml` and `SettingsView.qml`):
 
 - Single clean `#0a0a0a` window surface with a 1px `#191919` border and 12px window radius (the ReUI double-hairline frame is skipped).
 - Search is a single full-row input: the 60px header row itself is the field with 20px horizontal padding, a 17px search icon, 15px text, and no inner box, background panel, border, or focus ring. Settings text fields use borderless `#1e1e1e` fills in T3 Code Dark.
-- Result rows: 36px tall, 6px radius, 13px medium titles, `#818181` metadata, `#1a1b1b` selected fill, `#131313` hover; selected action pill is T3 blue with white text.
+- Result rows: 36px tall, 6px radius, 13px medium titles, `#818181` metadata, a white-10% selected overlay and white-5.5% hover overlay so rows stay legible on the blurred glass; selected action pill is T3 blue with white text.
+- Category sections use consistent spacing: 12px below the header hairline, 26px for the first section label, then 40px section headers with an inset hairline aligned to the 20px content gutter before every later section.
 - Navigation labels are sentence case, 12px medium, no wide tracking.
 - Settings sidebar is true black (`#000000`) with a `#191919` divider; cards are `#111111` with `#191919` hairlines; inputs are `#1e1e1e` with focus ring; checked switches and active chips use `#346bf1`.
 - Selected theme tiles use the blue-tinted `#121b34` fill plus a `#346bf1` check mark.
-- **Frosted glass:** the T3 canvas, sidebar, cards, selections, keycaps and inputs are translucent (`background`/`frame` 84% alpha, `surface` 68%, `selection` 72%, inputs 78%). Blur is done by the compositor, not by Qt: the Hyprland config matches the layer namespace `omarchy-launcher` with `blur = true, ignore_alpha = 0.25` (layer rule `omarchy-launcher-blur`). The 680×520 surface is blurred by Hyprland only while mapped; the app still renders with the same `software` backend and has no in-app blur pass. `./bin/test` + a warm 21-open toggle run measured `frameSwapped` median ~1.8 ms (p95 ~3.6 ms) and hidden idle memory stayed ~45 MiB PSS on the live desktop.
+- **Frosted glass:** the T3 canvas, sidebar, cards, keycaps and inputs are translucent (`background`/`frame` 84% alpha, `surface` 68%, inputs 78%); selection/hover are white overlays at 10% / 5.5% alpha. Blur is done by the compositor, not by Qt: the Hyprland config matches the layer namespace `omarchy-launcher` with `blur = true, ignore_alpha = 0.25` (layer rule `omarchy-launcher-blur`). The 680×520 surface is blurred by Hyprland only while mapped; the app still renders with the same `software` backend and has no in-app blur pass. `./bin/test` + a warm 21-open toggle run measured `frameSwapped` median ~1.8 ms (p95 ~3.6 ms) and hidden idle memory stayed ~45 MiB PSS on the live desktop.
 
 ReUI Light/Dark, Graphite Dark, Paper Light, Follow Omarchy and installed Omarchy themes remain available and unchanged.
 

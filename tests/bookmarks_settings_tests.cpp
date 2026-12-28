@@ -395,7 +395,10 @@ private slots:
         QCOMPARE(theme.accent(), QColor(QStringLiteral("#346bf1")));
         QCOMPARE(theme.ring(), QColor(QStringLiteral("#346bf1")));
         QCOMPARE(theme.border(), QColor(QStringLiteral("#191919")));
-        QCOMPARE(theme.selection().name(), QStringLiteral("#1a1b1b"));
+        QCOMPARE(theme.selection().name(), QStringLiteral("#ffffff"));
+        QCOMPARE(theme.selection().alpha(), 26);
+        QCOMPARE(theme.selectionHover().name(), QStringLiteral("#ffffff"));
+        QCOMPARE(theme.selectionHover().alpha(), 14);
 
         theme.setThemeSelection(QStringLiteral("omarchy:nord-demo"));
         QCOMPARE(theme.activeThemeId(), QStringLiteral("omarchy:nord-demo"));
