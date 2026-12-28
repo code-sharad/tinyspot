@@ -1172,6 +1172,77 @@ QImage renderPill(const QColor &color, const QSize &pixelSize)
     return image;
 }
 
+QImage renderTooltip(const QColor &fill, const QColor &border,
+                     qreal bodyW, qreal bodyH, qreal radius,
+                     qreal arrowX, bool arrowUp, qreal pad,
+                     const QSize &pixelSize)
+{
+    constexpr qreal kArrowH = 5.5;
+    constexpr qreal kArrowHalf = 5.5;
+    const qreal logicalW = bodyW + pad * 2.0;
+    const qreal logicalH = bodyH + kArrowH + pad * 2.0;
+
+    QImage image(pixelSize, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    QPainter painter(&image);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    painter.scale(pixelSize.width() / logicalW, pixelSize.height() / logicalH);
+
+    const qreal bx = pad;
+    const qreal by = arrowUp ? (pad + kArrowH) : pad;
+    const qreal r = std::clamp(radius, 0.0, std::min(bodyW, bodyH) / 2.0);
+    const qreal minAx = r + kArrowHalf + 1.0;
+    const qreal maxAx = std::max(minAx, bodyW - r - kArrowHalf - 1.0);
+    const qreal ax = std::clamp(arrowX, minAx, maxAx);
+
+    QPainterPath path;
+    path.moveTo(bx + r, by);
+    if (arrowUp) {
+        path.lineTo(bx + ax - kArrowHalf, by);
+        path.lineTo(bx + ax, by - kArrowH);
+        path.lineTo(bx + ax + kArrowHalf, by);
+    }
+    path.lineTo(bx + bodyW - r, by);
+    path.arcTo(QRectF(bx + bodyW - 2.0 * r, by, 2.0 * r, 2.0 * r), 90.0, -90.0);
+    path.lineTo(bx + bodyW, by + bodyH - r);
+    path.arcTo(QRectF(bx + bodyW - 2.0 * r, by + bodyH - 2.0 * r, 2.0 * r, 2.0 * r), 0.0, -90.0);
+    if (!arrowUp) {
+        path.lineTo(bx + ax + kArrowHalf, by + bodyH);
+        path.lineTo(bx + ax, by + bodyH + kArrowH);
+        path.lineTo(bx + ax - kArrowHalf, by + bodyH);
+    }
+    path.lineTo(bx + r, by + bodyH);
+    path.arcTo(QRectF(bx, by + bodyH - 2.0 * r, 2.0 * r, 2.0 * r), -90.0, -90.0);
+    path.lineTo(bx, by + r);
+    path.arcTo(QRectF(bx, by, 2.0 * r, 2.0 * r), 180.0, -90.0);
+    path.closeSubpath();
+
+    // Soft elevation shadow under the speech-bubble silhouette.
+    struct ShadowStep { qreal dy; qreal width; int alpha; };
+    const ShadowStep steps[] = {
+        {2.5, 6.0, 20},
+        {2.0, 3.5, 32},
+        {1.0, 1.5, 42},
+    };
+    painter.setBrush(Qt::NoBrush);
+    for (const ShadowStep &s : steps) {
+        QPainterPath sp = path.translated(0.0, s.dy);
+        QPen shadowPen(QColor(0, 0, 0, s.alpha), s.width, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+        painter.setPen(shadowPen);
+        painter.drawPath(sp);
+    }
+
+    QColor opaqueFill = fill;
+    opaqueFill.setAlpha(255);
+    painter.setBrush(opaqueFill);
+    QPen borderPen(border, 1.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+    painter.setPen(borderPen);
+    painter.drawPath(path);
+    painter.end();
+    return image;
+}
+
 QSize pixelSizeFor(const QSize &requestedSize, qreal fallbackLogical)
 {
     const int fallback = std::max(1, static_cast<int>(std::lround(fallbackLogical)));
@@ -1224,6 +1295,28 @@ QImage IconImageProvider::requestImage(const QString &id, QSize *size, const QSi
                 pixels = QSize(std::max(1, static_cast<int>(std::lround(logicalWidth))),
                                std::max(1, static_cast<int>(std::lround(logicalHeight))));
             image = renderPill(parseColorToken(parts.at(1)), pixels);
+        }
+    } else if (parts.size() == 9 && parts.at(0) == QLatin1String("tooltip")) {
+        bool wOk = false, hOk = false, rOk = false, axOk = false, pOk = false;
+        const qreal bodyW = parts.at(3).toDouble(&wOk);
+        const qreal bodyH = parts.at(4).toDouble(&hOk);
+        const qreal radius = parts.at(5).toDouble(&rOk);
+        const qreal arrowX = parts.at(6).toDouble(&axOk);
+        const bool arrowUp = (parts.at(7) == QLatin1String("up"));
+        const qreal pad = parts.at(8).toDouble(&pOk);
+        if (wOk && hOk && rOk && axOk && pOk && bodyW > 0.0 && bodyH > 0.0 && pad >= 0.0) {
+            constexpr qreal kArrowH = 5.5;
+            const qreal logicalW = bodyW + pad * 2.0;
+            const qreal logicalH = bodyH + kArrowH + pad * 2.0;
+            QSize pixels;
+            if (requestedSize.width() > 0 && requestedSize.height() > 0)
+                pixels = requestedSize;
+            else
+                pixels = QSize(std::max(1, static_cast<int>(std::lround(logicalW))),
+                               std::max(1, static_cast<int>(std::lround(logicalH))));
+            image = renderTooltip(parseColorToken(parts.at(1)),
+                                  parseColorToken(parts.at(2)),
+                                  bodyW, bodyH, radius, arrowX, arrowUp, pad, pixels);
         }
     } else if (parts.size() == 11 && parts.at(0) == QLatin1String("tile")) {
         bool diameterOk = false;

@@ -3017,46 +3017,47 @@ Window {
         z: 45
         visible: true
 
-        Rectangle {
+        Item {
             id: emojiHoverTooltip
             objectName: "emojiHoverTooltip"
-            readonly property bool showBelow: (emojiGrid.tooltipTileTop - height - 9) < root.headerExtent
+            readonly property real pad: 8
+            readonly property real arrowH: 5.5
+            readonly property real pillRadius: 8
+            readonly property color color: Qt.alpha(theme.uiPopoverBackground, 1)
+            readonly property bool showBelow: (emojiGrid.tooltipTileTop - height - arrowH - 5) < root.headerExtent
             visible: emojiGrid.tooltipVisible && root.emojiGridMode
                      && !root.anyMenuOpen && !backend.settingsOpen && !backend.onboardingOpen
                      && emojiGrid.hoveredLabel.length > 0
-            width: emojiTooltipText.implicitWidth + 20
-            height: emojiTooltipText.implicitHeight + 10
-            radius: 8
-            x: Math.max(8, Math.min(parent.width - width - 8, emojiGrid.tooltipCenterX - width / 2))
+            width: Math.max(44, Math.ceil(emojiTooltipText.implicitWidth) + 20)
+            height: Math.max(26, Math.ceil(emojiTooltipText.implicitHeight) + 10)
+            x: Math.max(8, Math.min(parent.width - width - 8, Math.round(emojiGrid.tooltipCenterX - width / 2)))
             y: showBelow
-               ? (emojiGrid.tooltipTileBottom + 9)
-               : (emojiGrid.tooltipTileTop - height - 9)
-            color: Qt.alpha(theme.uiPopoverBackground, 1)
-            border.width: 1
-            border.color: theme.uiPopoverBorder
+               ? Math.round(emojiGrid.tooltipTileBottom + 5 + arrowH)
+               : Math.round(emojiGrid.tooltipTileTop - height - arrowH - 5)
+            readonly property real arrowX: emojiGrid.tooltipCenterX - x
+            readonly property real dpr: Window.window ? Window.window.devicePixelRatio : 1
 
-            Rectangle {
-                id: emojiTooltipArrow
-                width: 8
-                height: 8
-                rotation: 45
-                color: emojiHoverTooltip.color
-                border.width: 1
-                border.color: emojiHoverTooltip.border.color
-                x: Math.max(emojiHoverTooltip.radius + 2,
-                            Math.min(emojiHoverTooltip.width - emojiHoverTooltip.radius - 10,
-                                     emojiGrid.tooltipCenterX - emojiHoverTooltip.x - 4))
-                y: emojiHoverTooltip.showBelow ? -4 : (emojiHoverTooltip.height - 4)
-                z: -1
-            }
-
-            // Cover the rotated square's inner seam so the arrow merges cleanly with the pill.
-            Rectangle {
-                x: emojiTooltipArrow.x - 2
-                y: emojiHoverTooltip.showBelow ? 1 : (emojiHoverTooltip.height - 6)
-                width: 12
-                height: 5
-                color: emojiHoverTooltip.color
+            Image {
+                x: -emojiHoverTooltip.pad
+                y: (emojiHoverTooltip.showBelow ? -emojiHoverTooltip.arrowH : 0) - emojiHoverTooltip.pad
+                width: emojiHoverTooltip.width + emojiHoverTooltip.pad * 2
+                height: emojiHoverTooltip.height + emojiHoverTooltip.arrowH + emojiHoverTooltip.pad * 2
+                source: emojiHoverTooltip.visible
+                        ? Icons.tooltipSource(emojiHoverTooltip.color,
+                                              theme.uiPopoverBorder,
+                                              emojiHoverTooltip.width,
+                                              emojiHoverTooltip.height,
+                                              emojiHoverTooltip.pillRadius,
+                                              emojiHoverTooltip.arrowX,
+                                              emojiHoverTooltip.showBelow ? "up" : "down",
+                                              emojiHoverTooltip.pad)
+                        : ""
+                sourceSize: Qt.size(Math.max(1, Math.round(width * emojiHoverTooltip.dpr)),
+                                    Math.max(1, Math.round(height * emojiHoverTooltip.dpr)))
+                fillMode: Image.Stretch
+                smooth: true
+                cache: false
+                asynchronous: false
             }
 
             Text {

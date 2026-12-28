@@ -50,6 +50,17 @@ function pillSource(color, width, height) {
             + "/" + Number(height).toFixed(2)
 }
 
+function tooltipSource(fill, border, bodyW, bodyH, radius, arrowX, arrowDir, pad) {
+    return "image://tinyspot-icon/tooltip/" + colorToken(fill)
+            + "/" + colorToken(border)
+            + "/" + Number(bodyW).toFixed(2)
+            + "/" + Number(bodyH).toFixed(2)
+            + "/" + Number(radius).toFixed(2)
+            + "/" + Number(arrowX).toFixed(2)
+            + "/" + (arrowDir === "up" ? "up" : "down")
+            + "/" + Number(pad).toFixed(2)
+}
+
 function smoothPoint(x, y) {
     return x.toFixed(2) + " " + y.toFixed(2)
 }
