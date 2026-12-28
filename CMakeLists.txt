@@ -60,4 +60,11 @@ target_compile_options(omarchy_launcher_bookmarks_settings_tests PRIVATE -Wall -
 target_link_libraries(omarchy_launcher_bookmarks_settings_tests PRIVATE omarchy_launcher_lib Qt6::Test SQLite3::SQLite3)
 add_test(NAME omarchy_launcher_bookmarks_settings_tests COMMAND omarchy_launcher_bookmarks_settings_tests)
 
+add_executable(omarchy_launcher_features_tests
+    tests/features_tests.cpp
+)
+target_compile_options(omarchy_launcher_features_tests PRIVATE -Wall -Wextra -Wpedantic)
+target_link_libraries(omarchy_launcher_features_tests PRIVATE omarchy_launcher_lib Qt6::Test)
+add_test(NAME omarchy_launcher_features_tests COMMAND omarchy_launcher_features_tests)
+
 install(TARGETS omarchy-launcher RUNTIME DESTINATION bin)

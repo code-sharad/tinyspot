@@ -49,7 +49,7 @@ QString sanitizeCustomPath(const QString &raw) {
 
 } // namespace
 
-QString LauncherSettings::normalizeBookmarkPrefix(const QString &raw) {
+QString LauncherSettings::normalizePrefix(const QString &raw, const QString &fallback) {
     QString out;
     out.reserve(raw.size());
     for (QChar ch : raw.trimmed().toLower()) {
@@ -59,7 +59,11 @@ QString LauncherSettings::normalizeBookmarkPrefix(const QString &raw) {
                 break;
         }
     }
-    return out.isEmpty() ? QStringLiteral("br") : out;
+    return out.isEmpty() ? fallback : out;
+}
+
+QString LauncherSettings::normalizeBookmarkPrefix(const QString &raw) {
+    return normalizePrefix(raw, QStringLiteral("br"));
 }
 
 bool LauncherSettings::isSafeBrowserId(const QString &id) {
@@ -188,6 +192,33 @@ bool SettingsStore::load(QString *errorOut) {
         s.customBookmarkPaths = paths;
     }
 
+    if (root.contains(QStringLiteral("calculatorEnabled")))
+        s.calculatorEnabled = root.value(QStringLiteral("calculatorEnabled")).toBool(s.calculatorEnabled);
+    if (root.contains(QStringLiteral("fileSearchEnabled")))
+        s.fileSearchEnabled = root.value(QStringLiteral("fileSearchEnabled")).toBool(s.fileSearchEnabled);
+    if (root.contains(QStringLiteral("filePrefix")))
+        s.filePrefix = LauncherSettings::normalizePrefix(root.value(QStringLiteral("filePrefix")).toString(), QStringLiteral("f"));
+    if (root.contains(QStringLiteral("includeFilesInGlobalSearch")))
+        s.includeFilesInGlobalSearch = root.value(QStringLiteral("includeFilesInGlobalSearch")).toBool(s.includeFilesInGlobalSearch);
+    if (root.value(QStringLiteral("fileSearchRoots")).isArray()) {
+        QStringList roots;
+        QSet<QString> seen;
+        for (const QJsonValue &v : root.value(QStringLiteral("fileSearchRoots")).toArray()) {
+            const QString p = sanitizeCustomPath(v.toString());
+            if (!p.isEmpty() && !seen.contains(p) && roots.size() < 10) {
+                seen.insert(p);
+                roots.push_back(p);
+            }
+        }
+        s.fileSearchRoots = roots;
+    }
+    if (root.contains(QStringLiteral("clipboardEnabled")))
+        s.clipboardEnabled = root.value(QStringLiteral("clipboardEnabled")).toBool(s.clipboardEnabled);
+    if (root.contains(QStringLiteral("clipboardPrefix")))
+        s.clipboardPrefix = LauncherSettings::normalizePrefix(root.value(QStringLiteral("clipboardPrefix")).toString(), QStringLiteral("cb"));
+    if (root.contains(QStringLiteral("adaptiveRankingEnabled")))
+        s.adaptiveRankingEnabled = root.value(QStringLiteral("adaptiveRankingEnabled")).toBool(s.adaptiveRankingEnabled);
+
     if (root.contains(QStringLiteral("themeId"))) {
         const QString tid = root.value(QStringLiteral("themeId")).toString().trimmed();
         if (isSafeThemeId(tid))
@@ -256,6 +287,22 @@ bool SettingsStore::save(QString *errorOut) const {
     root.insert(QStringLiteral("disabledBrowsers"), disabledArr);
     root.insert(QStringLiteral("customBookmarkPaths"), customArr);
 
+    QJsonArray fileRootsArr;
+    for (const QString &p : m_settings.fileSearchRoots) {
+        const QString clean = sanitizeCustomPath(p);
+        if (!clean.isEmpty())
+            fileRootsArr.append(clean);
+    }
+
+    root.insert(QStringLiteral("calculatorEnabled"), m_settings.calculatorEnabled);
+    root.insert(QStringLiteral("fileSearchEnabled"), m_settings.fileSearchEnabled);
+    root.insert(QStringLiteral("filePrefix"), LauncherSettings::normalizePrefix(m_settings.filePrefix, QStringLiteral("f")));
+    root.insert(QStringLiteral("includeFilesInGlobalSearch"), m_settings.includeFilesInGlobalSearch);
+    root.insert(QStringLiteral("fileSearchRoots"), fileRootsArr);
+    root.insert(QStringLiteral("clipboardEnabled"), m_settings.clipboardEnabled);
+    root.insert(QStringLiteral("clipboardPrefix"), LauncherSettings::normalizePrefix(m_settings.clipboardPrefix, QStringLiteral("cb")));
+    root.insert(QStringLiteral("adaptiveRankingEnabled"), m_settings.adaptiveRankingEnabled);
+
     root.insert(QStringLiteral("themeId"), isSafeThemeId(m_settings.themeId) ? m_settings.themeId : QStringLiteral("system"));
     root.insert(QStringLiteral("cornerRadiusOverride"),
                 m_settings.cornerRadiusOverride < 0 ? -1 : std::clamp(m_settings.cornerRadiusOverride, 0, 16));
@@ -312,6 +359,8 @@ void SettingsStore::reset() {
 void SettingsStore::setSettings(const LauncherSettings &settings) {
     m_settings = settings;
     m_settings.bookmarkPrefix = LauncherSettings::normalizeBookmarkPrefix(m_settings.bookmarkPrefix);
+    m_settings.filePrefix = LauncherSettings::normalizePrefix(m_settings.filePrefix, QStringLiteral("f"));
+    m_settings.clipboardPrefix = LauncherSettings::normalizePrefix(m_settings.clipboardPrefix, QStringLiteral("cb"));
     m_settings.cornerRadiusOverride = m_settings.cornerRadiusOverride < 0
         ? -1
         : std::clamp(m_settings.cornerRadiusOverride, 0, 16);
@@ -338,4 +387,14 @@ void SettingsStore::setSettings(const LauncherSettings &settings) {
         }
     }
     m_settings.customBookmarkPaths = customPaths;
+    QStringList fileRoots;
+    QSet<QString> seenFileRoots;
+    for (const QString &raw : m_settings.fileSearchRoots) {
+        const QString clean = sanitizeCustomPath(raw);
+        if (!clean.isEmpty() && !seenFileRoots.contains(clean) && fileRoots.size() < 10) {
+            seenFileRoots.insert(clean);
+            fileRoots.push_back(clean);
+        }
+    }
+    m_settings.fileSearchRoots = fileRoots;
 }

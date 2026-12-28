@@ -536,12 +536,17 @@ void Theme::rearmWatcher() {
     if (info.exists())
         m_watcher.addPath(info.absoluteFilePath());
 
-    // Watch the nearest existing ancestor so creating/switching theme symlinks wakes us up.
+    // Watch the nearest existing ancestor AND one directory higher so atomic symlink
+    // swaps of `current/theme` (how Omarchy switches themes) always trigger reload.
     QDir dir = info.dir();
     while (!dir.exists() && dir.cdUp()) {
     }
-    if (dir.exists())
+    if (dir.exists()) {
         m_watcher.addPath(dir.absolutePath());
+        QDir parent = dir;
+        if (parent.cdUp() && parent.exists() && parent.absolutePath() != dir.absolutePath())
+            m_watcher.addPath(parent.absolutePath());
+    }
 }
 
 void Theme::connectHyprlandSocket() {

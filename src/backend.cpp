@@ -1,9 +1,13 @@
 #include "backend.h"
 #include "bookmarks.h"
+#include "calculator.h"
+#include "clipboard_history.h"
 #include "desktop_apps.h"
+#include "file_index.h"
 #include "hyprland.h"
 #include "omarchy_controls.h"
 #include "settings_store.h"
+#include "usage_store.h"
 #include "worktree_store.h"
 
 #include <QClipboard>
@@ -55,8 +59,10 @@ Backend::Backend(const QString &backendName, Mode mode, QObject *parent)
     , m_worktrees(new WorktreeStore())
     , m_controls(new OmarchyControls(QString(), this))
     , m_settings(new SettingsStore())
+    , m_usage(new UsageStore(QString(), this))
     , m_backendName(backendName) {
     if (m_mode == Mode::Sample) {
+        m_usage->setAutoSaveEnabled(false);
         // Initialize browser metadata list for Settings UI without reading user profiles in tests.
         for (const QString &id : LauncherSettings::legacyKnownBrowserIds()) {
             BrowserBookmarkSource src;
@@ -71,6 +77,7 @@ Backend::Backend(const QString &backendName, Mode mode, QObject *parent)
         recomputeFilter(false);
     } else {
         m_settings->load();
+        m_usage->load();
         m_bookmarkWatcher = new QFileSystemWatcher(this);
         m_bookmarkWatchTimer = new QTimer(this);
         m_bookmarkWatchTimer->setSingleShot(true);
@@ -102,17 +109,23 @@ Backend::Backend(const QString &backendName, Mode mode, QObject *parent)
             m_nightLightOn = m_controls->nightLight().enabled;
             rebuildEntries(true);
         });
+        connect(m_controls, &OmarchyControls::commandsChanged, this, [this]() {
+            rebuildEntries(true);
+        });
         m_worktrees->load();
         reloadDesktopApps();
         refreshLiveState();
         rebuildEntries(false);
-        // Kick off non-blocking background bookmark discovery & scan.
+        // Kick off non-blocking background bookmark discovery & file indexing.
         rescanBookmarks();
+        rescanFiles();
     }
 }
 
 Backend::~Backend() {
     m_bookmarkScanGen.fetch_add(1, std::memory_order_relaxed);
+    m_fileScanGen.fetch_add(1, std::memory_order_relaxed);
+    clearClipboardMemory();
     delete m_worktrees;
     m_worktrees = nullptr;
     delete m_settings;
@@ -303,12 +316,18 @@ QString Backend::shortenPath(const QString &path) {
 }
 
 QString Backend::entryIcon(const Entry &e) {
+    if (!e.iconGlyph.isEmpty())
+        return e.iconGlyph;
     if (e.id == QStringLiteral("omarchy:night-light"))
         return QStringLiteral("\U000F0594"); // nf-md-weather_night
     if (e.id == QStringLiteral("omarchy:theme"))
         return QStringLiteral("\U000F03D8"); // nf-md-palette
     if (e.id == QStringLiteral("launcher:settings"))
         return QStringLiteral("\U000F0493"); // nf-md-cog
+    if (e.kind == QStringLiteral("CALC"))
+        return QStringLiteral("\U000F00EC"); // nf-md-calculator
+    if (e.kind == QStringLiteral("CLIP"))
+        return QStringLiteral("\U000F0147"); // nf-md-clipboard_text_outline
     if (e.kind == QStringLiteral("WORKTREE"))
         return QStringLiteral("\U000F062C"); // nf-md-source_branch
     if (e.kind == QStringLiteral("TERMINAL"))
@@ -364,8 +383,20 @@ QString Backend::actionIcon(const QString &actionId) {
         return QStringLiteral("\U000F003B"); // apps
     if (actionId == QStringLiteral("open-bookmark") || actionId == QStringLiteral("open-in-browser"))
         return QStringLiteral("\U000F03CC"); // open-in-new
-    if (actionId == QStringLiteral("copy-url") || actionId == QStringLiteral("copy-title-url"))
+    if (actionId == QStringLiteral("copy-url") || actionId == QStringLiteral("copy-title-url") ||
+        actionId == QStringLiteral("copy-result") || actionId == QStringLiteral("copy-expr") ||
+        actionId == QStringLiteral("copy-clip") || actionId == QStringLiteral("copy-filename"))
         return QStringLiteral("\U000F018F"); // copy
+    if (actionId == QStringLiteral("use-result"))
+        return QStringLiteral("\U000F00EC"); // calc
+    if (actionId == QStringLiteral("run-omarchy"))
+        return QStringLiteral("\U000F040A"); // play
+    if (actionId == QStringLiteral("paste-clip"))
+        return QStringLiteral("\U000F0192"); // paste
+    if (actionId == QStringLiteral("open-clip"))
+        return QStringLiteral("\U000F03CC"); // open-in-new
+    if (actionId == QStringLiteral("clear-clip-view"))
+        return QStringLiteral("\U000F01B4"); // trash
     return QStringLiteral("\U000F0142"); // chevron-right
 }
 
@@ -384,12 +415,20 @@ QString Backend::kindDisplayLabel(const QString &kind) {
         return QStringLiteral("System");
     if (kind == QStringLiteral("FILE"))
         return QStringLiteral("File");
+    if (kind == QStringLiteral("CALC"))
+        return QStringLiteral("Calculator");
+    if (kind == QStringLiteral("CLIP"))
+        return QStringLiteral("Clipboard");
     if (kind == QStringLiteral("LAUNCHER"))
         return QStringLiteral("Launcher");
     return kind;
 }
 
 QString Backend::groupDisplayLabel(const QString &kind) {
+    if (kind == QStringLiteral("CALC"))
+        return QStringLiteral("CALCULATOR");
+    if (kind == QStringLiteral("CLIP"))
+        return QStringLiteral("CLIPBOARD");
     if (kind == QStringLiteral("WORKTREE"))
         return QStringLiteral("WORKTREES");
     if (kind == QStringLiteral("WINDOW") || kind == QStringLiteral("TERMINAL"))
@@ -398,6 +437,8 @@ QString Backend::groupDisplayLabel(const QString &kind) {
         return QStringLiteral("APPLICATIONS");
     if (kind == QStringLiteral("BOOKMARK"))
         return QStringLiteral("BOOKMARKS");
+    if (kind == QStringLiteral("FILE"))
+        return QStringLiteral("FILES");
     if (kind == QStringLiteral("OMARCHY"))
         return QStringLiteral("SYSTEM");
     return QStringLiteral("FILES & LAUNCHER");
@@ -466,6 +507,37 @@ QString Backend::settingsConfigPath() const {
     return m_settings ? m_settings->configPath() : QString();
 }
 
+void Backend::setUsageStatePathForTest(const QString &path) {
+    delete m_usage;
+    m_usage = new UsageStore(path, this);
+    m_usage->setAutoSaveEnabled(true);
+    m_usage->load();
+    emit usageChanged();
+}
+
+void Backend::setClipboardHistoryPathForTest(const QString &path) {
+    m_clipboardPathOverride = path;
+    clearClipboardMemory();
+}
+
+void Backend::setFileIndexSnapshotForTest(const FileIndexSnapshot &snap) {
+    m_fileScanGen.fetch_add(1, std::memory_order_relaxed);
+    m_fileIndex = snap;
+    m_filesScanning = false;
+    emit filesChanged();
+    recomputeFilter(true);
+}
+
+int Backend::usageItemCount() const {
+    return m_usage ? m_usage->itemCount() : 0;
+}
+
+QStringList Backend::effectiveFileRoots() const {
+    if (m_settings && !m_settings->settings().fileSearchRoots.isEmpty())
+        return m_settings->settings().fileSearchRoots;
+    return FileIndex::defaultRoots();
+}
+
 const Entry *Backend::entryAt(int idx) const {
     if (idx < 0)
         return nullptr;
@@ -473,13 +545,17 @@ const Entry *Backend::entryAt(int idx) const {
     if (idx < baseCount)
         return &m_entries.at(idx);
     const int bmIdx = idx - baseCount;
-    if (bmIdx >= 0 && bmIdx < m_bookmarkEntries.size())
+    const int bmCount = static_cast<int>(m_bookmarkEntries.size());
+    if (bmIdx < bmCount)
         return &m_bookmarkEntries.at(bmIdx);
+    const int transIdx = bmIdx - bmCount;
+    if (transIdx >= 0 && transIdx < m_transientEntries.size())
+        return &m_transientEntries.at(transIdx);
     return nullptr;
 }
 
 int Backend::totalEntryCount() const {
-    return static_cast<int>(m_entries.size() + m_bookmarkEntries.size());
+    return static_cast<int>(m_entries.size() + m_bookmarkEntries.size() + m_transientEntries.size());
 }
 
 void Backend::rebuildBookmarkSourcesVariant() {
@@ -640,10 +716,9 @@ Entry Backend::makeBookmarkEntry(const BookmarkEntry &bm) const {
     return e;
 }
 
-bool Backend::extractBookmarkQuery(const QString &queryLower, QString *subQueryOut) const {
-    if (!m_settings || !m_settings->settings().bookmarksEnabled)
+bool Backend::extractPrefixQuery(const QString &queryLower, const QString &prefix, QString *subQueryOut) const {
+    if (prefix.isEmpty())
         return false;
-    const QString prefix = LauncherSettings::normalizeBookmarkPrefix(m_settings->settings().bookmarkPrefix);
     if (queryLower == prefix) {
         if (subQueryOut)
             subQueryOut->clear();
@@ -655,6 +730,139 @@ bool Backend::extractBookmarkQuery(const QString &queryLower, QString *subQueryO
         return true;
     }
     return false;
+}
+
+bool Backend::extractBookmarkQuery(const QString &queryLower, QString *subQueryOut) const {
+    if (!m_settings || !m_settings->settings().bookmarksEnabled)
+        return false;
+    const QString prefix = LauncherSettings::normalizeBookmarkPrefix(m_settings->settings().bookmarkPrefix);
+    return extractPrefixQuery(queryLower, prefix, subQueryOut);
+}
+
+Entry Backend::makeFileEntry(const FileHit &hit) const {
+    Entry e;
+    e.id = QStringLiteral("file:%1").arg(hit.fullPath);
+    e.kind = QStringLiteral("FILE");
+    e.badge = QStringLiteral("FILE");
+    e.title = hit.name;
+    e.subtitle = hit.isDir ? QStringLiteral("folder · %1").arg(hit.dirDisplay) : hit.dirDisplay;
+    e.verb = QStringLiteral("Open");
+    e.keywords = QStringLiteral("%1 %2 file").arg(hit.name, hit.dirDisplay);
+    e.canonicalPath = hit.fullPath;
+    e.sourcePriority = hit.isDir ? 32 : 36;
+    e.iconGlyph = hit.isDir ? QStringLiteral("\U000F024B") : QStringLiteral("\U000F09EE");
+
+    const QString parentDir = QFileInfo(hit.fullPath).absolutePath();
+    e.actions = {
+        {QStringLiteral("open-file"), hit.isDir ? QStringLiteral("Open folder") : QStringLiteral("Open file"),
+         hit.dirDisplay, QStringLiteral("Enter"), {}, hit.fullPath},
+        {QStringLiteral("reveal"), QStringLiteral("Reveal containing folder"),
+         shortenPath(parentDir), QStringLiteral("Alt+O"), {}, parentDir},
+        {QStringLiteral("copy-path"), QStringLiteral("Copy full path"),
+         hit.fullPath, QStringLiteral("Alt+C"), {}, hit.fullPath},
+        {QStringLiteral("copy-filename"), QStringLiteral("Copy file name"),
+         hit.name, QStringLiteral("Alt+N"), {}, hit.name},
+    };
+    return e;
+}
+
+Entry Backend::makeClipboardEntry(const ClipboardItem &item) const {
+    Entry e;
+    e.id = QStringLiteral("clip:%1").arg(item.historyIndex);
+    e.kind = QStringLiteral("CLIP");
+    e.badge = QStringLiteral("CLIP");
+    e.title = item.preview;
+    e.subtitle = (item.type == QLatin1String("image"))
+        ? QStringLiteral("image · #%1").arg(item.historyIndex + 1)
+        : QStringLiteral("%1 chars · #%2").arg(item.charCount).arg(item.historyIndex + 1);
+    e.verb = QStringLiteral("Copy");
+    e.sourcePriority = 250;
+    e.iconGlyph = (item.type == QLatin1String("image"))
+        ? QStringLiteral("\U000F02E9")
+        : QStringLiteral("\U000F0147");
+    e.rawText = item.text;
+    e.canonicalPath = item.imagePath;
+    e.historyIndex = item.historyIndex;
+
+    if (item.type == QLatin1String("text")) {
+        e.actions = {
+            {QStringLiteral("copy-clip"), QStringLiteral("Copy to clipboard"),
+             QStringLiteral("Place on Wayland clipboard"), QStringLiteral("Enter"), {}, {}},
+            {QStringLiteral("paste-clip"), QStringLiteral("Paste into active window"),
+             QStringLiteral("Via omarchy-clipboard-paste-text"), QStringLiteral("Alt+P"), {}, {}},
+            {QStringLiteral("open-clip"), QStringLiteral("Open entry"),
+             QStringLiteral("URL in browser or text in editor"), QStringLiteral("Alt+O"), {}, {}},
+            {QStringLiteral("clear-clip-view"), QStringLiteral("Clear in-memory view"),
+             QStringLiteral("Does not delete Omarchy history"), QStringLiteral("Alt+X"), {}, {}},
+        };
+    } else {
+        e.actions = {
+            {QStringLiteral("open-clip"), QStringLiteral("Open image"),
+             shortenPath(item.imagePath), QStringLiteral("Enter"), {}, item.imagePath},
+            {QStringLiteral("copy-path"), QStringLiteral("Copy image path"),
+             item.imagePath, QStringLiteral("Alt+C"), {}, item.imagePath},
+            {QStringLiteral("clear-clip-view"), QStringLiteral("Clear in-memory view"),
+             QStringLiteral("Does not delete Omarchy history"), QStringLiteral("Alt+X"), {}, {}},
+        };
+    }
+    return e;
+}
+
+void Backend::applyFileIndexResult(FileIndexSnapshot snap, quint64 gen) {
+    if (gen != m_fileScanGen.load(std::memory_order_relaxed))
+        return;
+    m_fileIndex = std::move(snap);
+    m_filesScanning = false;
+    emit filesChanged();
+    if (m_fileMode || (m_settings && m_settings->settings().includeFilesInGlobalSearch && m_query.trimmed().size() >= 2))
+        recomputeFilter(true);
+}
+
+void Backend::ensureClipboardLoaded() {
+    if (m_clipboardLoaded)
+        return;
+    m_clipboardLoaded = true;
+    m_clipboardItems.clear();
+    if (!m_settings || !m_settings->settings().clipboardEnabled)
+        return;
+    QString err;
+    m_clipboardItems = ClipboardHistory::loadFromFile(m_clipboardPathOverride, &err);
+    if (!err.isEmpty() && m_clipboardItems.isEmpty())
+        setStatusBanner(err);
+}
+
+void Backend::clearClipboardMemory() {
+    if (!m_clipboardItems.isEmpty()) {
+        for (ClipboardItem &it : m_clipboardItems)
+            it.text.clear();
+        m_clipboardItems.clear();
+    }
+    m_clipboardLoaded = false;
+}
+
+void Backend::clearSensitiveCaches() {
+    clearClipboardMemory();
+    if (m_clipboardMode) {
+        m_clipboardMode = false;
+        m_transientEntries.clear();
+        m_query.clear();
+        ++m_queryGen;
+        emit queryChanged();
+        recomputeFilter(false);
+    }
+}
+
+void Backend::recordUsageIfEligible(const Entry &entry) {
+    if (!m_usage || !m_settings || !m_settings->settings().adaptiveRankingEnabled)
+        return;
+    if (entry.kind == QLatin1String("CALC") || entry.kind == QLatin1String("CLIP"))
+        return;
+    // Never store query text for bookmarks (privacy) or when in clipboard mode.
+    const QString qForStore = (entry.kind == QLatin1String("BOOKMARK") || m_clipboardMode)
+        ? QString()
+        : m_query.trimmed().toLower();
+    m_usage->recordActivation(entry.id, qForStore);
+    emit usageChanged();
 }
 
 void Backend::saveAndNotifySettings(bool rebuild, bool rescan) {
@@ -832,6 +1040,196 @@ void Backend::setRestoreFocusOnCancel(bool on) {
         return;
     m_settings->settings().restoreFocusOnCancel = on;
     saveAndNotifySettings(false, false);
+}
+
+void Backend::setCalculatorEnabled(bool on) {
+    if (!m_settings || m_settings->settings().calculatorEnabled == on)
+        return;
+    m_settings->settings().calculatorEnabled = on;
+    saveAndNotifySettings(false, false);
+    recomputeFilter(true);
+}
+
+void Backend::setFileSearchEnabled(bool on) {
+    if (!m_settings || m_settings->settings().fileSearchEnabled == on)
+        return;
+    m_settings->settings().fileSearchEnabled = on;
+    if (m_mode == Mode::Live)
+        m_settings->save();
+    emit settingsChanged();
+    if (!on) {
+        m_fileScanGen.fetch_add(1, std::memory_order_relaxed);
+        m_fileIndex = FileIndexSnapshot{};
+        m_filesScanning = false;
+        emit filesChanged();
+        recomputeFilter(true);
+        return;
+    }
+    if (m_mode == Mode::Live)
+        rescanFiles();
+    recomputeFilter(true);
+}
+
+void Backend::setFilePrefix(const QString &prefix) {
+    if (!m_settings)
+        return;
+    const QString norm = LauncherSettings::normalizePrefix(prefix, QStringLiteral("f"));
+    if (m_settings->settings().filePrefix == norm)
+        return;
+    m_settings->settings().filePrefix = norm;
+    saveAndNotifySettings(false, false);
+    recomputeFilter(true);
+}
+
+void Backend::setIncludeFilesInGlobalSearch(bool on) {
+    if (!m_settings || m_settings->settings().includeFilesInGlobalSearch == on)
+        return;
+    m_settings->settings().includeFilesInGlobalSearch = on;
+    saveAndNotifySettings(false, false);
+    recomputeFilter(true);
+}
+
+void Backend::setClipboardEnabled(bool on) {
+    if (!m_settings || m_settings->settings().clipboardEnabled == on)
+        return;
+    m_settings->settings().clipboardEnabled = on;
+    clearClipboardMemory();
+    saveAndNotifySettings(false, false);
+    recomputeFilter(true);
+}
+
+void Backend::setClipboardPrefix(const QString &prefix) {
+    if (!m_settings)
+        return;
+    const QString norm = LauncherSettings::normalizePrefix(prefix, QStringLiteral("cb"));
+    if (m_settings->settings().clipboardPrefix == norm)
+        return;
+    m_settings->settings().clipboardPrefix = norm;
+    saveAndNotifySettings(false, false);
+    recomputeFilter(true);
+}
+
+void Backend::setAdaptiveRankingEnabled(bool on) {
+    if (!m_settings || m_settings->settings().adaptiveRankingEnabled == on)
+        return;
+    m_settings->settings().adaptiveRankingEnabled = on;
+    saveAndNotifySettings(false, false);
+    recomputeFilter(true);
+}
+
+bool Backend::addFileSearchRoot(const QString &path) {
+    if (!m_settings)
+        return false;
+    QString p = path.trimmed();
+    if (p.isEmpty())
+        return false;
+    if (p == QLatin1Char('~'))
+        p = QDir::homePath();
+    else if (p.startsWith(QLatin1String("~/")))
+        p = QDir::homePath() + p.mid(1);
+    const QFileInfo fi(p);
+    if (!fi.exists() || !fi.isDir())
+        return false;
+    const QString canon = fi.canonicalFilePath();
+    if (canon.isEmpty())
+        return false;
+
+    QStringList list = m_settings->settings().fileSearchRoots;
+    if (list.isEmpty())
+        list = FileIndex::defaultRoots();
+    if (list.contains(canon) || list.size() >= 10)
+        return false;
+    list.push_back(canon);
+    m_settings->settings().fileSearchRoots = list;
+    saveAndNotifySettings(false, false);
+    if (m_mode == Mode::Live)
+        rescanFiles();
+    emit filesChanged();
+    return true;
+}
+
+void Backend::removeFileSearchRoot(const QString &path) {
+    if (!m_settings)
+        return;
+    QStringList list = m_settings->settings().fileSearchRoots;
+    if (list.isEmpty())
+        list = FileIndex::defaultRoots();
+    if (list.removeAll(path) == 0)
+        return;
+    m_settings->settings().fileSearchRoots = list;
+    saveAndNotifySettings(false, false);
+    if (m_mode == Mode::Live)
+        rescanFiles();
+    emit filesChanged();
+}
+
+void Backend::rescanFilesSync() {
+    if (!m_settings || !m_settings->settings().fileSearchEnabled)
+        return;
+    const quint64 gen = m_fileScanGen.fetch_add(1, std::memory_order_relaxed) + 1;
+    const QStringList roots = effectiveFileRoots();
+    FileIndexSnapshot snap = FileIndex::build(roots, FileIndex::kDefaultMaxEntries, &m_fileScanGen, gen);
+    applyFileIndexResult(std::move(snap), gen);
+}
+
+void Backend::rescanFiles() {
+    if (!m_settings || !m_settings->settings().fileSearchEnabled)
+        return;
+    if (m_mode == Mode::Sample) {
+        emit filesChanged();
+        return;
+    }
+    if (m_syncBookmarksForTest) {
+        rescanFilesSync();
+        return;
+    }
+
+    const quint64 gen = m_fileScanGen.fetch_add(1, std::memory_order_relaxed) + 1;
+    const QStringList roots = effectiveFileRoots();
+    m_filesScanning = true;
+    emit filesChanged();
+
+    QPointer<Backend> self(this);
+    QThreadPool::globalInstance()->start([self, gen, roots]() {
+        if (!self)
+            return;
+        FileIndexSnapshot snap = FileIndex::build(roots, FileIndex::kDefaultMaxEntries, &self->m_fileScanGen, gen);
+        QMetaObject::invokeMethod(QCoreApplication::instance(), [self, snap = std::move(snap), gen]() mutable {
+            if (!self)
+                return;
+            self->applyFileIndexResult(std::move(snap), gen);
+        }, Qt::QueuedConnection);
+    });
+}
+
+void Backend::resetUsageHistory() {
+    if (m_usage) {
+        m_usage->reset();
+        emit usageChanged();
+    }
+    m_lastStatus = QStringLiteral("Usage ranking cleared");
+    emit statusChanged();
+    recomputeFilter(true);
+}
+
+void Backend::enterFileMode() {
+    if (!m_settings)
+        return;
+    const QString prefix = LauncherSettings::normalizePrefix(m_settings->settings().filePrefix, QStringLiteral("f"));
+    closeSettings();
+    closeActions();
+    m_userMovedSelection = false;
+    setQuery(prefix + QLatin1Char(' '));
+}
+
+void Backend::enterClipboardMode() {
+    if (!m_settings)
+        return;
+    const QString prefix = LauncherSettings::normalizePrefix(m_settings->settings().clipboardPrefix, QStringLiteral("cb"));
+    closeSettings();
+    closeActions();
+    m_userMovedSelection = false;
+    setQuery(prefix + QLatin1Char(' '));
 }
 
 void Backend::setBrowserEnabled(const QString &browserId, bool enabled) {
@@ -1375,34 +1773,61 @@ void Backend::rebuildEntries(bool preserveSelection) {
         });
     }
 
-    // 4. Explicit allowlisted Omarchy control: Night Light (hidden if unavailable).
-    if (allowSystem && nl.available) {
-        QString stateText = nl.enabled ? QStringLiteral("currently on") : QStringLiteral("currently off");
-        if (nl.temperature > 0)
-            stateText += QStringLiteral(" · %1K").arg(nl.temperature);
-        else
-            stateText += QStringLiteral(" · warm color temperature");
+    // 4. Explicit allowlisted Omarchy controls (hidden when binary is unavailable).
+    if (allowSystem) {
+        if (nl.available) {
+            QString stateText = nl.enabled ? QStringLiteral("currently on") : QStringLiteral("currently off");
+            if (nl.temperature > 0)
+                stateText += QStringLiteral(" · %1K").arg(nl.temperature);
+            else
+                stateText += QStringLiteral(" · warm color temperature");
 
-        entries.push_back({
-            QStringLiteral("omarchy:night-light"),
-            QStringLiteral("OMARCHY"),
-            QStringLiteral("SYS"),
-            QStringLiteral("Night Light"),
-            stateText,
-            QStringLiteral("Toggle"),
-            QStringLiteral("night light sunset warm hyprsunset blue omarchy toggle"),
-            {},
-            {},
-            {},
-            0,
-            false,
-            false,
-            100,
-            {
-                {QStringLiteral("toggle-night-light"), QStringLiteral("Toggle Night Light"), stateText, QStringLiteral("Enter"), {}, {}},
-                {QStringLiteral("refresh-night-light"), QStringLiteral("Refresh status"), QStringLiteral("Query hyprsunset temperature"), QStringLiteral("Alt+R"), {}, {}},
-            },
-        });
+            entries.push_back({
+                QStringLiteral("omarchy:night-light"),
+                QStringLiteral("OMARCHY"),
+                QStringLiteral("SYS"),
+                QStringLiteral("Night Light"),
+                stateText,
+                QStringLiteral("Toggle"),
+                QStringLiteral("night light sunset warm hyprsunset blue omarchy toggle"),
+                {},
+                {},
+                {},
+                0,
+                false,
+                false,
+                100,
+                {
+                    {QStringLiteral("toggle-night-light"), QStringLiteral("Toggle Night Light"), stateText, QStringLiteral("Enter"), {}, {}},
+                    {QStringLiteral("refresh-night-light"), QStringLiteral("Refresh status"), QStringLiteral("Query hyprsunset temperature"), QStringLiteral("Alt+R"), {}, {}},
+                },
+            });
+        }
+
+        for (const OmarchyCommandSpec &cmd : m_controls->commands()) {
+            if (!cmd.available)
+                continue;
+            QString subtitle = cmd.subtitle;
+            if (cmd.id == QLatin1String("omarchy:toggle-idle") && m_controls->stayAwakeKnown()) {
+                subtitle = m_controls->stayAwakeEnabled()
+                    ? QStringLiteral("currently staying awake · prevent sleep/idle")
+                    : QStringLiteral("currently allowing idle · normal sleep");
+            }
+            Entry ce;
+            ce.id = cmd.id;
+            ce.kind = QStringLiteral("OMARCHY");
+            ce.badge = QStringLiteral("SYS");
+            ce.title = cmd.title;
+            ce.subtitle = subtitle;
+            ce.verb = cmd.verb;
+            ce.keywords = cmd.keywords;
+            ce.sourcePriority = 92;
+            ce.iconGlyph = cmd.iconGlyph;
+            ce.actions = {
+                {QStringLiteral("run-omarchy"), cmd.title, subtitle, QStringLiteral("Enter"), cmd.id, {}},
+            };
+            entries.push_back(std::move(ce));
+        }
     }
 
     // 5. Built-in Settings entry (always accessible from palette, Ctrl+,, or header icon).
@@ -1428,6 +1853,8 @@ void Backend::rebuildEntries(bool preserveSelection) {
             {
                 {QStringLiteral("open-settings"), QStringLiteral("Open settings"), QStringLiteral("Configure bookmarks, theme & sources"), QStringLiteral("Enter"), {}, {}},
                 {QStringLiteral("rescan-bookmarks"), QStringLiteral("Rescan browser bookmarks"), QStringLiteral("Reload enabled browser profiles"), QStringLiteral("Alt+R"), {}, {}},
+                {QStringLiteral("rescan-files"), QStringLiteral("Rescan file index"), QStringLiteral("Rebuild local filename index"), QStringLiteral("Alt+F"), {}, {}},
+                {QStringLiteral("reset-ranking"), QStringLiteral("Reset local ranking"), QStringLiteral("Clear learned usage weights"), QStringLiteral("Alt+U"), {}, {}},
             },
         });
     }
@@ -1472,6 +1899,34 @@ bool Backend::unlinkWorktreeWindow(const QString &path, const QString &role) {
     return true;
 }
 
+int Backend::scoreFuzzy(const QString &textLower, const QString &tok) {
+    if (tok.size() < 2 || tok.size() > textLower.size())
+        return 0;
+    qsizetype ti = 0;
+    int score = 0;
+    int consecutive = 0;
+    qsizetype lastMatch = -2;
+    for (qsizetype i = 0; i < textLower.size() && ti < tok.size(); ++i) {
+        if (textLower.at(i) == tok.at(ti)) {
+            ++ti;
+            int bonus = 8;
+            if (i == 0 || !textLower.at(i - 1).isLetterOrNumber())
+                bonus += 14; // word start bonus
+            if (i == lastMatch + 1) {
+                ++consecutive;
+                bonus += std::min(16, consecutive * 6);
+            } else {
+                consecutive = 0;
+            }
+            score += bonus;
+            lastMatch = i;
+        }
+    }
+    if (ti != tok.size())
+        return 0;
+    return std::min(68, score); // stay below exact/prefix/substring matches
+}
+
 int Backend::scoreText(const QString &title, const QString &subtitle, const QString &keywords, const QString &queryLower) {
     if (queryLower.isEmpty())
         return 100;
@@ -1499,6 +1954,8 @@ int Backend::scoreText(const QString &title, const QString &subtitle, const QStr
                 total += 40;
             else if (kw.contains(tok))
                 total += 25;
+            else if (const int fz = scoreFuzzy(t, tok); fz > 0)
+                total += fz;
             else
                 return 0;
         }
@@ -1506,12 +1963,18 @@ int Backend::scoreText(const QString &title, const QString &subtitle, const QStr
     return total;
 }
 
-int Backend::scoreEntry(const Entry &e, const QString &queryLower) {
+int Backend::scoreEntry(const Entry &e, const QString &queryLower) const {
     const int base = scoreText(e.title, e.subtitle, e.keywords, queryLower);
     if (base <= 0)
         return 0;
     // Live-context boost breaks close ties without overpowering a strong exact title match.
-    return base * 10 + std::clamp(e.sourcePriority, 0, 500);
+    const int ctxBoost = std::clamp(e.sourcePriority, 0, 500);
+    int usageBoost = 0;
+    if (m_usage && (!m_settings || m_settings->settings().adaptiveRankingEnabled) &&
+        e.kind != QLatin1String("CALC") && e.kind != QLatin1String("CLIP")) {
+        usageBoost = m_usage->scoreBoost(e.id, queryLower);
+    }
+    return base * 10 + ctxBoost + usageBoost * 3;
 }
 
 QString Backend::popLastWord(const QString &s) {
@@ -1646,6 +2109,18 @@ QString Backend::emptyMessage() const {
             return QStringLiteral("No bookmarks imported yet");
         return QStringLiteral("No matching bookmarks");
     }
+    if (m_fileMode) {
+        if (m_filesScanning)
+            return QStringLiteral("Indexing files…");
+        if (m_fileIndex.count() == 0)
+            return QStringLiteral("No files indexed yet");
+        return QStringLiteral("No matching files");
+    }
+    if (m_clipboardMode) {
+        if (!m_settings || !m_settings->settings().clipboardEnabled)
+            return QStringLiteral("Clipboard history is turned off");
+        return QStringLiteral("No matching clipboard entries");
+    }
     if (m_mode == Mode::Live && !m_hyprland->available())
         return QStringLiteral("Window search unavailable");
     const QString trimmed = m_query.trimmed();
@@ -1704,8 +2179,31 @@ void Backend::recomputeFilter(bool preserveSelection, const QString &prevIdOverr
     const QString q = m_query.trimmed().toLower();
 
     QString bookmarkSubQuery;
+    QString fileSubQuery;
+    QString clipSubQuery;
+
+    const QString fPrefix = m_settings
+        ? LauncherSettings::normalizePrefix(m_settings->settings().filePrefix, QStringLiteral("f"))
+        : QStringLiteral("f");
+    const QString cbPrefix = m_settings
+        ? LauncherSettings::normalizePrefix(m_settings->settings().clipboardPrefix, QStringLiteral("cb"))
+        : QStringLiteral("cb");
+
     const bool bmMode = (m_mode == Mode::Live) && extractBookmarkQuery(q, &bookmarkSubQuery);
+    const bool fMode = !bmMode && m_settings && m_settings->settings().fileSearchEnabled &&
+                       (m_mode == Mode::Live || m_fileIndex.count() > 0) &&
+                       extractPrefixQuery(q, fPrefix, &fileSubQuery);
+    const bool cbMode = !bmMode && !fMode && m_settings &&
+                        (m_mode == Mode::Live || !m_clipboardPathOverride.isEmpty()) &&
+                        extractPrefixQuery(q, cbPrefix, &clipSubQuery);
+
+    if (m_clipboardMode && !cbMode)
+        clearClipboardMemory();
+
     m_bookmarkMode = bmMode;
+    m_fileMode = fMode;
+    m_clipboardMode = cbMode;
+    m_transientEntries.clear();
 
     struct Scored {
         int index;
@@ -1714,6 +2212,8 @@ void Backend::recomputeFilter(bool preserveSelection, const QString &prevIdOverr
     QVector<Scored> matches;
 
     const int baseCount = static_cast<int>(m_entries.size());
+    const int transBase = baseCount + static_cast<int>(m_bookmarkEntries.size());
+
     if (bmMode) {
         matches.reserve(m_bookmarkEntries.size());
         for (int i = 0; i < m_bookmarkEntries.size(); ++i) {
@@ -1724,13 +2224,86 @@ void Backend::recomputeFilter(bool preserveSelection, const QString &prevIdOverr
             if (sc > 0)
                 matches.push_back({baseCount + i, sc});
         }
+    } else if (fMode) {
+        const QVector<FileHit> hits = FileIndex::search(m_fileIndex, fileSubQuery, 60);
+        m_transientEntries.reserve(hits.size());
+        matches.reserve(hits.size());
+        for (int i = 0; i < hits.size(); ++i) {
+            m_transientEntries.push_back(makeFileEntry(hits.at(i)));
+            matches.push_back({transBase + i, 1000 + hits.at(i).score});
+        }
+    } else if (cbMode) {
+        if (!m_settings || !m_settings->settings().clipboardEnabled) {
+            Entry optIn;
+            optIn.id = QStringLiteral("launcher:enable-clipboard");
+            optIn.kind = QStringLiteral("CLIP");
+            optIn.badge = QStringLiteral("CLIP");
+            optIn.title = QStringLiteral("Clipboard history is off");
+            optIn.subtitle = QStringLiteral("Enable opt-in reading from Omarchy history in Settings");
+            optIn.verb = QStringLiteral("Settings");
+            optIn.iconGlyph = QStringLiteral("\U000F0147");
+            optIn.actions = {
+                {QStringLiteral("open-settings"), QStringLiteral("Open Settings"),
+                 QStringLiteral("Enable opt-in clipboard history"), QStringLiteral("Enter"), {}, {}},
+            };
+            m_transientEntries.push_back(std::move(optIn));
+            matches.push_back({transBase, 5000});
+        } else {
+            ensureClipboardLoaded();
+            m_transientEntries.reserve(m_clipboardItems.size());
+            for (int i = 0; i < m_clipboardItems.size(); ++i) {
+                const ClipboardItem &it = m_clipboardItems.at(i);
+                const QString hay = (it.type == QLatin1String("text")) ? it.text : it.imagePath;
+                if (!clipSubQuery.isEmpty() && !hay.toLower().contains(clipSubQuery))
+                    continue;
+                const int idx = static_cast<int>(m_transientEntries.size());
+                m_transientEntries.push_back(makeClipboardEntry(it));
+                matches.push_back({transBase + idx, 10000 - i});
+            }
+        }
     } else {
+        // 0. Instant pinned Calculator row (pure C++ recursive descent, <10 us).
+        if (!m_settings || m_settings->settings().calculatorEnabled) {
+            const CalcResult calc = Calculator::evaluate(m_query);
+            if (calc.valid) {
+                Entry ce;
+                ce.id = QStringLiteral("calc:result");
+                ce.kind = QStringLiteral("CALC");
+                ce.badge = QStringLiteral("CALC");
+                ce.title = calc.formatted;
+                ce.subtitle = calc.detail;
+                ce.verb = calc.isError ? QString() : QStringLiteral("Copy");
+                ce.iconGlyph = QStringLiteral("\U000F00EC");
+                ce.rawText = calc.formatted;
+                if (!calc.isError) {
+                    ce.actions = {
+                        {QStringLiteral("copy-result"), QStringLiteral("Copy result"),
+                         calc.formatted, QStringLiteral("Enter"), {}, {}},
+                        {QStringLiteral("copy-expr"), QStringLiteral("Copy expression & result"),
+                         QStringLiteral("%1 = %2").arg(calc.expression, calc.formatted), QStringLiteral("Alt+E"), {}, {}},
+                        {QStringLiteral("use-result"), QStringLiteral("Use result in calculator"),
+                         QStringLiteral("Continue calculating"), QStringLiteral("Alt+U"), {}, {}},
+                    };
+                }
+                const int idx = static_cast<int>(m_transientEntries.size());
+                m_transientEntries.push_back(std::move(ce));
+                matches.push_back({transBase + idx, 100000});
+            }
+        }
+
         const bool includeBm = (m_mode == Mode::Live) &&
                                m_settings &&
                                m_settings->settings().bookmarksEnabled &&
                                m_settings->settings().includeBookmarksInGlobalSearch &&
                                !q.isEmpty();
-        matches.reserve(m_entries.size() + (includeBm ? 32 : 0));
+        const bool includeFiles = (m_mode == Mode::Live) &&
+                                  m_settings &&
+                                  m_settings->settings().fileSearchEnabled &&
+                                  m_settings->settings().includeFilesInGlobalSearch &&
+                                  q.size() >= 2 &&
+                                  m_fileIndex.count() > 0;
+
+        matches.reserve(m_entries.size() + (includeBm ? 32 : 0) + (includeFiles ? 12 : 0));
         for (int i = 0; i < baseCount; ++i) {
             const Entry &e = m_entries.at(i);
             const int sc = (m_mode == Mode::Sample)
@@ -1751,12 +2324,20 @@ void Backend::recomputeFilter(bool preserveSelection, const QString &prevIdOverr
                 }
             }
         }
+        if (includeFiles) {
+            const QVector<FileHit> hits = FileIndex::search(m_fileIndex, q, 12);
+            for (const FileHit &h : hits) {
+                const int idx = static_cast<int>(m_transientEntries.size());
+                m_transientEntries.push_back(makeFileEntry(h));
+                matches.push_back({transBase + idx, h.score * 6});
+            }
+        }
     }
 
-    std::stable_sort(matches.begin(), matches.end(), [this, bmMode, &bookmarkSubQuery](const Scored &a, const Scored &b) {
+    std::stable_sort(matches.begin(), matches.end(), [this, bmMode, fMode, cbMode, &bookmarkSubQuery](const Scored &a, const Scored &b) {
         if (a.score != b.score)
             return a.score > b.score;
-        if (bmMode && bookmarkSubQuery.isEmpty())
+        if ((bmMode && bookmarkSubQuery.isEmpty()) || fMode || cbMode)
             return a.index < b.index;
         const Entry *ea = entryAt(a.index);
         const Entry *eb = entryAt(b.index);
@@ -1766,7 +2347,7 @@ void Backend::recomputeFilter(bool preserveSelection, const QString &prevIdOverr
     });
 
     // Bound rendered list size so typing and scrolling remain instant.
-    const int maxRows = bmMode
+    const int maxRows = (bmMode || fMode || cbMode)
         ? 200
         : ((m_mode == Mode::Live && m_settings && q.isEmpty())
                ? std::max(5, m_settings->settings().maxVisibleResults)
@@ -1778,7 +2359,7 @@ void Backend::recomputeFilter(bool preserveSelection, const QString &prevIdOverr
     m_resultsVariant.clear();
     m_filtered.reserve(matches.size());
     m_resultsVariant.reserve(matches.size());
-    const bool groupHeaders = (q.isEmpty() || bmMode);
+    const bool groupHeaders = (q.isEmpty() || bmMode || fMode || cbMode);
     QString prevGroup;
     for (const Scored &m : matches) {
         const Entry *ep = entryAt(m.index);
@@ -1791,13 +2372,19 @@ void Backend::recomputeFilter(bool preserveSelection, const QString &prevIdOverr
         splitDisplayTitle(e, &primaryTitle, &titleTag);
         const QString group = bmMode
             ? QStringLiteral("BOOKMARKS · %1").arg(matches.size())
-            : groupDisplayLabel(e.kind);
+            : (fMode
+                   ? QStringLiteral("FILES · %1").arg(matches.size())
+                   : (cbMode
+                          ? QStringLiteral("CLIPBOARD · %1").arg(matches.size())
+                          : groupDisplayLabel(e.kind)));
         const bool showGroup = groupHeaders && (group != prevGroup);
         if (groupHeaders)
             prevGroup = group;
         const QString wsLabel = e.workspaceId > 0
             ? QStringLiteral("ws %1").arg(e.workspaceId)
-            : (e.kind == QStringLiteral("BOOKMARK") ? e.browserId : QString());
+            : (e.kind == QStringLiteral("BOOKMARK")
+                   ? e.browserId
+                   : (e.kind == QStringLiteral("CALC") ? QStringLiteral("calc") : QString()));
         m_resultsVariant.push_back(QVariantMap{
             {QStringLiteral("id"), e.id},
             {QStringLiteral("kind"), e.kind},
@@ -1994,6 +2581,93 @@ void Backend::openFolder(const QString &path) {
 }
 
 bool Backend::executeAction(const Entry &entry, const ItemAction &action, bool isPrimary) {
+    // Calculator actions work in both Sample and Live modes.
+    if (action.id == QStringLiteral("copy-result")) {
+        if (auto *cb = QGuiApplication::clipboard())
+            cb->setText(entry.rawText);
+        m_lastStatus = QStringLiteral("Copied result");
+        m_lastOutcome = QStringLiteral("calc:copy-result");
+        closeActions();
+        emit statusChanged();
+        emit executed(m_lastOutcome);
+        return true;
+    }
+    if (action.id == QStringLiteral("copy-expr")) {
+        if (auto *cb = QGuiApplication::clipboard())
+            cb->setText(action.detail);
+        m_lastStatus = QStringLiteral("Copied calculation");
+        m_lastOutcome = QStringLiteral("calc:copy-expr");
+        closeActions();
+        emit statusChanged();
+        emit executed(m_lastOutcome);
+        return true;
+    }
+    if (action.id == QStringLiteral("use-result")) {
+        closeActions();
+        setQuery(QStringLiteral("= %1 ").arg(entry.rawText));
+        m_lastOutcome = QStringLiteral("calc:use-result");
+        emit statusChanged();
+        emit executed(m_lastOutcome);
+        return false;
+    }
+
+    // Clipboard history actions (never logged, never recorded in usage store).
+    if (action.id == QStringLiteral("copy-clip")) {
+        if (auto *cb = QGuiApplication::clipboard())
+            cb->setText(entry.rawText);
+        m_lastStatus = QStringLiteral("Copied clipboard entry");
+        m_lastOutcome = QStringLiteral("clip:copy");
+        clearClipboardMemory();
+        closeActions();
+        emit statusChanged();
+        emit executed(m_lastOutcome);
+        return true;
+    }
+    if (action.id == QStringLiteral("paste-clip")) {
+        if (!m_launchDisabledForTest && entry.historyIndex >= 0) {
+            const QString exe = OmarchyControls::resolveOmarchyExecutable(QStringLiteral("omarchy-clipboard-paste-text"));
+            if (!exe.isEmpty()) {
+                QTimer::singleShot(100, this, [exe, idx = entry.historyIndex]() {
+                    QProcess::startDetached(exe, {QStringLiteral("--history-index"), QString::number(idx)});
+                });
+            }
+        }
+        m_lastStatus = QStringLiteral("Pasting clipboard entry");
+        m_lastOutcome = QStringLiteral("clip:paste");
+        clearClipboardMemory();
+        closeActions();
+        emit statusChanged();
+        emit executed(m_lastOutcome);
+        return true;
+    }
+    if (action.id == QStringLiteral("open-clip")) {
+        if (!m_launchDisabledForTest && entry.historyIndex >= 0) {
+            const QString exe = OmarchyControls::resolveOmarchyExecutable(QStringLiteral("omarchy-clipboard-open"));
+            if (!exe.isEmpty()) {
+                QProcess::startDetached(exe, {QStringLiteral("--history-index"), QString::number(entry.historyIndex)});
+            } else if (!entry.canonicalPath.isEmpty() && QFileInfo::exists(entry.canonicalPath)) {
+                openFolder(entry.canonicalPath);
+            }
+        }
+        m_lastStatus = QStringLiteral("Opened clipboard entry");
+        m_lastOutcome = QStringLiteral("clip:open");
+        clearClipboardMemory();
+        closeActions();
+        emit statusChanged();
+        emit executed(m_lastOutcome);
+        return true;
+    }
+    if (action.id == QStringLiteral("clear-clip-view")) {
+        clearClipboardMemory();
+        closeActions();
+        setQuery({});
+        m_lastStatus = QStringLiteral("Cleared in-memory clipboard view");
+        m_lastOutcome = QStringLiteral("clip:clear-view");
+        emit statusChanged();
+        emit executed(m_lastOutcome);
+        return false;
+    }
+
     if (m_mode == Mode::Sample) {
         if (entry.id == QStringLiteral("launcher:settings") &&
             (isPrimary || action.id == QStringLiteral("open-settings"))) {
@@ -2044,6 +2718,7 @@ bool Backend::executeAction(const Entry &entry, const ItemAction &action, bool i
             return false;
         }
         m_hyprland->clearPreviousWindow();
+        recordUsageIfEligible(entry);
         m_lastStatus = QStringLiteral("Focused · %1").arg(entry.title);
         m_lastOutcome = QStringLiteral("%1:%2").arg(entry.id, action.id);
         setStatusBanner({});
@@ -2065,6 +2740,7 @@ bool Backend::executeAction(const Entry &entry, const ItemAction &action, bool i
             return false;
         }
         m_hyprland->clearPreviousWindow();
+        recordUsageIfEligible(entry);
         m_lastStatus = QStringLiteral("Launched · %1").arg(entry.title);
         m_lastOutcome = QStringLiteral("%1:%2").arg(entry.id, action.id);
         setStatusBanner({});
@@ -2133,9 +2809,100 @@ bool Backend::executeAction(const Entry &entry, const ItemAction &action, bool i
         return false;
     }
 
+    if (action.id == QStringLiteral("copy-filename")) {
+        if (auto *cb = QGuiApplication::clipboard())
+            cb->setText(entry.title);
+        m_lastStatus = QStringLiteral("Copied file name");
+        m_lastOutcome = QStringLiteral("%1:copy-filename").arg(entry.id);
+        closeActions();
+        emit statusChanged();
+        emit executed(m_lastOutcome);
+        return true;
+    }
+
+    if (action.id == QStringLiteral("open-file")) {
+        const QString path = !action.targetPath.isEmpty() ? action.targetPath : entry.canonicalPath;
+        if (path.isEmpty() || !QFileInfo::exists(path)) {
+            const QString msg = QStringLiteral("File no longer exists");
+            setStatusBanner(msg);
+            m_lastStatus = msg;
+            m_lastOutcome = QStringLiteral("stale:%1").arg(entry.id);
+            emit statusChanged();
+            emit executed(m_lastOutcome);
+            return false;
+        }
+        openFolder(path);
+        m_hyprland->clearPreviousWindow();
+        recordUsageIfEligible(entry);
+        m_lastStatus = QStringLiteral("Opened · %1").arg(entry.title);
+        m_lastOutcome = QStringLiteral("%1:open-file").arg(entry.id);
+        closeActions();
+        emit statusChanged();
+        emit executed(m_lastOutcome);
+        return true;
+    }
+
+    if (action.id == QStringLiteral("reveal")) {
+        const QString dir = !action.targetPath.isEmpty() ? action.targetPath : QFileInfo(entry.canonicalPath).absolutePath();
+        if (!dir.isEmpty() && QFileInfo::exists(dir))
+            openFolder(dir);
+        m_hyprland->clearPreviousWindow();
+        recordUsageIfEligible(entry);
+        m_lastStatus = QStringLiteral("Revealed · %1").arg(entry.title);
+        m_lastOutcome = QStringLiteral("%1:reveal").arg(entry.id);
+        closeActions();
+        emit statusChanged();
+        emit executed(m_lastOutcome);
+        return true;
+    }
+
+    if (action.id == QStringLiteral("run-omarchy")) {
+        const QString cmdId = !action.targetAddress.isEmpty() ? action.targetAddress : entry.id;
+        QString err;
+        bool shouldDismiss = false;
+        if (!m_controls->runAllowlistedCommand(cmdId, &err, &shouldDismiss)) {
+            const QString msg = err.isEmpty() ? QStringLiteral("Command failed") : err;
+            setStatusBanner(msg);
+            m_lastStatus = msg;
+            m_lastOutcome = QStringLiteral("error:%1").arg(cmdId);
+            emit statusChanged();
+            emit executed(m_lastOutcome);
+            return false;
+        }
+        Q_UNUSED(shouldDismiss);
+        m_hyprland->clearPreviousWindow();
+        recordUsageIfEligible(entry);
+        m_lastStatus = QStringLiteral("Ran · %1").arg(entry.title);
+        m_lastOutcome = QStringLiteral("%1:run").arg(cmdId);
+        closeActions();
+        emit statusChanged();
+        emit executed(m_lastOutcome);
+        return true;
+    }
+
+    if (action.id == QStringLiteral("rescan-files")) {
+        rescanFiles();
+        m_lastStatus = QStringLiteral("Rescanning files…");
+        m_lastOutcome = QStringLiteral("launcher:files:rescan");
+        closeActions();
+        emit statusChanged();
+        emit executed(m_lastOutcome);
+        return false;
+    }
+
+    if (action.id == QStringLiteral("reset-ranking")) {
+        resetUsageHistory();
+        m_lastOutcome = QStringLiteral("launcher:ranking:reset");
+        closeActions();
+        emit statusChanged();
+        emit executed(m_lastOutcome);
+        return false;
+    }
+
     if (action.id == QStringLiteral("toggle-night-light")) {
         m_controls->toggleNightLight();
         m_nightLightOn = m_controls->nightLight().enabled;
+        recordUsageIfEligible(entry);
         m_lastStatus = QStringLiteral("Night Light · %1")
                            .arg(m_nightLightOn ? QStringLiteral("on") : QStringLiteral("off"));
         m_lastOutcome = QStringLiteral("omarchy:night-light:toggle");
@@ -2195,6 +2962,7 @@ bool Backend::executeAction(const Entry &entry, const ItemAction &action, bool i
             }
         }
         m_hyprland->clearPreviousWindow();
+        recordUsageIfEligible(entry);
         m_lastStatus = QStringLiteral("Opened · %1").arg(entry.title);
         m_lastOutcome = QStringLiteral("%1:%2").arg(entry.id, action.id);
         setStatusBanner({});
@@ -2312,6 +3080,7 @@ void Backend::pressEscape() {
     }
     if (m_mode == Mode::Live && (!m_settings || m_settings->settings().restoreFocusOnCancel))
         m_hyprland->restorePreviousWindow();
+    clearSensitiveCaches();
     m_lastOutcome = QStringLiteral("dismissed");
     emit statusChanged();
     emit dismissRequested();
@@ -2344,6 +3113,7 @@ void Backend::resetForOpen() {
     m_settingsOpen = false;
     m_actionSelected = 0;
     m_statusBanner.clear();
+    clearClipboardMemory();
     if (m_mode == Mode::Live) {
         m_hyprland->capturePreviousWindow();
         refreshLiveState();

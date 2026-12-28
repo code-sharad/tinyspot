@@ -5,7 +5,9 @@
 #include <QJsonObject>
 #include <QJsonParseError>
 #include <QJsonValue>
+#include <QProcess>
 #include <QStandardPaths>
+#include <QTimer>
 
 namespace {
 
@@ -42,11 +44,14 @@ QString extractProcessError(QProcess *proc, const QString &fallbackPrefix) {
 
 OmarchyControls::OmarchyControls(const QString &nightLightExecutable, QObject *parent)
     : QObject(parent)
-    , m_nightLightExe(nightLightExecutable.isEmpty() ? defaultNightLightExecutable() : nightLightExecutable) {
+    , m_nightLightExe(nightLightExecutable.isEmpty() ? defaultNightLightExecutable() : nightLightExecutable)
+    , m_stayAwakeExe(resolveOmarchyExecutable(QStringLiteral("omarchy-toggle-idle"))) {
     if (m_nightLightExe.isEmpty()) {
         m_nightLight.available = false;
         m_nightLight.error = QStringLiteral("omarchy-toggle-nightlight not found");
     }
+    m_commands = curatedCommands();
+    refreshCommandAvailability();
 }
 
 OmarchyControls::~OmarchyControls() {
@@ -65,18 +70,106 @@ OmarchyControls::~OmarchyControls() {
     }
 }
 
-QString OmarchyControls::defaultNightLightExecutable() {
+QString OmarchyControls::resolveOmarchyExecutable(const QString &name) {
+    if (name.isEmpty() || name.contains(QLatin1Char('/')) || name.contains(QLatin1String("..")))
+        return {};
     const QStringList candidates = {
-        QStringLiteral("/usr/share/omarchy/bin/omarchy-toggle-nightlight"),
-        QStringLiteral("/usr/bin/omarchy-toggle-nightlight"),
+        QStringLiteral("/usr/share/omarchy/bin/") + name,
+        QStringLiteral("/usr/bin/") + name,
     };
     for (const QString &candidate : candidates) {
         const QFileInfo fi(candidate);
-        if (fi.exists() && fi.isFile() && fi.isExecutable()) {
+        if (fi.exists() && fi.isFile() && fi.isExecutable())
             return candidate;
-        }
     }
-    return QStandardPaths::findExecutable(QStringLiteral("omarchy-toggle-nightlight"));
+    return QStandardPaths::findExecutable(name);
+}
+
+QString OmarchyControls::defaultNightLightExecutable() {
+    return resolveOmarchyExecutable(QStringLiteral("omarchy-toggle-nightlight"));
+}
+
+QVector<OmarchyCommandSpec> OmarchyControls::curatedCommands() {
+    return {
+        {QStringLiteral("omarchy:toggle-idle"), QStringLiteral("Stay Awake"),
+         QStringLiteral("Toggle idle inhibition (stay awake / allow idle)"), QStringLiteral("Toggle"),
+         QStringLiteral("idle awake caffeine sleep suspend omarchy toggle"),
+         QStringLiteral("\U000F0176"), QStringLiteral("omarchy-toggle-idle"), {QStringLiteral("toggle")}, false, false, {}},
+        {QStringLiteral("omarchy:toggle-dnd"), QStringLiteral("Do Not Disturb"),
+         QStringLiteral("Silence or restore desktop notifications"), QStringLiteral("Toggle"),
+         QStringLiteral("dnd notifications silence quiet mute omarchy toggle"),
+         QStringLiteral("\U000F009B"), QStringLiteral("omarchy-toggle-notification-silencing"), {}, false, false, {}},
+        {QStringLiteral("omarchy:toggle-bar"), QStringLiteral("Toggle Top Bar"),
+         QStringLiteral("Show or hide the Omarchy status bar"), QStringLiteral("Toggle"),
+         QStringLiteral("bar panel status hide show omarchy toggle"),
+         QStringLiteral("\U000F035C"), QStringLiteral("omarchy-toggle-bar"), {QStringLiteral("toggle")}, false, false, {}},
+        {QStringLiteral("omarchy:toggle-animations"), QStringLiteral("Toggle Animations"),
+         QStringLiteral("Switch compositor animations, blur, and shadows"), QStringLiteral("Toggle"),
+         QStringLiteral("animations blur shadows speed performance hyprland omarchy toggle"),
+         QStringLiteral("\U000F021B"), QStringLiteral("omarchy-toggle-animations"), {QStringLiteral("toggle")}, false, false, {}},
+        {QStringLiteral("omarchy:toggle-screensaver"), QStringLiteral("Toggle Screensaver"),
+         QStringLiteral("Enable or disable the Omarchy screensaver"), QStringLiteral("Toggle"),
+         QStringLiteral("screensaver idle display omarchy toggle"),
+         QStringLiteral("\U000F0379"), QStringLiteral("omarchy-toggle-screensaver"), {}, false, false, {}},
+        {QStringLiteral("omarchy:next-wallpaper"), QStringLiteral("Next Wallpaper"),
+         QStringLiteral("Cycle to the next background for the current theme"), QStringLiteral("Switch"),
+         QStringLiteral("wallpaper background theme image cycle next omarchy"),
+         QStringLiteral("\U000F02E9"), QStringLiteral("omarchy-theme-bg-next"), {}, false, false, {}},
+        {QStringLiteral("omarchy:lock-screen"), QStringLiteral("Lock Screen"),
+         QStringLiteral("Lock the session and turn off the display"), QStringLiteral("Lock"),
+         QStringLiteral("lock screen sleep security omarchy system"),
+         QStringLiteral("\U000F033E"), QStringLiteral("omarchy-system-lock"), {}, true, false, {}},
+        {QStringLiteral("omarchy:screenshot-smart"), QStringLiteral("Screenshot"),
+         QStringLiteral("Smart capture of window, region, or display"), QStringLiteral("Capture"),
+         QStringLiteral("screenshot capture smart snap grim omarchy"),
+         QStringLiteral("\U000F0100"), QStringLiteral("omarchy-capture-screenshot"), {QStringLiteral("smart")}, true, false, {}},
+        {QStringLiteral("omarchy:screenshot-region"), QStringLiteral("Screenshot Region"),
+         QStringLiteral("Select a freeform screen region to capture"), QStringLiteral("Capture"),
+         QStringLiteral("screenshot region area capture crop omarchy"),
+         QStringLiteral("\U000F019E"), QStringLiteral("omarchy-capture-screenshot"), {QStringLiteral("region")}, true, false, {}},
+        {QStringLiteral("omarchy:capture-text"), QStringLiteral("Capture Text (OCR)"),
+         QStringLiteral("Extract text from a screen region to clipboard"), QStringLiteral("Capture"),
+         QStringLiteral("ocr text scan screenshot copy capture omarchy"),
+         QStringLiteral("\U000F0284"), QStringLiteral("omarchy-capture-text"), {}, true, false, {}},
+        {QStringLiteral("omarchy:capture-qr"), QStringLiteral("Scan QR Code"),
+         QStringLiteral("Decode a QR code from a screen region"), QStringLiteral("Capture"),
+         QStringLiteral("qr barcode scan capture omarchy"),
+         QStringLiteral("\U000F0432"), QStringLiteral("omarchy-capture-qr"), {}, true, false, {}},
+        {QStringLiteral("omarchy:restart-audio"), QStringLiteral("Restart Audio"),
+         QStringLiteral("Restart PipeWire and audio services"), QStringLiteral("Restart"),
+         QStringLiteral("restart audio sound pipewire wireplumber fix omarchy"),
+         QStringLiteral("\U000F057E"), QStringLiteral("omarchy-restart-audio"), {}, false, false, {}},
+        {QStringLiteral("omarchy:restart-wifi"), QStringLiteral("Restart Wi-Fi"),
+         QStringLiteral("Restart wireless networking"), QStringLiteral("Restart"),
+         QStringLiteral("restart wifi network wireless fix omarchy"),
+         QStringLiteral("\U000F05A9"), QStringLiteral("omarchy-restart-wifi"), {}, false, false, {}},
+        {QStringLiteral("omarchy:restart-bluetooth"), QStringLiteral("Restart Bluetooth"),
+         QStringLiteral("Restart the Bluetooth service"), QStringLiteral("Restart"),
+         QStringLiteral("restart bluetooth bt audio fix omarchy"),
+         QStringLiteral("\U000F00AF"), QStringLiteral("omarchy-restart-bluetooth"), {}, false, false, {}},
+        {QStringLiteral("omarchy:restart-shell"), QStringLiteral("Restart Shell"),
+         QStringLiteral("Reload the Omarchy bar and desktop shell"), QStringLiteral("Restart"),
+         QStringLiteral("restart shell bar quickshell reload omarchy"),
+         QStringLiteral("\U000F0450"), QStringLiteral("omarchy-restart-shell"), {}, true, false, {}},
+    };
+}
+
+void OmarchyControls::refreshCommandAvailability() {
+    if (m_testMode)
+        return;
+    for (OmarchyCommandSpec &cmd : m_commands) {
+        cmd.resolvedPath = resolveOmarchyExecutable(cmd.executableName);
+        cmd.available = !cmd.resolvedPath.isEmpty();
+    }
+    emit commandsChanged();
+}
+
+const OmarchyCommandSpec *OmarchyControls::findCommand(const QString &id) const {
+    for (const OmarchyCommandSpec &cmd : m_commands) {
+        if (cmd.id == id)
+            return &cmd;
+    }
+    return nullptr;
 }
 
 NightLightState OmarchyControls::parseNightLightStatusJson(const QByteArray &json) {
@@ -109,6 +202,22 @@ NightLightState OmarchyControls::parseNightLightStatusJson(const QByteArray &jso
     };
 }
 
+bool OmarchyControls::parseStayAwakeStatusJson(const QByteArray &json, bool *enabledOut) {
+    QJsonParseError err;
+    const QJsonDocument doc = QJsonDocument::fromJson(json, &err);
+    if (err.error != QJsonParseError::NoError || !doc.isObject())
+        return false;
+    const QJsonObject obj = doc.object();
+    const QJsonValue val = obj.contains(QStringLiteral("stay_awake"))
+                               ? obj.value(QStringLiteral("stay_awake"))
+                               : obj.value(QStringLiteral("enabled"));
+    if (!val.isBool())
+        return false;
+    if (enabledOut)
+        *enabledOut = val.toBool();
+    return true;
+}
+
 void OmarchyControls::refreshNightLight() {
     if (m_testMode) {
         emit nightLightChanged();
@@ -124,9 +233,8 @@ void OmarchyControls::refreshNightLight() {
         return;
     }
 
-    if (m_busy) {
+    if (m_busy)
         return;
-    }
 
     m_busy = true;
     m_pendingRefreshAfterToggle = false;
@@ -143,9 +251,8 @@ void OmarchyControls::toggleNightLight() {
         return;
     }
 
-    if (m_nightLightExe.isEmpty() || m_busy) {
+    if (m_nightLightExe.isEmpty() || m_busy)
         return;
-    }
 
     m_busy = true;
     m_pendingRefreshAfterToggle = true;
@@ -154,16 +261,99 @@ void OmarchyControls::toggleNightLight() {
     });
 }
 
+void OmarchyControls::refreshStayAwake() {
+    if (m_testMode || m_stayAwakeExe.isEmpty())
+        return;
+    auto *proc = new QProcess(this);
+    connect(proc, &QProcess::finished, this, [this, proc](int code, QProcess::ExitStatus status) {
+        if (status == QProcess::NormalExit && code == 0) {
+            bool enabled = false;
+            if (parseStayAwakeStatusJson(proc->readAllStandardOutput(), &enabled)) {
+                m_stayAwakeKnown = true;
+                m_stayAwakeEnabled = enabled;
+                emit commandsChanged();
+            }
+        }
+        proc->deleteLater();
+    });
+    connect(proc, &QProcess::errorOccurred, this, [proc](QProcess::ProcessError err) {
+        if (err == QProcess::FailedToStart)
+            proc->deleteLater();
+    });
+    proc->start(m_stayAwakeExe, {QStringLiteral("--status")});
+}
+
+void OmarchyControls::toggleStayAwake() {
+    if (m_testMode) {
+        m_stayAwakeKnown = true;
+        m_stayAwakeEnabled = !m_stayAwakeEnabled;
+        m_lastRunCommandId = QStringLiteral("omarchy:toggle-idle");
+        emit commandsChanged();
+        return;
+    }
+    runAllowlistedCommand(QStringLiteral("omarchy:toggle-idle"));
+}
+
+bool OmarchyControls::runAllowlistedCommand(const QString &id, QString *errorOut, bool *shouldDismissOut) {
+    const OmarchyCommandSpec *spec = findCommand(id);
+    if (!spec || !spec->available) {
+        if (errorOut)
+            *errorOut = QStringLiteral("Command unavailable");
+        return false;
+    }
+
+    if (shouldDismissOut)
+        *shouldDismissOut = spec->dismissBeforeRun;
+
+    m_lastRunCommandId = spec->id;
+    if (m_testMode) {
+        if (spec->id == QLatin1String("omarchy:toggle-idle")) {
+            m_stayAwakeKnown = true;
+            m_stayAwakeEnabled = !m_stayAwakeEnabled;
+            emit commandsChanged();
+        }
+        return true;
+    }
+
+    if (spec->resolvedPath.isEmpty()) {
+        if (errorOut)
+            *errorOut = QStringLiteral("Command executable not found");
+        return false;
+    }
+
+    const QString exe = spec->resolvedPath;
+    const QStringList args = spec->args;
+    if (spec->dismissBeforeRun) {
+        // Delay briefly so the layer-shell panel unmaps cleanly before screenshot/OCR/QR/lock.
+        QTimer::singleShot(120, this, [exe, args]() {
+            QProcess::startDetached(exe, args);
+        });
+        return true;
+    }
+
+    if (!QProcess::startDetached(exe, args)) {
+        if (errorOut)
+            *errorOut = QStringLiteral("Failed to run %1").arg(spec->executableName);
+        return false;
+    }
+    return true;
+}
+
 void OmarchyControls::setStateForTest(const NightLightState &state) {
     m_testMode = true;
     m_nightLight = state;
     emit nightLightChanged();
 }
 
+void OmarchyControls::setCommandsForTest(const QVector<OmarchyCommandSpec> &commands) {
+    m_testMode = true;
+    m_commands = commands;
+    emit commandsChanged();
+}
+
 void OmarchyControls::finishProcess() {
-    if (!m_proc) {
+    if (!m_proc)
         return;
-    }
 
     QProcess *proc = m_proc;
     m_proc = nullptr;

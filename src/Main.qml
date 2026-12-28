@@ -124,12 +124,14 @@ Window {
                     anchors.rightMargin: 16
                     spacing: 12
 
-                    // Subtle search or bookmark mode glyph
+                    // Subtle search or active mode glyph
                     Text {
                         visible: !backend.actionsOpen
-                        text: backend.bookmarkMode ? "\u{F00C0}" : "\u{F0349}"
+                        text: backend.bookmarkMode ? "\u{F00C0}"
+                              : (backend.fileMode ? "\u{F024B}"
+                                 : (backend.clipboardMode ? "\u{F0147}" : "\u{F0349}"))
                         textFormat: Text.PlainText
-                        color: backend.bookmarkMode ? theme.accent : theme.dim
+                        color: (backend.bookmarkMode || backend.fileMode || backend.clipboardMode) ? theme.accent : theme.dim
                         font.family: theme.monoFontFamily
                         font.pixelSize: 17
                         Layout.alignment: Qt.AlignVCenter
@@ -201,7 +203,7 @@ Window {
                             visible: searchInput.text.length === 0
                             text: backend.actionsOpen
                                   ? "Filter actions..."
-                                  : "Type a command or search"
+                                  : "Search apps, windows, files, math, or commands"
                             textFormat: Text.PlainText
                             color: theme.dim
                             font.family: theme.uiFontFamily
@@ -575,7 +577,9 @@ Window {
                                             visible: !rowIconImg.visible
                                             text: rowWrap.modelData.icon
                                             textFormat: Text.PlainText
-                                            color: rowWrap.isSelected ? theme.foregroundBright : theme.muted
+                                            color: rowWrap.modelData.kind === "CALC"
+                                                   ? theme.accent
+                                                   : (rowWrap.isSelected ? theme.foregroundBright : theme.muted)
                                             font.family: theme.monoFontFamily
                                             font.pixelSize: 15
                                         }
@@ -589,13 +593,13 @@ Window {
                                         spacing: 7
 
                                         Text {
-                                            Layout.maximumWidth: 260
+                                            Layout.maximumWidth: rowWrap.modelData.kind === "CALC" ? 320 : 260
                                             text: rowWrap.modelData.primaryTitle
                                             textFormat: Text.PlainText
                                             color: rowWrap.isSelected ? theme.foregroundBright : theme.foreground
-                                            font.family: theme.uiFontFamily
-                                            font.pixelSize: 13
-                                            font.weight: rowWrap.isSelected ? Font.Medium : Font.Normal
+                                            font.family: rowWrap.modelData.kind === "CALC" ? theme.monoFontFamily : theme.uiFontFamily
+                                            font.pixelSize: rowWrap.modelData.kind === "CALC" ? 15 : 13
+                                            font.weight: (rowWrap.isSelected || rowWrap.modelData.kind === "CALC") ? Font.Medium : Font.Normal
                                             elide: Text.ElideRight
                                         }
 
@@ -730,9 +734,13 @@ Window {
                             Layout.alignment: Qt.AlignHCenter
                             text: backend.bookmarkMode
                                   ? "Open Settings (Ctrl+,) to choose browsers or rescan"
-                                  : (backend.windowsAvailable
-                                     ? "Try a shorter keyword or press Ctrl+U to clear"
-                                     : "Installed applications and system controls remain available")
+                                  : (backend.fileMode
+                                     ? "Open Settings (Ctrl+,) to configure indexed folders"
+                                     : (backend.clipboardMode
+                                        ? "Clipboard history reads Omarchy's local history on demand"
+                                        : (backend.windowsAvailable
+                                           ? "Try a shorter keyword or press Ctrl+U to clear"
+                                           : "Installed applications and system controls remain available")))
                             textFormat: Text.PlainText
                             color: theme.dim
                             font.family: theme.uiFontFamily
@@ -1030,9 +1038,59 @@ Window {
 
                     Item { Layout.fillWidth: true }
 
-                    // Subtle bookmark shortcut hint when enabled and not already in bookmark mode
+                    // Subtle quick-mode hints when idle (files, clipboard, bookmarks)
                     RowLayout {
-                        visible: !backend.actionsOpen && backend.bookmarksEnabled && !backend.bookmarkMode && backend.lastStatus.length === 0
+                        visible: !backend.actionsOpen && backend.fileSearchEnabled && !backend.fileMode && !backend.bookmarkMode && !backend.clipboardMode && backend.lastStatus.length === 0
+                        spacing: 5
+
+                        HoverHandler {
+                            id: fileHintHover
+                            cursorShape: Qt.PointingHandCursor
+                        }
+                        TapHandler {
+                            onTapped: {
+                                backend.enterFileMode()
+                                root.focusSearch()
+                            }
+                        }
+
+                        KeyCap { label: backend.filePrefix }
+                        Text {
+                            text: "files"
+                            textFormat: Text.PlainText
+                            color: fileHintHover.hovered ? theme.foregroundBright : theme.dim
+                            font.family: theme.uiFontFamily
+                            font.pixelSize: 12
+                        }
+                    }
+
+                    RowLayout {
+                        visible: !backend.actionsOpen && backend.clipboardEnabled && !backend.clipboardMode && !backend.bookmarkMode && !backend.fileMode && backend.lastStatus.length === 0
+                        spacing: 5
+
+                        HoverHandler {
+                            id: clipHintHover
+                            cursorShape: Qt.PointingHandCursor
+                        }
+                        TapHandler {
+                            onTapped: {
+                                backend.enterClipboardMode()
+                                root.focusSearch()
+                            }
+                        }
+
+                        KeyCap { label: backend.clipboardPrefix }
+                        Text {
+                            text: "clip"
+                            textFormat: Text.PlainText
+                            color: clipHintHover.hovered ? theme.foregroundBright : theme.dim
+                            font.family: theme.uiFontFamily
+                            font.pixelSize: 12
+                        }
+                    }
+
+                    RowLayout {
+                        visible: !backend.actionsOpen && backend.bookmarksEnabled && !backend.bookmarkMode && !backend.fileMode && !backend.clipboardMode && backend.lastStatus.length === 0
                         spacing: 5
 
                         HoverHandler {

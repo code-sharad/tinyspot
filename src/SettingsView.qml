@@ -12,6 +12,7 @@ Item {
     readonly property int keyRadius: Math.max(0, Math.min(6, cardRadius > 0 ? cardRadius - 6 : 0))
     property string systemApplyNote: ""
     property string customPathError: ""
+    property string fileRootError: ""
 
     // Inline toggle switch matching the calm monochrome palette
     component ToggleSwitch: Item {
@@ -286,7 +287,7 @@ Item {
                 Item { Layout.fillWidth: true }
 
                 Text {
-                    text: backend.bookmarkCount + " bookmarks"
+                    text: backend.fileCount + " files · " + backend.bookmarkCount + " bookmarks"
                     textFormat: Text.PlainText
                     color: theme.dim
                     font.family: theme.monoFontFamily
@@ -346,6 +347,7 @@ Item {
                     spacing: 4
 
                     NavItem { tabIndex: 0; iconGlyph: "\u{F00C0}"; label: "Bookmarks" }
+                    NavItem { tabIndex: 4; iconGlyph: "\u{F0349}"; label: "Search" }
                     NavItem { tabIndex: 1; iconGlyph: "\u{F03D8}"; label: "Appearance" }
                     NavItem { tabIndex: 2; iconGlyph: "\u{F0493}"; label: "General" }
                     NavItem { tabIndex: 3; iconGlyph: "\u{F030C}"; label: "Shortcuts" }
@@ -972,9 +974,51 @@ Item {
 
                             SettingRow {
                                 title: "System controls"
-                                description: "Allowlisted Omarchy controls such as Night Light"
+                                description: "Allowlisted Omarchy commands (Night Light, DND, Capture, Restart)"
                                 checked: backend.showSystemControls
                                 onToggled: function(next) { backend.showSystemControls = next }
+                            }
+
+                            SectionLabel { label: "ADAPTIVE RANKING" }
+
+                            SettingRow {
+                                title: "Learn from usage"
+                                description: "Boost frequently and recently used items locally (opaque IDs only)"
+                                checked: backend.adaptiveRankingEnabled
+                                onToggled: function(next) { backend.adaptiveRankingEnabled = next }
+                            }
+
+                            Rectangle {
+                                Layout.fillWidth: true
+                                implicitHeight: 44
+                                radius: settingsRoot.rowRadius
+                                color: theme.surface
+                                border.color: theme.borderSubtle
+                                border.width: 1
+
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 12
+                                    anchors.rightMargin: 12
+                                    spacing: 10
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: "Stored usage items: " + backend.usageItemCount
+                                        textFormat: Text.PlainText
+                                        color: theme.muted
+                                        font.family: theme.monoFontFamily
+                                        font.pixelSize: 11
+                                    }
+
+                                    ActionChip {
+                                        label: "Reset ranking"
+                                        onClicked: {
+                                            backend.resetUsageHistory()
+                                            settingsRoot.systemApplyNote = "Local usage ranking cleared"
+                                        }
+                                    }
+                                }
                             }
 
                             SectionLabel { label: "BEHAVIOR" }
@@ -1045,7 +1089,10 @@ Item {
                             Repeater {
                                 model: [
                                     { keys: "Alt+Space", desc: "Toggle launcher (Super+Space stays Omarchy menu)" },
+                                    { keys: backend.filePrefix + " <q>", desc: "Search indexed local files" },
+                                    { keys: backend.clipboardPrefix + " <q>", desc: "Browse Omarchy clipboard history (opt-in)" },
                                     { keys: backend.bookmarkPrefix + " <q>", desc: "Search imported browser bookmarks" },
+                                    { keys: "= <expr>", desc: "Evaluate math, percentages, bases, or units" },
                                     { keys: "Ctrl+K", desc: "Open actions drawer for selected item" },
                                     { keys: "Ctrl+,", desc: "Open or close Settings" },
                                     { keys: "Ctrl+U", desc: "Clear current query" },
@@ -1124,6 +1171,197 @@ Item {
                                         elide: Text.ElideMiddle
                                     }
                                 }
+                            }
+                        }
+
+                        // ── TAB 4: SEARCH (FILES, CLIPBOARD, CALCULATOR) ──
+                        ColumnLayout {
+                            visible: settingsRoot.activeTab === 4
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            SectionLabel { label: "CALCULATOR" }
+
+                            SettingRow {
+                                title: "Inline calculator"
+                                description: "Evaluate arithmetic, percentages, bases, and unit conversions"
+                                checked: backend.calculatorEnabled
+                                onToggled: function(next) { backend.calculatorEnabled = next }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Layout.topMargin: 6
+
+                                SectionLabel {
+                                    label: "FILE SEARCH"
+                                    Layout.topMargin: 0
+                                    Layout.bottomMargin: 0
+                                }
+
+                                Item { Layout.fillWidth: true }
+
+                                ActionChip {
+                                    label: backend.filesScanning ? "Indexing..." : "Rescan (" + backend.fileCount + ")"
+                                    onClicked: {
+                                        if (!backend.filesScanning) {
+                                            backend.rescanFiles()
+                                            settingsRoot.systemApplyNote = "Rebuilding file index..."
+                                        }
+                                    }
+                                }
+                            }
+
+                            SettingRow {
+                                title: "Enable file search"
+                                description: "Index filenames asynchronously using a compact memory arena"
+                                checked: backend.fileSearchEnabled
+                                onToggled: function(next) { backend.fileSearchEnabled = next }
+                            }
+
+                            SettingRow {
+                                title: "Include files in global search"
+                                description: "Show matching files when typing 2+ characters without prefix"
+                                checked: backend.includeFilesInGlobalSearch
+                                onToggled: function(next) { backend.includeFilesInGlobalSearch = next }
+                            }
+
+                            Rectangle {
+                                Layout.fillWidth: true
+                                implicitHeight: fileRootsCol.implicitHeight + 18
+                                radius: settingsRoot.rowRadius
+                                color: theme.surface
+                                border.color: theme.borderSubtle
+                                border.width: 1
+
+                                ColumnLayout {
+                                    id: fileRootsCol
+                                    anchors.fill: parent
+                                    anchors.margins: 9
+                                    spacing: 6
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 6
+                                        Text {
+                                            text: "Prefix:"
+                                            textFormat: Text.PlainText
+                                            color: theme.dim
+                                            font.family: theme.uiFontFamily
+                                            font.pixelSize: 11
+                                        }
+                                        ActionChip { label: "f"; active: backend.filePrefix === "f"; onClicked: backend.filePrefix = "f" }
+                                        ActionChip { label: "file"; active: backend.filePrefix === "file"; onClicked: backend.filePrefix = "file" }
+                                        ActionChip { label: "fd"; active: backend.filePrefix === "fd"; onClicked: backend.filePrefix = "fd" }
+                                    }
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 8
+
+                                        Rectangle {
+                                            Layout.fillWidth: true
+                                            Layout.preferredHeight: 28
+                                            radius: settingsRoot.pillRadius
+                                            color: theme.keycap
+                                            border.color: fileRootInput.activeFocus ? theme.accent : theme.keycapBorder
+                                            border.width: 1
+
+                                            TextInput {
+                                                id: fileRootInput
+                                                anchors.fill: parent
+                                                anchors.leftMargin: 8
+                                                anchors.rightMargin: 8
+                                                verticalAlignment: TextInput.AlignVCenter
+                                                color: theme.foregroundBright
+                                                selectionColor: theme.pill
+                                                selectedTextColor: theme.foregroundBright
+                                                font.family: theme.monoFontFamily
+                                                font.pixelSize: 11
+                                                clip: true
+
+                                                Text {
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    visible: fileRootInput.text.length === 0
+                                                    text: "~/Work or /absolute/folder"
+                                                    textFormat: Text.PlainText
+                                                    color: theme.dim
+                                                    font.family: theme.monoFontFamily
+                                                    font.pixelSize: 10
+                                                }
+                                            }
+                                        }
+
+                                        ActionChip {
+                                            label: "Add"
+                                            onClicked: {
+                                                if (backend.addFileSearchRoot(fileRootInput.text)) {
+                                                    fileRootInput.text = ""
+                                                    settingsRoot.fileRootError = ""
+                                                } else {
+                                                    settingsRoot.fileRootError = "Folder must exist and not already be listed"
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Text {
+                                        visible: settingsRoot.fileRootError.length > 0
+                                        text: settingsRoot.fileRootError
+                                        textFormat: Text.PlainText
+                                        color: theme.warning
+                                        font.family: theme.uiFontFamily
+                                        font.pixelSize: 10
+                                    }
+
+                                    Repeater {
+                                        model: backend.effectiveFileRoots
+                                        delegate: RowLayout {
+                                            required property string modelData
+                                            Layout.fillWidth: true
+                                            spacing: 8
+
+                                            Text {
+                                                Layout.fillWidth: true
+                                                text: modelData
+                                                textFormat: Text.PlainText
+                                                color: theme.muted
+                                                font.family: theme.monoFontFamily
+                                                font.pixelSize: 10
+                                                elide: Text.ElideMiddle
+                                            }
+
+                                            ActionChip {
+                                                label: "Remove"
+                                                onClicked: backend.removeFileSearchRoot(modelData)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            SectionLabel { label: "CLIPBOARD HISTORY (OPT-IN)" }
+
+                            SettingRow {
+                                title: "Enable clipboard search"
+                                description: "Reads Omarchy's local clipboard-history.json on demand; never logs contents"
+                                checked: backend.clipboardEnabled
+                                onToggled: function(next) { backend.clipboardEnabled = next }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 6
+                                Text {
+                                    text: "Prefix:"
+                                    textFormat: Text.PlainText
+                                    color: theme.dim
+                                    font.family: theme.uiFontFamily
+                                    font.pixelSize: 11
+                                }
+                                ActionChip { label: "cb"; active: backend.clipboardPrefix === "cb"; onClicked: backend.clipboardPrefix = "cb" }
+                                ActionChip { label: "clip"; active: backend.clipboardPrefix === "clip"; onClicked: backend.clipboardPrefix = "clip" }
+                                ActionChip { label: "v"; active: backend.clipboardPrefix === "v"; onClicked: backend.clipboardPrefix = "v" }
                             }
                         }
 

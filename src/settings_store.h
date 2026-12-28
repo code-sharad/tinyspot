@@ -12,6 +12,22 @@ struct LauncherSettings {
     QStringList disabledBrowsers;
     QStringList customBookmarkPaths;
 
+    // Calculator
+    bool calculatorEnabled = true;
+
+    // File search
+    bool fileSearchEnabled = true;
+    QString filePrefix = QStringLiteral("f");
+    bool includeFilesInGlobalSearch = true;
+    QStringList fileSearchRoots; // empty => auto defaults (Documents, Downloads, Desktop, Work, Projects)
+
+    // Clipboard history (opt-in, reads Omarchy's existing clipboard-history.json on demand)
+    bool clipboardEnabled = false;
+    QString clipboardPrefix = QStringLiteral("cb");
+
+    // Adaptive ranking (opaque IDs + frecency in $XDG_STATE_HOME/omarchy-launcher/usage.json)
+    bool adaptiveRankingEnabled = true;
+
     // Appearance & Theme
     QString themeId = QStringLiteral("system"); // "system", "dark", "light", or "omarchy:<slug>"
     int cornerRadiusOverride = -1;              // -1 follows Hyprland decoration:rounding, else 0..16
@@ -31,6 +47,7 @@ struct LauncherSettings {
 
     static LauncherSettings defaults() { return LauncherSettings{}; }
     static QString normalizeBookmarkPrefix(const QString &raw);
+    static QString normalizePrefix(const QString &raw, const QString &fallback);
     static bool isSafeBrowserId(const QString &id);
     static QStringList legacyKnownBrowserIds();
 };

@@ -1,6 +1,8 @@
 #pragma once
 
 #include "bookmarks.h"
+#include "clipboard_history.h"
+#include "file_index.h"
 #include "models.h"
 #include "settings_store.h"
 
@@ -17,6 +19,7 @@
 
 class HyprlandAdapter;
 class OmarchyControls;
+class UsageStore;
 class WorktreeStore;
 
 class Backend : public QObject {
@@ -26,11 +29,26 @@ class Backend : public QObject {
     Q_PROPERTY(bool actionsOpen READ actionsOpen NOTIFY actionsOpenChanged)
     Q_PROPERTY(bool settingsOpen READ settingsOpen NOTIFY settingsOpenChanged)
     Q_PROPERTY(bool bookmarkMode READ bookmarkMode NOTIFY resultsChanged)
+    Q_PROPERTY(bool fileMode READ fileMode NOTIFY resultsChanged)
+    Q_PROPERTY(bool clipboardMode READ clipboardMode NOTIFY resultsChanged)
     Q_PROPERTY(bool bookmarksScanning READ bookmarksScanning NOTIFY bookmarksChanged)
     Q_PROPERTY(int bookmarkCount READ bookmarkCount NOTIFY bookmarksChanged)
+    Q_PROPERTY(bool filesScanning READ filesScanning NOTIFY filesChanged)
+    Q_PROPERTY(int fileCount READ fileCount NOTIFY filesChanged)
+    Q_PROPERTY(int usageItemCount READ usageItemCount NOTIFY usageChanged)
+    Q_PROPERTY(QStringList effectiveFileRoots READ effectiveFileRoots NOTIFY filesChanged)
+    Q_PROPERTY(QStringList fileSearchRoots READ fileSearchRoots NOTIFY settingsChanged)
     Q_PROPERTY(QVariantList bookmarkSources READ bookmarkSources NOTIFY bookmarksChanged)
     Q_PROPERTY(QStringList customBookmarkPaths READ customBookmarkPaths NOTIFY settingsChanged)
     Q_PROPERTY(QString settingsConfigPath READ settingsConfigPath CONSTANT)
+
+    Q_PROPERTY(bool calculatorEnabled READ calculatorEnabled WRITE setCalculatorEnabled NOTIFY settingsChanged)
+    Q_PROPERTY(bool fileSearchEnabled READ fileSearchEnabled WRITE setFileSearchEnabled NOTIFY settingsChanged)
+    Q_PROPERTY(QString filePrefix READ filePrefix WRITE setFilePrefix NOTIFY settingsChanged)
+    Q_PROPERTY(bool includeFilesInGlobalSearch READ includeFilesInGlobalSearch WRITE setIncludeFilesInGlobalSearch NOTIFY settingsChanged)
+    Q_PROPERTY(bool clipboardEnabled READ clipboardEnabled WRITE setClipboardEnabled NOTIFY settingsChanged)
+    Q_PROPERTY(QString clipboardPrefix READ clipboardPrefix WRITE setClipboardPrefix NOTIFY settingsChanged)
+    Q_PROPERTY(bool adaptiveRankingEnabled READ adaptiveRankingEnabled WRITE setAdaptiveRankingEnabled NOTIFY settingsChanged)
 
     Q_PROPERTY(bool bookmarksEnabled READ bookmarksEnabled WRITE setBookmarksEnabled NOTIFY settingsChanged)
     Q_PROPERTY(QString bookmarkPrefix READ bookmarkPrefix WRITE setBookmarkPrefix NOTIFY settingsChanged)
@@ -98,11 +116,33 @@ public:
     bool actionsOpen() const { return m_actionsOpen; }
     bool settingsOpen() const { return m_settingsOpen; }
     bool bookmarkMode() const { return m_bookmarkMode; }
+    bool fileMode() const { return m_fileMode; }
+    bool clipboardMode() const { return m_clipboardMode; }
     bool bookmarksScanning() const { return m_bookmarksScanning; }
     int bookmarkCount() const { return static_cast<int>(m_bookmarks.size()); }
+    bool filesScanning() const { return m_filesScanning; }
+    int fileCount() const { return m_fileIndex.count(); }
+    int usageItemCount() const;
+    QStringList effectiveFileRoots() const;
+    QStringList fileSearchRoots() const { return m_settings->settings().fileSearchRoots; }
     QVariantList bookmarkSources() const { return m_bookmarkSourcesVariant; }
     QStringList customBookmarkPaths() const { return m_settings->settings().customBookmarkPaths; }
     QString settingsConfigPath() const;
+
+    bool calculatorEnabled() const { return m_settings->settings().calculatorEnabled; }
+    void setCalculatorEnabled(bool on);
+    bool fileSearchEnabled() const { return m_settings->settings().fileSearchEnabled; }
+    void setFileSearchEnabled(bool on);
+    QString filePrefix() const { return m_settings->settings().filePrefix; }
+    void setFilePrefix(const QString &prefix);
+    bool includeFilesInGlobalSearch() const { return m_settings->settings().includeFilesInGlobalSearch; }
+    void setIncludeFilesInGlobalSearch(bool on);
+    bool clipboardEnabled() const { return m_settings->settings().clipboardEnabled; }
+    void setClipboardEnabled(bool on);
+    QString clipboardPrefix() const { return m_settings->settings().clipboardPrefix; }
+    void setClipboardPrefix(const QString &prefix);
+    bool adaptiveRankingEnabled() const { return m_settings->settings().adaptiveRankingEnabled; }
+    void setAdaptiveRankingEnabled(bool on);
 
     bool bookmarksEnabled() const { return m_settings->settings().bookmarksEnabled; }
     void setBookmarksEnabled(bool on);
@@ -172,6 +212,7 @@ public:
     HyprlandAdapter *hyprland() const { return m_hyprland; }
     WorktreeStore *worktreeStore() const { return m_worktrees; }
     OmarchyControls *omarchyControls() const { return m_controls; }
+    UsageStore *usageStore() const { return m_usage; }
 
     void setDesktopApps(const QVector<DesktopApp> &apps);
     void reloadDesktopApps();
@@ -180,10 +221,15 @@ public:
     void setLaunchDisabledForTest(bool disabled) { m_launchDisabledForTest = disabled; }
     void setWorktreeConfigPathForTest(const QString &path);
     void setSettingsConfigPathForTest(const QString &path);
+    void setUsageStatePathForTest(const QString &path);
+    void setClipboardHistoryPathForTest(const QString &path);
+    void setFileIndexSnapshotForTest(const FileIndexSnapshot &snap);
     void setBookmarkSearchRootsForTest(const QHash<QString, QStringList> &roots);
     void setSyncBookmarksForTest(bool sync) { m_syncBookmarksForTest = sync; }
     void setOpenUrlDisabledForTest(bool disabled) { m_openUrlDisabledForTest = disabled; }
     void rescanBookmarksSync();
+    void rescanFilesSync();
+    void clearSensitiveCaches();
     QString lastOpenedUrl() const { return m_lastOpenedUrl; }
     QString lastOpenedBrowserId() const { return m_lastOpenedBrowserId; }
     int launchedAppCount() const { return m_launchedAppCount; }
@@ -212,9 +258,15 @@ public:
     Q_INVOKABLE void setBrowserEnabled(const QString &browserId, bool enabled);
     Q_INVOKABLE bool addCustomBookmarkPath(const QString &path);
     Q_INVOKABLE void removeCustomBookmarkPath(const QString &path);
+    Q_INVOKABLE bool addFileSearchRoot(const QString &path);
+    Q_INVOKABLE void removeFileSearchRoot(const QString &path);
+    Q_INVOKABLE void rescanFiles();
     Q_INVOKABLE void rescanBookmarks();
+    Q_INVOKABLE void resetUsageHistory();
     Q_INVOKABLE void resetSettings();
     Q_INVOKABLE void enterBookmarkMode();
+    Q_INVOKABLE void enterFileMode();
+    Q_INVOKABLE void enterClipboardMode();
     Q_INVOKABLE void clearActiveQuery();
     Q_INVOKABLE void backspaceWord();
     Q_INVOKABLE void appendNormalizedText(const QString &text);
@@ -236,6 +288,8 @@ signals:
     void settingsOpenChanged();
     void settingsChanged();
     void bookmarksChanged();
+    void filesChanged();
+    void usageChanged();
     void themeSettingChanged(const QString &themeId);
     void cornerRadiusSettingChanged(int r);
     void closeOnBlurChanged(bool enabled);
@@ -250,7 +304,8 @@ signals:
 private:
     static QVector<Entry> sampleEntries();
     static int scoreText(const QString &title, const QString &subtitle, const QString &keywords, const QString &queryLower);
-    static int scoreEntry(const Entry &e, const QString &queryLower);
+    static int scoreFuzzy(const QString &textLower, const QString &tok);
+    int scoreEntry(const Entry &e, const QString &queryLower) const;
     static QString popLastWord(const QString &s);
     static QString shortenPath(const QString &path);
     static QString entryIcon(const Entry &e);
@@ -270,7 +325,14 @@ private:
     void updateBookmarkWatcher(const QStringList &paths);
     QString verifiedExecutableForBrowser(const QString &browserId) const;
     bool extractBookmarkQuery(const QString &queryLower, QString *subQueryOut) const;
+    bool extractPrefixQuery(const QString &queryLower, const QString &prefix, QString *subQueryOut) const;
     Entry makeBookmarkEntry(const BookmarkEntry &bm) const;
+    Entry makeFileEntry(const FileHit &hit) const;
+    Entry makeClipboardEntry(const ClipboardItem &item) const;
+    void applyFileIndexResult(FileIndexSnapshot snap, quint64 gen);
+    void ensureClipboardLoaded();
+    void clearClipboardMemory();
+    void recordUsageIfEligible(const Entry &entry);
     void saveAndNotifySettings(bool rebuild = false, bool rescan = false);
     void toggleSampleNightLight();
     bool executeAction(const Entry &entry, const ItemAction &action, bool isPrimary);
@@ -283,6 +345,7 @@ private:
     WorktreeStore *m_worktrees = nullptr;
     OmarchyControls *m_controls = nullptr;
     SettingsStore *m_settings = nullptr;
+    UsageStore *m_usage = nullptr;
     QVector<DesktopApp> m_apps;
     QVector<BrowserBookmarkSource> m_bookmarkSources;
     QVariantList m_bookmarkSourcesVariant;
@@ -298,6 +361,17 @@ private:
     bool m_syncBookmarksForTest = false;
     bool m_bookmarkMode = false;
 
+    FileIndexSnapshot m_fileIndex;
+    std::atomic<quint64> m_fileScanGen{0};
+    bool m_filesScanning = false;
+    bool m_fileMode = false;
+
+    QString m_clipboardPathOverride;
+    QVector<ClipboardItem> m_clipboardItems;
+    bool m_clipboardLoaded = false;
+    bool m_clipboardMode = false;
+
+    QVector<Entry> m_transientEntries;
     QVector<Entry> m_entries;
     QVector<int> m_filtered;
     QVector<int> m_filteredActions;

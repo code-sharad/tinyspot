@@ -1,6 +1,7 @@
 #include "backend.h"
 #include "hyprland.h"
 #include "ipc.h"
+#include "omarchy_controls.h"
 #include "theme.h"
 
 #include <LayerShellQt/Window>
@@ -291,6 +292,7 @@ int main(int argc, char *argv[]) {
             return;
         pendingOpenStartNs = 0;
         win->hide();
+        backend.clearSensitiveCaches();
         backend.setPanelVisible(false);
         backend.recordHide();
     };
@@ -335,6 +337,8 @@ int main(int argc, char *argv[]) {
         if (cmd == QStringLiteral("refresh")) {
             backend.reloadDesktopApps();
             backend.rescanBookmarks();
+            backend.rescanFiles();
+            backend.omarchyControls()->refreshCommandAvailability();
             backend.refreshLiveState();
             return QStringLiteral("ok refreshed");
         }

@@ -15,8 +15,8 @@ struct ItemAction {
 
 struct Entry {
     QString id;
-    QString kind;          // WORKTREE, WINDOW, TERMINAL, APP, BOOKMARK, OMARCHY, FILE, LAUNCHER
-    QString badge;         // WT, WIN, TERM, APP, BM, SYS, FILE, CFG
+    QString kind;          // WORKTREE, WINDOW, TERMINAL, APP, BOOKMARK, OMARCHY, FILE, CALC, CLIP, LAUNCHER
+    QString badge;         // WT, WIN, TERM, APP, BM, SYS, FILE, CALC, CLIP, CFG
     QString title;
     QString subtitle;
     QString verb;          // Focus, Launch, Open, Toggle, Switch
@@ -32,6 +32,9 @@ struct Entry {
     QString iconUrl = {};  // resolved file:// app icon URL when available
     QString url = {};      // validated http/https URL when bookmark-backed
     QString browserId = {}; // primary source browser id when bookmark-backed
+    QString iconGlyph = {}; // optional explicit Nerd Font glyph override
+    QString rawText = {};   // transient in-memory text (calc result or clipboard entry; never persisted/logged)
+    int historyIndex = -1;  // clipboard-history.json index when clipboard-backed
 };
 
 struct DesktopApp {
