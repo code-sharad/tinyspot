@@ -55,8 +55,8 @@ Window {
                                        : 26
 
     // Tinycast geometry tokens.
-    readonly property int headerHeight: 36
-    readonly property int headerPadding: 10
+    readonly property int headerHeight: 42
+    readonly property int headerPadding: 14
     readonly property int headerExtent: headerHeight + headerPadding
     readonly property int footerStripHeight: 40
     readonly property int footerReservedHeight: backend.showFooterStrip ? footerStripHeight : 0
@@ -1677,8 +1677,8 @@ Window {
             anchors.right: parent.right
             anchors.top: parent.top
             anchors.bottom: parent.bottom
-            anchors.leftMargin: 16
-            anchors.rightMargin: 16
+            anchors.leftMargin: 20
+            anchors.rightMargin: 20
             anchors.topMargin: root.headerPadding
             spacing: 0
 
@@ -1713,7 +1713,7 @@ Window {
                 }
             }
 
-            Item { Layout.preferredWidth: 12; Layout.preferredHeight: 1 }
+            Item { Layout.preferredWidth: 14; Layout.preferredHeight: 1 }
 
             Item {
                 Layout.fillWidth: true
@@ -1726,9 +1726,7 @@ Window {
                     text: root.searchPlaceholder()
                     textFormat: Text.PlainText
                     color: theme.uiTextTertiary
-                    font.family: theme.uiFontFamily
-                    font.pixelSize: 20
-                    font.letterSpacing: -0.35
+                    font: searchInput.font
                     elide: Text.ElideRight
                 }
 
@@ -1742,7 +1740,7 @@ Window {
                     selectionColor: theme.uiControlHover
                     selectedTextColor: theme.uiTextPrimary
                     font.family: theme.uiFontFamily
-                    font.pixelSize: 20
+                    font.pixelSize: 22
                     font.weight: Font.Normal
                     font.letterSpacing: -0.35
                     clip: true
