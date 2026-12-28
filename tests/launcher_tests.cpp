@@ -398,12 +398,29 @@ private slots:
         QVERIFY(menuButton != nullptr);
         QVERIFY(appPopover != nullptr);
         QVERIFY(appInput != nullptr);
+        const int dismissedBeforeMenu = dismissed;
         clickItemCenter(menuButton);
         QTRY_VERIFY(win->property("appMenuOpen").toBool());
         QTRY_VERIFY(appPopover->isVisible());
         QTRY_VERIFY(appInput->hasActiveFocus());
+        QCOMPARE(dismissed, dismissedBeforeMenu);
         QTest::keyClick(win, Qt::Key_Escape);
         QTRY_VERIFY(!win->property("appMenuOpen").toBool());
+
+        // Regression: a result row can sit underneath the footer circle; tapping
+        // the circle must not also activate that row through the overlay.
+        win->resize(750, 380);
+        QTRY_COMPARE(win->height(), 380);
+        QTRY_VERIFY(menuButton->mapToScene(QPointF(menuButton->width() / 2.0, menuButton->height() / 2.0)).y() < 370.0);
+        const int dismissedBeforeOverlap = dismissed;
+        clickItemCenter(menuButton);
+        QTRY_VERIFY(win->property("appMenuOpen").toBool());
+        QTRY_VERIFY(appPopover->isVisible());
+        QCOMPARE(dismissed, dismissedBeforeOverlap);
+        QTest::keyClick(win, Qt::Key_Escape);
+        QTRY_VERIFY(!win->property("appMenuOpen").toBool());
+        win->resize(750, 475);
+        QTRY_COMPARE(win->height(), 475);
 
         // Emoji header dropdown opens its category popover with search focus.
         backend.setQuery(QStringLiteral("em "));

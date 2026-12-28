@@ -1478,6 +1478,7 @@ Window {
                 }
                 TapHandler {
                     enabled: root.subScreen
+                    gesturePolicy: TapHandler.WithinBounds
                     onTapped: root.leaveSubScreen()
                 }
             }
@@ -1618,6 +1619,7 @@ Window {
                         cursorShape: Qt.PointingHandCursor
                     }
                     TapHandler {
+                        gesturePolicy: TapHandler.WithinBounds
                         onTapped: root.toggleEmojiMenu()
                     }
 
@@ -1677,6 +1679,7 @@ Window {
                         cursorShape: Qt.PointingHandCursor
                     }
                     TapHandler {
+                        gesturePolicy: TapHandler.WithinBounds
                         onTapped: backend.openSettings()
                     }
 
@@ -1761,6 +1764,7 @@ Window {
                 cursorShape: Qt.PointingHandCursor
             }
             TapHandler {
+                gesturePolicy: TapHandler.WithinBounds
                 onTapped: root.toggleAppMenu()
             }
         }
@@ -1800,6 +1804,7 @@ Window {
                         cursorShape: Qt.PointingHandCursor
                     }
                     TapHandler {
+                        gesturePolicy: TapHandler.WithinBounds
                         onTapped: backend.activate()
                     }
 
@@ -1849,6 +1854,7 @@ Window {
                         cursorShape: Qt.PointingHandCursor
                     }
                     TapHandler {
+                        gesturePolicy: TapHandler.WithinBounds
                         onTapped: {
                             if (backend.actionsOpen) {
                                 backend.closeActions()
@@ -1893,6 +1899,7 @@ Window {
         z: 40
 
         TapHandler {
+            gesturePolicy: TapHandler.WithinBounds
             onTapped: root.dismissMenus()
         }
     }
@@ -1981,6 +1988,7 @@ Window {
                         }
                     }
                     TapHandler {
+                        gesturePolicy: TapHandler.WithinBounds
                         onTapped: backend.activateIndex(actRow.index)
                     }
 
@@ -2199,6 +2207,7 @@ Window {
                         }
                     }
                     TapHandler {
+                        gesturePolicy: TapHandler.WithinBounds
                         onTapped: root.runAppMenuItem(appRow.modelData.id)
                     }
 
@@ -2453,6 +2462,7 @@ Window {
                         }
                     }
                     TapHandler {
+                        gesturePolicy: TapHandler.WithinBounds
                         onTapped: root.selectEmojiMenuIndex(emojiCatRow.index)
                     }
 

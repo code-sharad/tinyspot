@@ -77,7 +77,7 @@ Legacy ReUI/T3 palette tokens remain for compatibility and diagnostics; the pale
 | Mode search screens | Typing an app-menu mode prefix or choosing its row enters a focused search screen: the prefix (`em `, `f `, `b `, `g `, clipboard) stays hidden behind the mode placeholder and header becomes a back chevron; empty Backspace clears the sub-query and then exits the mode; `Escape` clears the sub-query before exiting the mode |
 | Settings grouped Form window | `Ctrl+,` or the header hint opens the lazy-loaded Settings window: `232px` sidebar with search and sectional navigation (`Bookmarks`, `Search`, `Appearance`, `General`, `Shortcuts`), toolbar history/title, grouped cards, native-style switches and chips |
 
-List scrollbars stay hidden at rest and appear at `42%` ink opacity while scrolling (the thin thumb remains in the tree for tests). The palette keeps the existing input/focus safety invariants: query-generation cancellation, stable selected identity, focus restoration, `Ctrl+K`/`Ctrl+,`/`Esc` handling and `SUPER + SPACE` independence.
+List scrollbars stay hidden at rest and appear at `42%` ink opacity while scrolling (the thin thumb remains in the tree for tests). Floating overlay controls (header accessories and back chevron, footer menu circle and action capsule, popover rows and the click-away layer) use `TapHandler.WithinBounds` so they grab exclusively on press: a result row underneath the footer or behind a popover cannot also activate from the same click, while result rows and popover lists keep normal scroll/drag behavior. The palette keeps the existing input/focus safety invariants: query-generation cancellation, stable selected identity, focus restoration, `Ctrl+K`/`Ctrl+,`/`Esc` handling and `SUPER + SPACE` independence.
 
 ## Visual verification
 
@@ -101,7 +101,7 @@ See `docs/HYPRLAND-CHECKLIST.md` for live focus, input and compositor verificati
 
 ## Verification notes (2026-12-28)
 
-- `./bin/test`: 5/5 suites pass, no compiler warnings; `qmllint --unqualified disable src/Main.qml src/SettingsView.qml` clean.
+- `./bin/test`: 5/5 suites pass, no compiler warnings; `qmllint --unqualified disable src/Main.qml src/SettingsView.qml` clean. Includes a regression check that shrinks the test window so a result row sits under the footer menu circle and verifies tapping the circle opens the app menu without activating the row.
 - Offscreen sample hidden PSS, fresh: **30,410 kB** (~29.7 MiB; RSS 76,420 kB). After 80 show/hide cycles: **36,145 kB** (~35.3 MiB; RSS 83,420 kB), versus the pre-Tinycast recorded after-cycles baseline of 33,870 kB (+2,275 kB / +2.2 MiB), still under the 40 MiB target in the offscreen sample workload.
 - Offscreen sample warm show/hide `frameSwapped` proxy (`opens=80`, 20 warmups + 60 measured): median **0.148 ms**, p95 **0.479 ms**, max **10.79 ms** (previous recorded 0.165 ms / 0.598 ms; far below the 30 ms warm-open target).
 - Isolated live Wayland hidden PSS (single instance, real data, temp socket, `--no-tray`, 3 s settle): Tinycast build **44,350 kB** (~43.3 MiB; RSS 77,928 kB; Private_Dirty 18,648 kB) versus pre-Tinycast `master` **42,105 kB** (~41.1 MiB; RSS 74,804 kB; Private_Dirty 16,760 kB) on the same session: **+2,245 kB (+2.2 MiB)** regression from the larger scene and `QtQuick.Shapes` icon/SmoothPanel geometry. Both are above the 40 MiB target in this live Wayland session (the earlier 30.5 MiB figure was taken while another launcher instance shared library pages, so it was not an isolated single-process PSS).
