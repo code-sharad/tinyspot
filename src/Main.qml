@@ -1788,7 +1788,8 @@ Window {
         Rectangle {
             id: optionsButton
             objectName: "optionsButton"
-            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.right: parent.right
+            anchors.rightMargin: 8
             anchors.verticalCenter: parent.verticalCenter
             height: 28
             implicitWidth: optionsButtonRow.implicitWidth + 22
