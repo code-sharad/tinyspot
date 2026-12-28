@@ -21,7 +21,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-f7b989" alt="MIT license"></a>
 </p>
 
-![TinySpot showing applications, system actions and open windows over a starry desktop](docs/assets/tinyspot-dark.png)
+![TinySpot’s dark launcher with Chromium selected above system actions and open windows](docs/assets/tinyspot-dark.png)
 
 TinySpot stays in the background until you need it. Type a few letters to focus an open window, launch an app or find a file. Press **Ctrl+K** to see what else you can do with the selected result.
 
