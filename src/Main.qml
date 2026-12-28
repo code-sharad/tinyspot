@@ -253,70 +253,20 @@ Window {
         return parts.length > 0 ? parts : [s]
     }
 
-    function kindTintTop(kind, id) {
-        if (kind === "WORKTREE")
-            return "#8583ff"
-        if (kind === "WINDOW")
-            return "#4aa3ff"
-        if (kind === "TERMINAL")
-            return "#56d6c4"
-        if (kind === "APP")
-            return "#5cdd70"
-        if (kind === "BOOKMARK")
-            return "#ffad42"
-        if (kind === "FILE")
-            return "#a9a9af"
-        if (kind === "CALC")
-            return "#5cc8f7"
-        if (kind === "CLIP")
-            return "#c96bf7"
-        if (kind === "EMOJI")
-            return "#ffd43b"
-        if (kind === "GOOGLE")
-            return "#4aa3ff"
-        if (kind === "OMARCHY") {
-            if (id === "omarchy:night-light")
-                return "#ffd43b"
-            if (id === "omarchy:theme")
-                return "#c96bf7"
-            return "#ffad42"
-        }
-        if (kind === "LAUNCHER")
-            return "#55555b"
-        return "#a9a9af"
+    function rowSecondaryText(modelData) {
+        if (!modelData)
+            return ""
+        if (modelData.titleTag.length > 0)
+            return modelData.titleTag
+        if (!backend.showIcons && modelData.detailWithoutIcons)
+            return modelData.detailWithoutIcons
+        return modelData.detail || ""
     }
 
-    function kindTintBottom(kind, id) {
-        if (kind === "WORKTREE")
-            return "#5451e0"
-        if (kind === "WINDOW")
-            return "#0b6bf5"
-        if (kind === "TERMINAL")
-            return "#12b2a0"
-        if (kind === "APP")
-            return "#2dbb49"
-        if (kind === "BOOKMARK")
-            return "#ff8600"
-        if (kind === "FILE")
-            return "#77777d"
-        if (kind === "CALC")
-            return "#ffc600"
-        if (kind === "CLIP")
-            return "#a235db"
-        if (kind === "EMOJI")
-            return "#f5ab00"
-        if (kind === "GOOGLE")
-            return "#0b6bf5"
-        if (kind === "OMARCHY") {
-            if (id === "omarchy:night-light")
-                return "#f5ab00"
-            if (id === "omarchy:theme")
-                return "#a235db"
-            return "#ff8600"
-        }
-        if (kind === "LAUNCHER")
-            return "#1f1f22"
-        return "#77777d"
+    function rowAccessibleDetail(modelData) {
+        if (!modelData)
+            return ""
+        return modelData.accessibleDetail || modelData.detail || ""
     }
 
     function emojiCategoryIcon(id) {
@@ -1285,7 +1235,7 @@ Window {
 
                     Accessible.role: Accessible.ListItem
                     Accessible.name: rowWrap.modelData.primaryTitle
-                    Accessible.description: rowWrap.modelData.detail
+                    Accessible.description: root.rowAccessibleDetail(rowWrap.modelData)
                     Accessible.selectable: true
                     Accessible.selected: rowWrap.isSelected
                     Accessible.onPressAction: backend.activateIndex(rowWrap.index)
@@ -1313,10 +1263,9 @@ Window {
                             IconTile {
                                 anchors.fill: parent
                                 visible: !(rowIconImg.visible)
+                                dimensional: true
                                 glyph: rowWrap.modelData.icon
                                 iconName: rowWrap.modelData.iconName || ""
-                                tintTop: root.kindTintTop(rowWrap.modelData.kind, rowWrap.modelData.id)
-                                tintBottom: root.kindTintBottom(rowWrap.modelData.kind, rowWrap.modelData.id)
                                 diameter: root.rowIconSize
                             }
 
@@ -1344,9 +1293,8 @@ Window {
                         }
 
                         Text {
-                            readonly property string subText: rowWrap.modelData.titleTag.length > 0
-                                                              ? rowWrap.modelData.titleTag
-                                                              : rowWrap.modelData.detail
+                            id: rowSecondaryLine
+                            readonly property string subText: root.rowSecondaryText(rowWrap.modelData)
                             visible: subText.length > 0
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
@@ -1359,8 +1307,7 @@ Window {
                         }
 
                         Item {
-                            visible: rowWrap.modelData.titleTag.length === 0
-                                   && rowWrap.modelData.detail.length === 0
+                            visible: rowSecondaryLine.subText.length === 0
                             Layout.fillWidth: true
                         }
 

@@ -189,6 +189,32 @@ The software scene graph's `QSGSoftwareInternalRectangleNode` paints rounded gra
 
 Live Hyprland visual verification at `1.25×` (`grim` captures of the `tinyspot` layer at `393 209 750 475`, main palette and Settings) confirmed continuous rounded tile borders and smooth glyph edges; provider images are ready synchronously on the first frame. Full 100-cycle focus checklist was not re-run for this visual-only change.
 
+### Dimensional result icons (2026-12-29)
+
+Result rows now rasterize 26px illustrated icons (`image://tinyspot-icon/mini/<name>/26.00`)
+through the existing `QPainter` provider instead of gradient tiles plus outline
+glyphs. Measured against HEAD `b8bd10a` built separately in the same session,
+offscreen sample mode, software backend (`--start-hidden --no-tray`, isolated
+temp socket/config), 3 alternating before/after pairs with 80 show/hide cycles
+each:
+
+| Check | Before | After | Delta |
+| --- | ---: | ---: | ---: |
+| Fresh hidden PSS (median) | 41,656 kB | 41,759 kB | +103 kB (+0.10 MiB) |
+| Fresh hidden Private_Dirty (median) | 20,560 kB | 19,024 kB | −1,536 kB |
+| Hidden PSS after 80 show/hide cycles (median) | 51,076 kB | 51,560 kB | +484 kB (+0.48 MiB) |
+| Hidden Private_Dirty after 80 cycles (median) | 28,640 kB | 27,356 kB | −1,284 kB |
+| Warm show/hide `frameSwapped` proxy median (p95) | 192 µs (815 µs) | 179 µs (678 µs) | no regression (`opens=80`) |
+
+Both fresh absolute PSS readings in this session sit slightly above the 40 MiB
+target (shared-page sensitive; a separate long-running TinySpot daemon was
+active during the run), but the icon change adds only ~0.1 MiB fresh and
+~0.5 MiB after 80 cycles, with identical workload and backend. The provider
+parses the static 26-unit path table once and relies on Qt's existing image
+cache for repeated icon URLs; no background work was added. Full live
+Hyprland checklist and compositor presentation timing were not re-run for this
+visual change.
+
 ## Results template
 
 Copy this table for each run and link the raw samples. Leave unknown measurements blank.

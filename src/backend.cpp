@@ -21,6 +21,7 @@
 #include <QHash>
 #include <QPointer>
 #include <QProcess>
+#include <QSet>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QThreadPool>
@@ -73,6 +74,139 @@ QString expandUserPath(const QString &raw) {
     if (p.startsWith(QLatin1String("~/")))
         return QDir::homePath() + p.mid(1);
     return p;
+}
+
+QString fileExtensionLower(const QString &name) {
+    const int slash = name.lastIndexOf(QLatin1Char('/'));
+    const int dot = name.lastIndexOf(QLatin1Char('.'));
+    if (dot <= 0 || dot < slash || dot + 1 >= name.size())
+        return {};
+    return name.mid(dot + 1).toLower();
+}
+
+const QSet<QString> &imageFileExtensions() {
+    static const QSet<QString> exts = {
+        QStringLiteral("png"), QStringLiteral("jpg"), QStringLiteral("jpeg"),
+        QStringLiteral("webp"), QStringLiteral("gif"), QStringLiteral("bmp"),
+        QStringLiteral("tif"), QStringLiteral("tiff"), QStringLiteral("svg"),
+        QStringLiteral("heic"), QStringLiteral("heif"), QStringLiteral("avif"),
+        QStringLiteral("ico"), QStringLiteral("psd"), QStringLiteral("raw"),
+        QStringLiteral("cr2"), QStringLiteral("nef"), QStringLiteral("dng"),
+    };
+    return exts;
+}
+
+const QSet<QString> &videoFileExtensions() {
+    static const QSet<QString> exts = {
+        QStringLiteral("mp4"), QStringLiteral("mkv"), QStringLiteral("mov"),
+        QStringLiteral("webm"), QStringLiteral("avi"), QStringLiteral("m4v"),
+        QStringLiteral("flv"), QStringLiteral("wmv"), QStringLiteral("mpg"),
+        QStringLiteral("mpeg"), QStringLiteral("ogv"), QStringLiteral("3gp"),
+    };
+    return exts;
+}
+
+const QSet<QString> &audioFileExtensions() {
+    static const QSet<QString> exts = {
+        QStringLiteral("mp3"), QStringLiteral("flac"), QStringLiteral("wav"),
+        QStringLiteral("ogg"), QStringLiteral("m4a"), QStringLiteral("opus"),
+        QStringLiteral("aac"), QStringLiteral("wma"), QStringLiteral("mid"),
+        QStringLiteral("midi"), QStringLiteral("aiff"), QStringLiteral("aif"),
+        QStringLiteral("alac"),
+    };
+    return exts;
+}
+
+const QSet<QString> &archiveFileExtensions() {
+    static const QSet<QString> exts = {
+        QStringLiteral("zip"), QStringLiteral("tar"), QStringLiteral("gz"),
+        QStringLiteral("tgz"), QStringLiteral("bz2"), QStringLiteral("xz"),
+        QStringLiteral("7z"), QStringLiteral("rar"), QStringLiteral("zst"),
+        QStringLiteral("tbz2"), QStringLiteral("txz"),
+    };
+    return exts;
+}
+
+const QSet<QString> &documentFileExtensions() {
+    static const QSet<QString> exts = {
+        QStringLiteral("txt"), QStringLiteral("text"), QStringLiteral("md"),
+        QStringLiteral("markdown"), QStringLiteral("mdown"), QStringLiteral("mkd"),
+        QStringLiteral("log"), QStringLiteral("doc"), QStringLiteral("docx"),
+        QStringLiteral("odt"), QStringLiteral("rtf"), QStringLiteral("pages"),
+        QStringLiteral("csv"), QStringLiteral("tsv"), QStringLiteral("xls"),
+        QStringLiteral("xlsx"), QStringLiteral("ods"), QStringLiteral("ppt"),
+        QStringLiteral("pptx"), QStringLiteral("odp"), QStringLiteral("epub"),
+    };
+    return exts;
+}
+
+const QSet<QString> &codeFileExtensions() {
+    static const QSet<QString> exts = {
+        QStringLiteral("c"), QStringLiteral("h"), QStringLiteral("cc"),
+        QStringLiteral("cpp"), QStringLiteral("cxx"), QStringLiteral("hpp"),
+        QStringLiteral("hh"), QStringLiteral("hxx"), QStringLiteral("m"),
+        QStringLiteral("mm"), QStringLiteral("py"), QStringLiteral("pyi"),
+        QStringLiteral("js"), QStringLiteral("mjs"), QStringLiteral("cjs"),
+        QStringLiteral("jsx"), QStringLiteral("ts"), QStringLiteral("tsx"),
+        QStringLiteral("json"), QStringLiteral("jsonc"), QStringLiteral("yaml"),
+        QStringLiteral("yml"), QStringLiteral("toml"), QStringLiteral("xml"),
+        QStringLiteral("html"), QStringLiteral("htm"), QStringLiteral("css"),
+        QStringLiteral("scss"), QStringLiteral("sass"), QStringLiteral("less"),
+        QStringLiteral("sh"), QStringLiteral("bash"), QStringLiteral("zsh"),
+        QStringLiteral("fish"), QStringLiteral("ps1"), QStringLiteral("bat"),
+        QStringLiteral("cmd"), QStringLiteral("sql"), QStringLiteral("go"),
+        QStringLiteral("rs"), QStringLiteral("java"), QStringLiteral("kt"),
+        QStringLiteral("kts"), QStringLiteral("scala"), QStringLiteral("rb"),
+        QStringLiteral("php"), QStringLiteral("lua"), QStringLiteral("pl"),
+        QStringLiteral("pm"), QStringLiteral("r"), QStringLiteral("swift"),
+        QStringLiteral("cs"), QStringLiteral("dart"), QStringLiteral("ex"),
+        QStringLiteral("exs"), QStringLiteral("erl"), QStringLiteral("clj"),
+        QStringLiteral("cljs"), QStringLiteral("hs"), QStringLiteral("ml"),
+        QStringLiteral("mli"), QStringLiteral("fs"), QStringLiteral("fsx"),
+        QStringLiteral("vue"), QStringLiteral("svelte"), QStringLiteral("astro"),
+        QStringLiteral("tex"), QStringLiteral("bib"), QStringLiteral("ini"),
+        QStringLiteral("cfg"), QStringLiteral("conf"), QStringLiteral("properties"),
+        QStringLiteral("cmake"), QStringLiteral("gradle"), QStringLiteral("nix"),
+        QStringLiteral("qml"),
+    };
+    return exts;
+}
+
+const QSet<QString> &codeFileBasenames() {
+    static const QSet<QString> names = {
+        QStringLiteral("makefile"), QStringLiteral("gnumakefile"),
+        QStringLiteral("dockerfile"), QStringLiteral("containerfile"),
+        QStringLiteral("justfile"), QStringLiteral("cmakelists.txt"),
+    };
+    return names;
+}
+
+struct FileVisual {
+    QString iconName;
+    QString shortLabel;
+    QString typeLabel;
+};
+
+FileVisual fileVisualFor(const QString &name, bool isDir) {
+    if (isDir)
+        return {QStringLiteral("folder"), QStringLiteral("folder"), QStringLiteral("Folder")};
+    const QString ext = fileExtensionLower(name);
+    if (ext == QLatin1String("pdf"))
+        return {QStringLiteral("file-pdf"), QStringLiteral("pdf"), QStringLiteral("PDF document")};
+    if (imageFileExtensions().contains(ext))
+        return {QStringLiteral("image"), QStringLiteral("image"), QStringLiteral("Image")};
+    if (videoFileExtensions().contains(ext))
+        return {QStringLiteral("video-camera"), QStringLiteral("video"), QStringLiteral("Video")};
+    if (audioFileExtensions().contains(ext))
+        return {QStringLiteral("music-notes"), QStringLiteral("audio"), QStringLiteral("Audio")};
+    if (archiveFileExtensions().contains(ext))
+        return {QStringLiteral("archive"), QStringLiteral("archive"), QStringLiteral("Archive")};
+    if (codeFileExtensions().contains(ext) ||
+        codeFileBasenames().contains(name.toLower()))
+        return {QStringLiteral("code"), QStringLiteral("code"), QStringLiteral("Code")};
+    if (documentFileExtensions().contains(ext))
+        return {QStringLiteral("file-text"), QStringLiteral("document"), QStringLiteral("Document")};
+    return {QStringLiteral("file"), QStringLiteral("file"), QStringLiteral("File")};
 }
 
 QString normalizeInputText(const QString &text) {
@@ -496,8 +630,12 @@ QString Backend::entryIconName(const Entry &e) {
         return QStringLiteral("gear");
     if (e.kind == QStringLiteral("CALC"))
         return QStringLiteral("calculator");
-    if (e.kind == QStringLiteral("CLIP"))
-        return e.canonicalPath.isEmpty() ? QStringLiteral("clipboard") : QStringLiteral("image");
+    if (e.kind == QStringLiteral("CLIP")) {
+        if (!e.id.startsWith(QStringLiteral("clip:")))
+            return QStringLiteral("clipboard");
+        return e.canonicalPath.isEmpty() ? QStringLiteral("text-align-left")
+                                         : QStringLiteral("image");
+    }
     if (e.kind == QStringLiteral("WORKTREE"))
         return QStringLiteral("branch");
     if (e.kind == QStringLiteral("TERMINAL"))
@@ -509,7 +647,7 @@ QString Backend::entryIconName(const Entry &e) {
     if (e.kind == QStringLiteral("OMARCHY"))
         return QStringLiteral("gear");
     if (e.kind == QStringLiteral("FILE"))
-        return QStringLiteral("file");
+        return fileVisualFor(e.title, e.isDirectory).iconName;
     if (e.kind == QStringLiteral("BOOKMARK"))
         return QStringLiteral("bookmark");
     if (e.kind == QStringLiteral("EMOJI"))
@@ -1020,7 +1158,7 @@ Entry Backend::makeFileEntry(const FileHit &hit) const {
     e.kind = QStringLiteral("FILE");
     e.badge = QStringLiteral("FILE");
     e.title = hit.name;
-    e.subtitle = hit.isDir ? QStringLiteral("folder · %1").arg(hit.dirDisplay) : hit.dirDisplay;
+    e.subtitle = hit.dirDisplay;
     e.verb = QStringLiteral("Open");
     e.keywords = QStringLiteral("%1 %2 file").arg(hit.name, hit.dirDisplay);
     e.canonicalPath = hit.fullPath;
@@ -1048,9 +1186,7 @@ Entry Backend::makeClipboardEntry(const ClipboardItem &item) const {
     e.kind = QStringLiteral("CLIP");
     e.badge = QStringLiteral("CLIP");
     e.title = item.preview;
-    e.subtitle = (item.type == QLatin1String("image"))
-        ? QStringLiteral("image · #%1").arg(item.historyIndex + 1)
-        : QStringLiteral("%1 chars · #%2").arg(item.charCount).arg(item.historyIndex + 1);
+    e.subtitle = QStringLiteral("#%1").arg(item.historyIndex + 1);
     e.verb = QStringLiteral("Copy");
     e.sourcePriority = 250;
     e.iconGlyph = (item.type == QLatin1String("image"))
@@ -3441,11 +3577,39 @@ void Backend::recomputeFilter(bool preserveSelection,
                    : (e.kind == QStringLiteral("CALC")
                           ? QStringLiteral("calc")
                           : (e.kind == QStringLiteral("GOOGLE") ? QStringLiteral("google") : QString())));
+        const QString detail = compactDetail(e);
+        const bool isFile = e.kind == QStringLiteral("FILE");
+        const bool isClipEntry = e.kind == QStringLiteral("CLIP") &&
+                                 e.id.startsWith(QStringLiteral("clip:"));
+        QString typeLabel;
+        QString detailWithoutIcons = detail;
+        QString accessibleDetail = detail;
+        if (isFile) {
+            const FileVisual visual = fileVisualFor(e.title, e.isDirectory);
+            typeLabel = visual.typeLabel;
+            accessibleDetail = detail.isEmpty() ? typeLabel
+                                                : typeLabel + QStringLiteral(" · ") + detail;
+            detailWithoutIcons = detail.isEmpty()
+                    ? visual.shortLabel
+                    : visual.shortLabel + QStringLiteral(" · ") + detail;
+        } else if (isClipEntry) {
+            const bool isImage = !e.canonicalPath.isEmpty();
+            typeLabel = isImage ? QStringLiteral("Clipboard image")
+                                : QStringLiteral("Clipboard text");
+            accessibleDetail = detail.isEmpty() ? typeLabel
+                                                : typeLabel + QStringLiteral(" · ") + detail;
+            detailWithoutIcons = isImage
+                    ? QStringLiteral("image · %1").arg(detail)
+                    : QStringLiteral("%1 chars · %2").arg(e.rawText.size()).arg(detail);
+        } else {
+            typeLabel = kindDisplayLabel(e.kind);
+        }
         m_resultsVariant.push_back(QVariantMap{
             {QStringLiteral("id"), e.id},
             {QStringLiteral("kind"), e.kind},
             {QStringLiteral("badge"), e.badge},
             {QStringLiteral("kindLabel"), kindDisplayLabel(e.kind)},
+            {QStringLiteral("typeLabel"), typeLabel},
             {QStringLiteral("icon"), entryIcon(e)},
             {QStringLiteral("iconName"), entryIconName(e)},
             {QStringLiteral("iconUrl"), e.iconUrl},
@@ -3453,7 +3617,9 @@ void Backend::recomputeFilter(bool preserveSelection,
             {QStringLiteral("primaryTitle"), primaryTitle},
             {QStringLiteral("titleTag"), titleTag},
             {QStringLiteral("subtitle"), e.subtitle},
-            {QStringLiteral("detail"), compactDetail(e)},
+            {QStringLiteral("detail"), detail},
+            {QStringLiteral("detailWithoutIcons"), detailWithoutIcons},
+            {QStringLiteral("accessibleDetail"), accessibleDetail},
             {QStringLiteral("workspaceLabel"), wsLabel},
             {QStringLiteral("verb"), e.verb},
             {QStringLiteral("ambiguous"), e.ambiguous},

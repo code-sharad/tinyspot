@@ -1,15 +1,17 @@
 import QtQuick
 import "icons.js" as Icons
 
-// Rounded gradient icon tile (result rows, settings navigation, preview
-// placeholders). The complete tile, border and inner glyph are rasterized by
-// IconImageProvider with QPainter antialiasing, avoiding the software scene
-// graph's aliased rounded-gradient corners and borders.
+// Result-row icon (dimensional illustration via `dimensional: true`) and
+// rounded gradient tile (settings navigation, browser rows, preview
+// placeholders). Both modes are rasterized by IconImageProvider with QPainter
+// antialiasing, avoiding the software scene graph's aliased rounded-gradient
+// corners and borders.
 Item {
     id: tile
 
     property string glyph: ""
     property string iconName: ""
+    property bool dimensional: false
     property color tintTop: "#a9a9af"
     property color tintBottom: "#77777d"
     property int diameter: 26
@@ -25,10 +27,12 @@ Item {
 
     Image {
         anchors.fill: parent
-        source: Icons.tileSource(tile.iconName, tile.tintTop, tile.tintBottom,
-                                 tile.diameter, tile.cornerRatio, tile.borderColor,
-                                 tile.borderWidth, tile.iconRatio, tile.iconColor,
-                                 tile.strokeWidth)
+        source: tile.dimensional
+                ? Icons.dimensionalSource(tile.iconName, tile.diameter)
+                : Icons.tileSource(tile.iconName, tile.tintTop, tile.tintBottom,
+                                   tile.diameter, tile.cornerRatio, tile.borderColor,
+                                   tile.borderWidth, tile.iconRatio, tile.iconColor,
+                                   tile.strokeWidth)
         sourceSize: Qt.size(tile.diameter, tile.diameter)
         fillMode: Image.PreserveAspectFit
         smooth: true
@@ -37,7 +41,7 @@ Item {
 
     Text {
         anchors.centerIn: parent
-        visible: tile.iconName.length === 0
+        visible: !tile.dimensional && tile.iconName.length === 0
         text: tile.glyph
         textFormat: Text.PlainText
         color: tile.iconColor

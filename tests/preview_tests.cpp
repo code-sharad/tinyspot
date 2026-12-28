@@ -370,10 +370,26 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!backend.clipboardLoading(), 2000);
         QTRY_COMPARE(backend.resultCount(), 4);
         const QVariantList clipboardRows = backend.results();
-        QCOMPARE(clipboardRows.at(0).toMap().value(QStringLiteral("iconName")).toString(),
+        const QVariantMap clipboardImageRow = clipboardRows.at(0).toMap();
+        const QVariantMap clipboardTextRow = clipboardRows.at(1).toMap();
+        QCOMPARE(clipboardImageRow.value(QStringLiteral("iconName")).toString(),
                  QStringLiteral("image"));
-        QCOMPARE(clipboardRows.at(1).toMap().value(QStringLiteral("iconName")).toString(),
-                 QStringLiteral("clipboard"));
+        QCOMPARE(clipboardImageRow.value(QStringLiteral("detail")).toString(),
+                 QStringLiteral("#1"));
+        QCOMPARE(clipboardImageRow.value(QStringLiteral("typeLabel")).toString(),
+                 QStringLiteral("Clipboard image"));
+        QCOMPARE(clipboardImageRow.value(QStringLiteral("detailWithoutIcons")).toString(),
+                 QStringLiteral("image · #1"));
+        QCOMPARE(clipboardTextRow.value(QStringLiteral("iconName")).toString(),
+                 QStringLiteral("text-align-left"));
+        QCOMPARE(clipboardTextRow.value(QStringLiteral("detail")).toString(),
+                 QStringLiteral("#2"));
+        QCOMPARE(clipboardTextRow.value(QStringLiteral("typeLabel")).toString(),
+                 QStringLiteral("Clipboard text"));
+        QCOMPARE(clipboardTextRow.value(QStringLiteral("accessibleDetail")).toString(),
+                 QStringLiteral("Clipboard text · #2"));
+        QCOMPARE(clipboardTextRow.value(QStringLiteral("detailWithoutIcons")).toString(),
+                 QStringLiteral("%1 chars · #2").arg(shortText.size()));
 
         QVERIFY(selectTitle(backend, QStringLiteral("shot.png")) >= 0);
         const QVariantMap immediate = backend.preview();

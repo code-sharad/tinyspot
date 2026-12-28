@@ -24,6 +24,11 @@ function iconSource(name, color, size, strokeWidth) {
             + "/" + Number(strokeWidth).toFixed(2)
 }
 
+function dimensionalSource(iconName, size) {
+    const safeName = iconName && String(iconName).length > 0 ? String(iconName) : "gear"
+    return "image://tinyspot-icon/mini/" + safeName + "/" + Number(size).toFixed(2)
+}
+
 function tileSource(iconName, tintTop, tintBottom, diameter, cornerRatio,
                     borderColor, borderWidth, iconRatio, iconColor, strokeWidth) {
     const safeIcon = iconName && String(iconName).length > 0 ? String(iconName) : "-"

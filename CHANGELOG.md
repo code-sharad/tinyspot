@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add dimensional illustrated result icons for files, clipboard entries, system controls and launcher kinds, omitting redundant row type descriptors while icons are shown and restoring them when icons are disabled.
 - Align the footer strip tint to the panel's superellipse bottom corners, removing the dark crescent/break at the bottom rim.
 - Add a first-launch Welcome Guide (Welcome feature tiles, opt-in source switches, interactive shortcut test/record, launch-at-login switch) with reduced-motion support, Settings replay, `680×480` modal surface, conflict-safe Hyprland updates, and an app launcher `.desktop` entry fallback; `tinyspot open`/`tinyspot onboarding` work with or without a bound shortcut.
 - Search installed apps and open Hyprland windows, focus an existing window or launch a new instance.

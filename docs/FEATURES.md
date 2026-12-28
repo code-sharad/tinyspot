@@ -8,7 +8,7 @@ This document records target behavior and the implemented early slices. The mile
 
 Open it on the active display. The search field is ready immediately. When empty, show a short ranked list of available local targets (pinned actions remain planned). Typing searches across enabled local sources. A prefix can narrow a noisy result set. Basic use never requires learning a prefix.
 
-Each row has a recognizable name, one useful clue such as a branch or folder, and a verb indicating what Enter will do. Display enough path information to disambiguate similar names. Use text alongside icons and preserve contrast across light and dark themes.
+Each row has a recognizable name, one useful clue such as a branch or folder, and a verb indicating what Enter will do. Display enough path information to disambiguate similar names. Dimensional icons carry file and entry type while text keeps names, paths and history indexes scannable; restore type descriptors when icons are disabled and preserve contrast across light and dark themes.
 
 | Input | Behavior |
 | --- | --- |

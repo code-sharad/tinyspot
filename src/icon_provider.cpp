@@ -1,6 +1,12 @@
 #include "icon_provider.h"
 
+// Some dimensional icon silhouettes (gear, branch, window, terminal, apps,
+// bookmark, face, search) are derived from Phosphor Icons under the MIT
+// License. See docs/THIRD-PARTY-NOTICES.md.
+
 #include <QColor>
+#include <QFont>
+#include <QFontMetricsF>
 #include <QHash>
 #include <QLinearGradient>
 #include <QPainter>
@@ -8,6 +14,7 @@
 #include <QPen>
 #include <QQmlEngine>
 #include <QStringList>
+#include <QTransform>
 #include <cmath>
 
 namespace {
@@ -282,6 +289,15 @@ QPainterPath parseSvgPath(const QString &data)
             path.cubicTo(c1, c2, current);
             lastCubicControl = c2;
             hasCubicControl = true;
+        } else if (upper == QLatin1Char('Q')) {
+            qreal x1 = 0, y1 = 0, x = 0, y = 0;
+            if (!reader.readNumber(&x1) || !reader.readNumber(&y1) ||
+                !reader.readNumber(&x) || !reader.readNumber(&y))
+                break;
+            const QPointF c1 = offset + QPointF(x1, y1);
+            current = offset + QPointF(x, y);
+            path.quadTo(c1, current);
+            hasCubicControl = false;
         } else if (upper == QLatin1Char('A')) {
             qreal rx = 0, ry = 0, rotation = 0, x = 0, y = 0;
             bool largeArc = false;
@@ -482,6 +498,338 @@ QImage renderTile(const QString &iconName, const QColor &tintTop, const QColor &
     return image;
 }
 
+QColor rgb(quint32 hex)
+{
+    return QColor::fromRgb(0xFF000000u | hex);
+}
+
+QLinearGradient verticalGradient(quint32 top, quint32 bottom)
+{
+    QLinearGradient gradient(0.0, 0.0, 0.0, 26.0);
+    gradient.setColorAt(0.0, rgb(top));
+    gradient.setColorAt(1.0, rgb(bottom));
+    return gradient;
+}
+
+QPainterPath scaledPath256(const QString &data)
+{
+    return QTransform::fromScale(26.0 / 256.0, 26.0 / 256.0).map(parseSvgPath(data));
+}
+
+const QHash<QString, QPainterPath> &dimensionalPaths()
+{
+    static const QHash<QString, QPainterPath> paths = [] {
+        QHash<QString, QPainterPath> out;
+        auto add = [&out](const char *key, const QString &data) {
+            out.insert(QString::fromLatin1(key), parseSvgPath(data));
+        };
+        add("folder-back", QStringLiteral("M1 8Q1 4 4 4h6l3 3h9q3 0 3 3v9H1Z"));
+        add("image-mountain-back", QStringLiteral("M1 17l6-7q1-1 2 0l8 9H1Z"));
+        add("image-mountain-mid", QStringLiteral("M1 17l6-5q1-1 2 0l10 11H6q-5 0-5-5Z"));
+        add("image-mountain-front", QStringLiteral("M6 23l12-10q1-1 2 0l5 4v1q0 5-5 5Z"));
+        add("video-top", QStringLiteral("M1 8V7q0-4 5-4h14q5 0 5 4v1"));
+        add("video-stripes", QStringLiteral("M4 7.8l3-4.6m4 4.6 3-4.6m4 4.6 3-4.6"));
+        add("video-play", QStringLiteral("M10 12q0-1.5 1.4-.8l6 3.4q1.2.8 0 1.5l-6 3.3q-1.4.8-1.4-.6Z"));
+        add("music-notes", QStringLiteral("M8 5L23 1v17a4.5 3.6-15 1 1-3-3V8L11 10.5V21a4.5 3.6-15 1 1-3-3Z"));
+        add("archive-zipper", QStringLiteral("M12 2v12m2-10v10"));
+        add("archive-slot", QStringLiteral("M12 18h2"));
+        add("clipboard-lines", QStringLiteral("M8 11h10M8 14h10M8 17h6"));
+        add("page", QStringLiteral("M4 4Q4 1 7 1H16L23 8V22Q23 25 20 25H7Q4 25 4 22Z"));
+        add("page-fold", QStringLiteral("M16 1v5q0 2 2 2h5Z"));
+        add("doc-lines", QStringLiteral("M8 11h10M8 15h10M8 19h6"));
+        add("code-swash", QStringLiteral("M10 12l-3 3 3 3m7-6 3 3-3 3m-2-8-3 10"));
+        add("moon", QStringLiteral("M11 2a11 11 0 1 0 13 14A11 11 0 0 1 11 2Z"));
+        add("moon-star", QStringLiteral("M19 1l1.4 4.6L25 7l-4.6 1.4L19 13l-1.4-4.6L13 7l4.6-1.4Z"));
+        add("palette", QStringLiteral("M13 1a12 12 0 0 0-3 23.6Q15 26 14 21q-1-5 5-4 7 1 6-5A12 12 0 0 0 13 1"));
+
+        out.insert(QStringLiteral("gear"), scaledPath256(QStringLiteral(
+                "M237.94,107.21a8,8,0,0,0-3.89-5.4l-29.83-17-.12-33.62a8,8,0,0,0-2.83-6.08,111.91,111.91,0,0,0-36.72-20.67,8,8,0,0,0-6.46.59L128,41.85,97.88,25a8,8,0,0,0-6.47-.6A111.92,111.92,0,0,0,54.73,45.15a8,8,0,0,0-2.83,6.07l-.15,33.65-29.83,17a8,8,0,0,0-3.89,5.4,106.47,106.47,0,0,0,0,41.56,8,8,0,0,0,3.89,5.4l29.83,17,.12,33.63a8,8,0,0,0,2.83,6.08,111.91,111.91,0,0,0,36.72,20.67,8,8,0,0,0,6.46-.59L128,214.15,158.12,231a7.91,7.91,0,0,0,3.9,1,8.09,8.09,0,0,0,2.57-.42,112.1,112.1,0,0,0,36.68-20.73,8,8,0,0,0,2.83-6.07l.15-33.65,29.83-17a8,8,0,0,0,3.89-5.4A106.47,106.47,0,0,0,237.94,107.21ZM128,168a40,40,0,1,1,40-40A40,40,0,0,1,128,168Z")));
+        out.insert(QStringLiteral("branch"), scaledPath256(QStringLiteral(
+                "M232,64a32,32,0,1,0-40,31v17a8,8,0,0,1-8,8H96a23.84,23.84,0,0,0-8,1.38V95a32,32,0,1,0-16,0v66a32,32,0,1,0,16,0V144a8,8,0,0,1,8-8h88a24,24,0,0,0,24-24V95A32.06,32.06,0,0,0,232,64ZM64,64A16,16,0,1,1,80,80,16,16,0,0,1,64,64ZM96,192a16,16,0,1,1-16-16A16,16,0,0,1,96,192Z")));
+        out.insert(QStringLiteral("window"), scaledPath256(QStringLiteral(
+                "M216,40H40A16,16,0,0,0,24,56V200a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A16,16,0,0,0,216,40ZM68,96A12,12,0,1,1,80,84,12,12,0,0,1,68,96Zm40,0a12,12,0,1,1,12-12A12,12,0,0,1,108,96Z")));
+        out.insert(QStringLiteral("terminal"), scaledPath256(QStringLiteral(
+                "M216,40H40A16,16,0,0,0,24,56V200a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A16,16,0,0,0,216,40Zm-91,94.25-40,32a8,8,0,1,1-10-12.5L107.19,128,75,102.25a8,8,0,1,1,10-12.5l40,32a8,8,0,0,1,0,12.5ZM176,168H136a8,8,0,0,1,0-16h40a8,8,0,0,1,0,16Z")));
+        out.insert(QStringLiteral("apps"), scaledPath256(QStringLiteral(
+                "M120,56v48a16,16,0,0,1-16,16H56a16,16,0,0,1-16-16V56A16,16,0,0,1,56,40h48A16,16,0,0,1,120,56Zm80-16H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V56A16,16,0,0,0,200,40Zm-96,96H56a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,104,136Zm96,0H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,200,136Z")));
+        out.insert(QStringLiteral("bookmark"), scaledPath256(QStringLiteral(
+                "M184,32H72A16,16,0,0,0,56,48V224a8,8,0,0,0,12.24,6.78L128,193.43l59.77,37.35A8,8,0,0,0,200,224V48A16,16,0,0,0,184,32ZM132.23,177.22a8,8,0,0,0-8.48,0L72,209.57V180.43l56-35,56,35v29.14Z")));
+        out.insert(QStringLiteral("face"), scaledPath256(QStringLiteral(
+                "M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24ZM92,96a12,12,0,1,1-12,12A12,12,0,0,1,92,96Zm82.92,60c-10.29,17.79-27.39,28-46.92,28s-36.63-10.2-46.92-28a8,8,0,1,1,13.84-8c7.47,12.91,19.21,20,33.08,20s25.61-7.1,33.08-20a8,8,0,1,1,13.84,8ZM164,120a12,12,0,1,1,12-12A12,12,0,0,1,164,120Z")));
+        out.insert(QStringLiteral("search"), scaledPath256(QStringLiteral(
+                "M168,112a56,56,0,1,1-56-56A56,56,0,0,1,168,112Zm61.66,117.66a8,8,0,0,1-11.32,0l-50.06-50.07a88,88,0,1,1,11.32-11.31l50.06,50.06A8,8,0,0,1,229.66,229.66ZM112,184a72,72,0,1,0-72-72A72.08,72.08,0,0,0,112,184Z")));
+        return out;
+    }();
+    return paths;
+}
+
+const QPainterPath &dimensionalPath(const QString &name)
+{
+    const auto &paths = dimensionalPaths();
+    const auto it = paths.constFind(name);
+    static const QPainterPath empty;
+    return it != paths.cend() ? it.value() : empty;
+}
+
+void fillDimensionalPath(QPainter &painter, const QString &name, const QBrush &brush)
+{
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(brush);
+    painter.drawPath(dimensionalPath(name));
+}
+
+void fillDimensionalPath(QPainter &painter, const QString &name, const QColor &color)
+{
+    fillDimensionalPath(painter, name, QBrush(color));
+}
+
+void strokeDimensionalPath(QPainter &painter, const QString &name, const QColor &color,
+                           qreal width, Qt::PenCapStyle cap = Qt::FlatCap,
+                           Qt::PenJoinStyle join = Qt::MiterJoin)
+{
+    QPen pen(color, width);
+    pen.setCapStyle(cap);
+    pen.setJoinStyle(join);
+    painter.setPen(pen);
+    painter.setBrush(Qt::NoBrush);
+    painter.drawPath(dimensionalPath(name));
+}
+
+void fillRoundedRect(QPainter &painter, qreal x, qreal y, qreal width, qreal height,
+                     qreal radius, const QBrush &brush)
+{
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(brush);
+    painter.drawRoundedRect(QRectF(x, y, width, height), radius, radius);
+}
+
+void fillCircle(QPainter &painter, qreal cx, qreal cy, qreal radius, const QColor &color)
+{
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(color);
+    painter.drawEllipse(QPointF(cx, cy), radius, radius);
+}
+
+void drawPageArt(QPainter &painter, quint32 top, quint32 bottom)
+{
+    fillDimensionalPath(painter, QStringLiteral("page"), QBrush(verticalGradient(top, bottom)));
+    fillDimensionalPath(painter, QStringLiteral("page-fold"), QColor(255, 255, 255, 0xac));
+}
+
+void drawDimensionalIcon(QPainter &painter, QString name)
+{
+    if (name == QLatin1String("clipboard") || name == QLatin1String("clipboard-text"))
+        name = QStringLiteral("clipboard-text");
+    else if (name == QLatin1String("text") || name == QLatin1String("text-align-left"))
+        name = QStringLiteral("text-align-left");
+    else if (name == QLatin1String("gear-six"))
+        name = QStringLiteral("gear");
+    else if (name == QLatin1String("video") || name == QLatin1String("video-camera"))
+        name = QStringLiteral("video-camera");
+    else if (name == QLatin1String("pdf"))
+        name = QStringLiteral("file-pdf");
+    else if (name == QLatin1String("audio") || name == QLatin1String("music"))
+        name = QStringLiteral("music-notes");
+    else if (name == QLatin1String("document"))
+        name = QStringLiteral("file-text");
+
+    if (name == QLatin1String("folder")) {
+        fillDimensionalPath(painter, QStringLiteral("folder-back"), rgb(0xdf8725));
+        fillRoundedRect(painter, 3.0, 8.0, 20.0, 9.0, 2.0, QColor(0xfff2cc));
+        fillRoundedRect(painter, 1.0, 10.0, 24.0, 12.0, 3.0,
+                        QBrush(verticalGradient(0xffdf88, 0xf2a42b)));
+        return;
+    }
+
+    if (name == QLatin1String("image")) {
+        fillRoundedRect(painter, 1.0, 2.5, 24.0, 21.0, 5.0,
+                        QBrush(verticalGradient(0x89dfff, 0x438df4)));
+        fillCircle(painter, 18.5, 8.5, 2.7, rgb(0xffef99));
+        fillDimensionalPath(painter, QStringLiteral("image-mountain-back"), rgb(0xd7fff3));
+        fillDimensionalPath(painter, QStringLiteral("image-mountain-mid"), rgb(0x249e87));
+        fillDimensionalPath(painter, QStringLiteral("image-mountain-front"), rgb(0x6ae3a0));
+        return;
+    }
+
+    if (name == QLatin1String("video-camera")) {
+        fillRoundedRect(painter, 1.0, 3.0, 24.0, 20.0, 5.0,
+                        QBrush(verticalGradient(0xd7baff, 0x8754eb)));
+        fillDimensionalPath(painter, QStringLiteral("video-top"), rgb(0x6543ac));
+        strokeDimensionalPath(painter, QStringLiteral("video-stripes"), rgb(0xebdcff), 2.6);
+        fillDimensionalPath(painter, QStringLiteral("video-play"), QColor(Qt::white));
+        return;
+    }
+
+    if (name == QLatin1String("music-notes")) {
+        fillDimensionalPath(painter, QStringLiteral("music-notes"),
+                            QBrush(verticalGradient(0xffadd0, 0xec3b80)));
+        return;
+    }
+
+    if (name == QLatin1String("archive")) {
+        fillRoundedRect(painter, 3.0, 2.0, 20.0, 22.0, 4.0,
+                        QBrush(verticalGradient(0xffc081, 0xed792c)));
+        QPen zipper(rgb(0xa74f25), 2.5);
+        zipper.setCapStyle(Qt::FlatCap);
+        zipper.setDashPattern({0.8, 0.8});
+        painter.setPen(zipper);
+        painter.setBrush(Qt::NoBrush);
+        painter.drawPath(dimensionalPath(QStringLiteral("archive-zipper")));
+        fillRoundedRect(painter, 10.0, 13.0, 6.0, 8.0, 2.0, QColor(0xfff0be));
+        strokeDimensionalPath(painter, QStringLiteral("archive-slot"), rgb(0xa74f25), 2.0);
+        return;
+    }
+
+    if (name == QLatin1String("clipboard-text")) {
+        fillRoundedRect(painter, 3.0, 3.0, 20.0, 22.0, 4.0,
+                        QBrush(verticalGradient(0x77eed8, 0x199f99)));
+        fillRoundedRect(painter, 6.0, 6.0, 14.0, 16.0, 2.0, QColor(0xe2fffc));
+        fillRoundedRect(painter, 8.0, 1.0, 10.0, 6.0, 2.0, rgb(0x58c6bd));
+        strokeDimensionalPath(painter, QStringLiteral("clipboard-lines"), rgb(0x2c928f), 1.8);
+        return;
+    }
+
+    if (name == QLatin1String("file-pdf")) {
+        drawPageArt(painter, 0xfff5ef, 0xffb4ae);
+        fillRoundedRect(painter, 1.0, 11.0, 23.0, 12.0, 3.0, rgb(0xee474b));
+        QFont font(QStringLiteral("Arial"));
+        font.setPixelSize(9);
+        font.setBold(true);
+        painter.setFont(font);
+        const QFontMetricsF metrics(font);
+        const QString label = QStringLiteral("PDF");
+        const qreal textX = 12.5 - metrics.horizontalAdvance(label) / 2.0;
+        painter.setPen(QColor(Qt::white));
+        painter.drawText(QPointF(textX, 20.2), label);
+        return;
+    }
+
+    if (name == QLatin1String("file-text")) {
+        drawPageArt(painter, 0x99d1ff, 0x337ef1);
+        strokeDimensionalPath(painter, QStringLiteral("doc-lines"), QColor(Qt::white), 1.8,
+                              Qt::RoundCap);
+        return;
+    }
+
+    if (name == QLatin1String("text-align-left")) {
+        drawPageArt(painter, 0xffffff, 0xb5ceef);
+        strokeDimensionalPath(painter, QStringLiteral("doc-lines"), rgb(0x476998), 1.8,
+                              Qt::RoundCap);
+        return;
+    }
+
+    if (name == QLatin1String("code")) {
+        drawPageArt(painter, 0x89e8fa, 0x1598ba);
+        strokeDimensionalPath(painter, QStringLiteral("code-swash"), QColor(Qt::white), 2.0);
+        return;
+    }
+
+    if (name == QLatin1String("file")) {
+        drawPageArt(painter, 0xedf1f6, 0x95a3b5);
+        return;
+    }
+
+    if (name == QLatin1String("gear")) {
+        fillDimensionalPath(painter, QStringLiteral("gear"),
+                            QBrush(verticalGradient(0xe3ebf6, 0x8594aa)));
+        fillCircle(painter, 13.0, 13.0, 6.0, rgb(0x495369));
+        painter.setPen(QPen(rgb(0xe2eafa), 1.6));
+        painter.setBrush(rgb(0x17191f));
+        painter.drawEllipse(QPointF(13.0, 13.0), 4.0, 4.0);
+        return;
+    }
+
+    if (name == QLatin1String("moon")) {
+        fillDimensionalPath(painter, QStringLiteral("moon"),
+                            QBrush(verticalGradient(0xffed9d, 0xffac27)));
+        fillDimensionalPath(painter, QStringLiteral("moon-star"), rgb(0xfff3b2));
+        return;
+    }
+
+    if (name == QLatin1String("palette")) {
+        fillDimensionalPath(painter, QStringLiteral("palette"),
+                            QBrush(verticalGradient(0xf7e8ff, 0xb297eb)));
+        fillCircle(painter, 6.0, 15.0, 2.4, rgb(0x5695ed));
+        fillCircle(painter, 8.0, 8.0, 2.4, rgb(0x24b698));
+        fillCircle(painter, 14.0, 6.0, 2.4, rgb(0xffad30));
+        fillCircle(painter, 20.0, 10.0, 2.4, rgb(0xf36076));
+        return;
+    }
+
+    if (name == QLatin1String("calculator")) {
+        fillRoundedRect(painter, 3.0, 1.0, 20.0, 24.0, 5.0,
+                        QBrush(verticalGradient(0x8fe7ff, 0x0f97cf)));
+        fillRoundedRect(painter, 6.0, 4.0, 14.0, 6.5, 2.0, QColor(0xeffcff));
+        for (int row = 0; row < 3; ++row) {
+            for (int col = 0; col < 2; ++col) {
+                const bool accent = row == 2 && col == 1;
+                fillCircle(painter, col == 0 ? 10.0 : 16.0, 15.0 + row * 4.2, 1.75,
+                           accent ? rgb(0xffdf6e) : QColor(255, 255, 255, 0xe8));
+            }
+        }
+        return;
+    }
+
+    if (name == QLatin1String("branch")) {
+        fillDimensionalPath(painter, QStringLiteral("branch"),
+                            QBrush(verticalGradient(0xb9adff, 0x6256e8)));
+        return;
+    }
+
+    if (name == QLatin1String("window")) {
+        fillDimensionalPath(painter, QStringLiteral("window"),
+                            QBrush(verticalGradient(0x8fc9ff, 0x216df0)));
+        return;
+    }
+
+    if (name == QLatin1String("terminal")) {
+        fillDimensionalPath(painter, QStringLiteral("terminal"),
+                            QBrush(verticalGradient(0x7ff0df, 0x0da89a)));
+        return;
+    }
+
+    if (name == QLatin1String("apps")) {
+        fillDimensionalPath(painter, QStringLiteral("apps"),
+                            QBrush(verticalGradient(0x9af2a3, 0x27a94c)));
+        return;
+    }
+
+    if (name == QLatin1String("bookmark")) {
+        fillDimensionalPath(painter, QStringLiteral("bookmark"),
+                            QBrush(verticalGradient(0xffd27a, 0xf18a1b)));
+        return;
+    }
+
+    if (name == QLatin1String("face")) {
+        fillDimensionalPath(painter, QStringLiteral("face"),
+                            QBrush(verticalGradient(0xffe57e, 0xf5a200)));
+        return;
+    }
+
+    if (name == QLatin1String("search")) {
+        fillDimensionalPath(painter, QStringLiteral("search"),
+                            QBrush(verticalGradient(0x9acfff, 0x1f6ef0)));
+        return;
+    }
+
+    // Unknown names keep a recognizable gear silhouette instead of rendering blank.
+    drawDimensionalIcon(painter, QStringLiteral("gear"));
+}
+
+QImage renderDimensional(const QString &name, const QSize &pixelSize)
+{
+    QImage image(pixelSize, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    QPainter painter(&image);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    painter.setRenderHint(QPainter::TextAntialiasing, true);
+    painter.scale(pixelSize.width() / 26.0, pixelSize.height() / 26.0);
+    drawDimensionalIcon(painter, name);
+    painter.end();
+    return image;
+}
+
 QSize pixelSizeFor(const QSize &requestedSize, qreal fallbackLogical)
 {
     const int fallback = std::max(1, static_cast<int>(std::lround(fallbackLogical)));
@@ -512,6 +860,14 @@ QImage IconImageProvider::requestImage(const QString &id, QSize *size, const QSi
             const QSize pixels = pixelSizeFor(requestedSize, logicalSize);
             image = renderIcon(name, parseColorToken(parts.at(3)), logicalSize,
                                strokeWidth, pixels);
+        }
+    } else if (parts.size() == 3 && parts.at(0) == QLatin1String("mini")) {
+        bool sizeOk = false;
+        const qreal diameter = parts.at(2).toDouble(&sizeOk);
+        if (sizeOk && diameter > 0.0) {
+            const QString name = parts.at(1).isEmpty() ? QStringLiteral("gear") : parts.at(1);
+            const QSize pixels = pixelSizeFor(requestedSize, diameter);
+            image = renderDimensional(name, pixels);
         }
     } else if (parts.size() == 11 && parts.at(0) == QLatin1String("tile")) {
         bool diameterOk = false;

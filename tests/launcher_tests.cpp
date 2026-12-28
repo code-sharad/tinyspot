@@ -1,11 +1,17 @@
 #include "backend.h"
 #include "file_index.h"
+#include "hyprland.h"
 #include "icon_provider.h"
 #include "ipc.h"
+#include "omarchy_controls.h"
 #include "theme.h"
 
+#include <QDir>
 #include <QFile>
 #include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickItem>
@@ -257,6 +263,231 @@ private slots:
         QCOMPARE(qBlue(topBorder), 51);
 
         QVERIFY(provider.requestImage(QStringLiteral("bogus"), &reported, QSize(10, 10)).isNull());
+    }
+
+    void iconProviderRasterizesDimensionalArtwork() {
+        IconImageProvider provider;
+        QSize reported;
+        const QStringList names = {
+            QStringLiteral("folder"), QStringLiteral("image"), QStringLiteral("file-pdf"),
+            QStringLiteral("video-camera"), QStringLiteral("file-text"),
+            QStringLiteral("music-notes"), QStringLiteral("code"), QStringLiteral("archive"),
+            QStringLiteral("clipboard"), QStringLiteral("text-align-left"),
+            QStringLiteral("gear"), QStringLiteral("moon"), QStringLiteral("palette"),
+            QStringLiteral("branch"), QStringLiteral("window"), QStringLiteral("terminal"),
+            QStringLiteral("apps"), QStringLiteral("bookmark"), QStringLiteral("calculator"),
+            QStringLiteral("face"), QStringLiteral("search"), QStringLiteral("file"),
+        };
+        QImage pdfImage;
+        QImage imageFileIcon;
+        for (const QString &name : names) {
+            const QImage image = provider.requestImage(
+                    QStringLiteral("mini/%1/26.00").arg(name), &reported, QSize(52, 52));
+            QVERIFY2(!image.isNull(), qPrintable(name));
+            QCOMPARE(image.size(), QSize(52, 52));
+            QCOMPARE(reported, QSize(52, 52));
+            int visible = 0;
+            int partial = 0;
+            for (int y = 0; y < image.height(); ++y) {
+                for (int x = 0; x < image.width(); ++x) {
+                    const int alpha = qAlpha(image.pixel(x, y));
+                    if (alpha == 255)
+                        ++visible;
+                    else if (alpha > 0) {
+                        ++visible;
+                        ++partial;
+                    }
+                }
+            }
+            QVERIFY2(visible > 200, qPrintable(name));
+            QVERIFY2(partial > 10, qPrintable(name));
+            if (name == QLatin1String("file-pdf"))
+                pdfImage = image;
+            else if (name == QLatin1String("image"))
+                imageFileIcon = image;
+        }
+
+        // Distinct artwork carries its own color identity instead of one shared generic glyph.
+        bool pdfHasRed = false;
+        for (int y = 0; y < pdfImage.height() && !pdfHasRed; ++y) {
+            for (int x = 0; x < pdfImage.width(); ++x) {
+                const QRgb pixel = pdfImage.pixel(x, y);
+                if (qAlpha(pixel) > 240 && qRed(pixel) > 200 && qGreen(pixel) < 100 && qBlue(pixel) < 100) {
+                    pdfHasRed = true;
+                    break;
+                }
+            }
+        }
+        QVERIFY2(pdfHasRed, "PDF icon should show its red badge");
+        bool imageHasBlueAndGreen = false;
+        for (int y = 0; y < imageFileIcon.height() && !imageHasBlueAndGreen; ++y) {
+            bool blue = false;
+            bool green = false;
+            for (int x = 0; x < imageFileIcon.width(); ++x) {
+                const QRgb pixel = imageFileIcon.pixel(x, y);
+                if (qAlpha(pixel) < 240)
+                    continue;
+                if (qBlue(pixel) > 170 && qRed(pixel) < 140)
+                    blue = true;
+                if (qGreen(pixel) > 130 && qRed(pixel) < 180)
+                    green = true;
+            }
+            if (blue && green)
+                imageHasBlueAndGreen = true;
+        }
+        QVERIFY2(imageHasBlueAndGreen, "Image icon should keep sky and landscape colors");
+
+        // Unknown names fall back to a visible gear; malformed requests stay null.
+        const QImage fallback = provider.requestImage(
+                QStringLiteral("mini/missing/26.00"), &reported, QSize(26, 26));
+        QCOMPARE(fallback.size(), QSize(26, 26));
+        QVERIFY(!fallback.isNull());
+        QVERIFY(provider.requestImage(QStringLiteral("mini/folder/bad"), &reported,
+                                      QSize(26, 26)).isNull());
+    }
+
+    void fileAndClipboardRowsUseDimensionalTypeIconsAndCleanDetails() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString root = dir.filePath(QStringLiteral("indexed"));
+        QVERIFY(QDir().mkpath(root + QStringLiteral("/atlas-folder")));
+        const QStringList fileNames = {
+            QStringLiteral("atlas-cover.png"), QStringLiteral("atlas-brief.pdf"),
+            QStringLiteral("atlas-demo.mp4"), QStringLiteral("atlas-notes.docx"),
+            QStringLiteral("atlas-intro.wav"), QStringLiteral("atlas-main.ts"),
+            QStringLiteral("atlas-assets.zip"), QStringLiteral("atlas-mystery.xyz"),
+        };
+        for (const QString &name : fileNames) {
+            QFile f(root + QLatin1Char('/') + name);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("x");
+        }
+
+        Backend backend(QStringLiteral("software"), Backend::Mode::Live);
+        backend.hyprland()->setTestMode(true);
+        backend.hyprland()->setSnapshot({}, {});
+        backend.omarchyControls()->setStateForTest({false, false, 0, {}});
+        backend.setLaunchDisabledForTest(true);
+        backend.setSyncBookmarksForTest(true);
+        backend.setSettingsConfigPathForTest(dir.filePath(QStringLiteral("settings.json")));
+        backend.setWorktreeConfigPathForTest(dir.filePath(QStringLiteral("worktrees.json")));
+        backend.setUsageStatePathForTest(dir.filePath(QStringLiteral("usage.json")));
+        backend.setClipboardHistoryPathForTest(dir.filePath(QStringLiteral("clipboard.json")));
+        backend.setFileIndexSnapshotForTest(FileIndex::build({root}));
+
+        backend.setQuery(QStringLiteral("f atlas"));
+        QVERIFY(backend.fileMode());
+        const QVariantList rows = backend.results();
+        QCOMPARE(rows.size(), 9);
+        QHash<QString, QVariantMap> byTitle;
+        for (const QVariant &v : rows) {
+            const QVariantMap row = v.toMap();
+            byTitle.insert(row.value(QStringLiteral("primaryTitle")).toString(), row);
+        }
+        struct Expected {
+            QString title;
+            QString iconName;
+            QString shortLabel;
+            QString typeLabel;
+        };
+        const QVector<Expected> expected = {
+            {QStringLiteral("atlas-folder"), QStringLiteral("folder"), QStringLiteral("folder"), QStringLiteral("Folder")},
+            {QStringLiteral("atlas-cover.png"), QStringLiteral("image"), QStringLiteral("image"), QStringLiteral("Image")},
+            {QStringLiteral("atlas-brief.pdf"), QStringLiteral("file-pdf"), QStringLiteral("pdf"), QStringLiteral("PDF document")},
+            {QStringLiteral("atlas-demo.mp4"), QStringLiteral("video-camera"), QStringLiteral("video"), QStringLiteral("Video")},
+            {QStringLiteral("atlas-notes.docx"), QStringLiteral("file-text"), QStringLiteral("document"), QStringLiteral("Document")},
+            {QStringLiteral("atlas-intro.wav"), QStringLiteral("music-notes"), QStringLiteral("audio"), QStringLiteral("Audio")},
+            {QStringLiteral("atlas-main.ts"), QStringLiteral("code"), QStringLiteral("code"), QStringLiteral("Code")},
+            {QStringLiteral("atlas-assets.zip"), QStringLiteral("archive"), QStringLiteral("archive"), QStringLiteral("Archive")},
+            {QStringLiteral("atlas-mystery.xyz"), QStringLiteral("file"), QStringLiteral("file"), QStringLiteral("File")},
+        };
+        for (const Expected &item : expected) {
+            QVERIFY2(byTitle.contains(item.title), qPrintable(item.title));
+            const QVariantMap row = byTitle.value(item.title);
+            QCOMPARE(row.value(QStringLiteral("iconName")).toString(), item.iconName);
+            QCOMPARE(row.value(QStringLiteral("typeLabel")).toString(), item.typeLabel);
+            const QString detail = row.value(QStringLiteral("detail")).toString();
+            QCOMPARE(detail, root);
+            QCOMPARE(row.value(QStringLiteral("detailWithoutIcons")).toString(),
+                     item.shortLabel + QStringLiteral(" · ") + detail);
+            QCOMPARE(row.value(QStringLiteral("accessibleDetail")).toString(),
+                     item.typeLabel + QStringLiteral(" · ") + detail);
+        }
+
+        // Clipboard entries keep only the short history index until icons are disabled.
+        const QString clipboardPath = dir.filePath(QStringLiteral("clipboard.json"));
+        QJsonArray clipItems;
+        clipItems.append(QJsonObject{{QStringLiteral("type"), QStringLiteral("text")},
+                                     {QStringLiteral("text"), QStringLiteral("hello clipboard")}});
+        {
+            QFile f(clipboardPath);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QJsonDocument(clipItems).toJson(QJsonDocument::Compact));
+        }
+        backend.setClipboardEnabled(true);
+        backend.setQuery(QStringLiteral("cb hello"));
+        QTRY_COMPARE_WITH_TIMEOUT(backend.resultCount(), 1, 2000);
+        const QVariantMap clipRow = backend.results().constFirst().toMap();
+        QCOMPARE(clipRow.value(QStringLiteral("iconName")).toString(), QStringLiteral("text-align-left"));
+        QCOMPARE(clipRow.value(QStringLiteral("detail")).toString(), QStringLiteral("#1"));
+        QCOMPARE(clipRow.value(QStringLiteral("detailWithoutIcons")).toString(),
+                 QStringLiteral("15 chars · #1"));
+        QCOMPARE(clipRow.value(QStringLiteral("accessibleDetail")).toString(),
+                 QStringLiteral("Clipboard text · #1"));
+    }
+
+    void qmlWindowUsesDimensionalIconsAndRestoresLabelsWhenIconsAreOff() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        Theme theme(dir.filePath(QStringLiteral("missing.toml")));
+        theme.setThemeSelection(QStringLiteral("t3-dark"));
+        Backend backend(QStringLiteral("software"));
+        backend.setQuery(QStringLiteral("invoice"));
+
+        g_qmlWarnings = 0;
+        g_prevHandler = qInstallMessageHandler(warningCounter);
+        auto restoreHandler = qScopeGuard([&]() { qInstallMessageHandler(g_prevHandler); });
+
+        QQmlApplicationEngine engine;
+        installIconImageProvider(engine);
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *win = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+        QVERIFY(win != nullptr);
+        win->show();
+        QVERIFY(QTest::qWaitForWindowExposed(win));
+        backend.setPanelVisible(true);
+
+        auto hasProviderSource = [](QQuickItem *root, const QString &needle, auto &&self) -> bool {
+            if (root->isVisible()) {
+                const QVariant source = root->property("source");
+                if (source.isValid() && source.toString().contains(needle))
+                    return true;
+            }
+            const QList<QQuickItem *> children = root->childItems();
+            for (QQuickItem *child : children) {
+                if (self(child, needle, self))
+                    return true;
+            }
+            return false;
+        };
+        QQuickItem *content = win->contentItem();
+        QTRY_VERIFY(hasProviderSource(content, QStringLiteral("mini/file-pdf/26.00"), hasProviderSource));
+        QStringList texts = textValuesUnder(content);
+        QVERIFY(texts.contains(QStringLiteral("~/Documents/Finance · modified yesterday")));
+        QVERIFY(!texts.contains(QStringLiteral("file · ~/Documents/Finance · modified yesterday")));
+
+        backend.setShowIcons(false);
+        QTRY_VERIFY(textValuesUnder(content).contains(
+                QStringLiteral("pdf · ~/Documents/Finance · modified yesterday")));
+        QVERIFY(!hasProviderSource(content, QStringLiteral("mini/file-pdf/26.00"), hasProviderSource));
+        backend.setShowIcons(true);
+        QTRY_VERIFY(textValuesUnder(content).contains(
+                QStringLiteral("~/Documents/Finance · modified yesterday")));
+        QTRY_VERIFY(hasProviderSource(content, QStringLiteral("mini/file-pdf/26.00"), hasProviderSource));
+        QCOMPARE(g_qmlWarnings, 0);
     }
 
     void qmlWindowLoadsAndHandlesKeysWithoutWarnings() {
