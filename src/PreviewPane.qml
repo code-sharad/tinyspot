@@ -26,16 +26,20 @@ Item {
     readonly property string title: String(preview.name || "")
     readonly property string typeLabel: String(preview.typeLabel || "")
     readonly property string sizeLabel: String(preview.sizeLabel || "")
+    readonly property string metaLabel: String(preview.metaLabel || "")
     readonly property string dimensionsLabel: String(preview.dimensionsLabel || "")
     readonly property string modifiedLabel: String(preview.modifiedLabel || "")
     readonly property string displayPath: String(preview.displayPath || "")
 
-    readonly property bool showImage: kind === "image" && imageReady && imageUrl.length > 0
+    readonly property bool hasImageKind: kind === "image" || kind === "pdf" || kind === "video"
+    readonly property bool showImage: hasImageKind && imageReady && imageUrl.length > 0
     readonly property bool showText: kind === "text" && textReady && textContent.length > 0
     readonly property bool showPlaceholder: !showImage && !showText
     readonly property string placeholderIcon: {
         if (kind === "folder")
             return "folder"
+        if (kind === "video")
+            return "play"
         if (kind === "unavailable")
             return "warning"
         if (kind === "none")
@@ -59,6 +63,8 @@ Item {
         }
         if (kind === "unsupported")
             return message.length > 0 ? message : "Preview not available for this file type"
+        if (hasImageKind && !imageReady && message.length > 0)
+            return message
         if (kind === "text" && textReady && textContent.length === 0) {
             if (message.length > 0)
                 return message
@@ -72,6 +78,8 @@ Item {
         const parts = []
         if (typeLabel.length > 0)
             parts.push(typeLabel)
+        if (metaLabel.length > 0)
+            parts.push(metaLabel)
         if (dimensionsLabel.length > 0)
             parts.push(dimensionsLabel)
         if (sizeLabel.length > 0)

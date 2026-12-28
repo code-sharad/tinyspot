@@ -9,6 +9,7 @@
 
 #include <QCoreApplication>
 #include <QColor>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -17,14 +18,17 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QProcess>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickImageProvider>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QScopeGuard>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QUrl>
 
 namespace {
 
@@ -100,6 +104,81 @@ QByteArray tinyGif() {
         0x44, 0x01, 0x00, 0x3b,
     };
     return QByteArray(reinterpret_cast<const char *>(bytes), sizeof(bytes));
+}
+
+QByteArray tinyPdf() {
+    return QByteArrayLiteral(
+        "%PDF-1.4\n"
+        "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n"
+        "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n"
+        "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 240 120] /Contents 4 0 R >> endobj\n"
+        "4 0 obj << /Length 44 >> stream\n"
+        "0.2 0.5 0.9 rg 10 10 220 100 re f\n"
+        "endstream endobj\n"
+        "xref\n"
+        "0 5\n"
+        "0000000000 65535 f \n"
+        "0000000009 00000 n \n"
+        "0000000058 00000 n \n"
+        "0000000115 00000 n \n"
+        "0000000199 00000 n \n"
+        "trailer << /Size 5 /Root 1 0 R >>\n"
+        "startxref\n"
+        "292\n"
+        "%%EOF\n");
+}
+
+QString thumbnailCacheFilePath(const QString &cacheRoot,
+                               const QString &sizeDir,
+                               const QString &sourcePath) {
+    const QString absPath = QFileInfo(sourcePath).absoluteFilePath();
+    const QByteArray uriBytes = QUrl::fromLocalFile(absPath).toEncoded(QUrl::FullyEncoded);
+    const QString md5 =
+        QString::fromLatin1(QCryptographicHash::hash(uriBytes, QCryptographicHash::Md5).toHex());
+    return cacheRoot + QLatin1Char('/') + sizeDir + QLatin1Char('/') + md5 + QStringLiteral(".png");
+}
+
+bool writeFreedesktopThumbnail(const QString &cacheRoot,
+                               const QString &sizeDir,
+                               const QString &sourcePath,
+                               qint64 mtimeSecs,
+                               qint64 sizeBytes,
+                               const QColor &color,
+                               const QMap<QString, QString> &extraText = {}) {
+    const QString dest = thumbnailCacheFilePath(cacheRoot, sizeDir, sourcePath);
+    QDir().mkpath(QFileInfo(dest).absolutePath());
+    QImage image(256, 144, QImage::Format_RGB32);
+    image.fill(color);
+    const QString absPath = QFileInfo(sourcePath).absoluteFilePath();
+    const QString uri = QString::fromUtf8(QUrl::fromLocalFile(absPath).toEncoded(QUrl::FullyEncoded));
+    image.setText(QStringLiteral("Thumb::URI"), uri);
+    image.setText(QStringLiteral("Thumb::MTime"), QString::number(mtimeSecs));
+    if (sizeBytes >= 0)
+        image.setText(QStringLiteral("Thumb::Size"), QString::number(sizeBytes));
+    for (auto it = extraText.constBegin(); it != extraText.constEnd(); ++it)
+        image.setText(it.key(), it.value());
+    return image.save(dest, "PNG");
+}
+
+bool makeTinyVideo(const QString &outPath) {
+    const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+    if (ffmpeg.isEmpty())
+        return false;
+    QProcess proc;
+    proc.setStandardInputFile(QProcess::nullDevice());
+    proc.start(ffmpeg, {
+        QStringLiteral("-loglevel"), QStringLiteral("error"),
+        QStringLiteral("-y"),
+        QStringLiteral("-f"), QStringLiteral("lavfi"),
+        QStringLiteral("-i"), QStringLiteral("testsrc=size=320x180:rate=10"),
+        QStringLiteral("-t"), QStringLiteral("2"),
+        QStringLiteral("-c:v"), QStringLiteral("mpeg4"),
+        outPath,
+    });
+    return proc.waitForFinished(10000) &&
+           proc.exitStatus() == QProcess::NormalExit &&
+           proc.exitCode() == 0 &&
+           QFileInfo::exists(outPath);
 }
 
 } // namespace
@@ -198,7 +277,8 @@ private slots:
         QVERIFY(dir.isValid());
         const QString docsDir = dir.filePath(QStringLiteral("Docs"));
         QVERIFY(QDir().mkpath(docsDir + QStringLiteral("/Subfolder")));
-        writeFile(docsDir + QStringLiteral("/report.pdf"), QByteArray("not really a pdf"));
+        writeFile(docsDir + QStringLiteral("/archive.zip"), QByteArray("not really a zip"));
+        writeFile(docsDir + QStringLiteral("/broken.pdf"), QByteArray("not really a pdf"));
         writeFile(docsDir + QStringLiteral("/vanishing.txt"), QByteArray("gone soon"));
         writeFile(docsDir + QStringLiteral("/empty.txt"), QByteArray());
         writeFile(docsDir + QStringLiteral("/binary.txt"), QByteArray("abc\0def", 7));
@@ -223,11 +303,18 @@ private slots:
         QCOMPARE(backend.preview().value(QStringLiteral("typeLabel")).toString(), QStringLiteral("Folder"));
         QVERIFY(backend.preview().value(QStringLiteral("displayPath")).toString().endsWith(QStringLiteral("/Subfolder")));
 
-        backend.setQuery(QStringLiteral("f report"));
+        backend.setQuery(QStringLiteral("f archive"));
         waitLoaded(QStringLiteral("unsupported"));
-        QCOMPARE(backend.preview().value(QStringLiteral("typeLabel")).toString(), QStringLiteral("PDF document"));
+        QCOMPARE(backend.preview().value(QStringLiteral("typeLabel")).toString(), QStringLiteral("Archive"));
         QVERIFY(backend.preview().value(QStringLiteral("message")).toString().contains(QStringLiteral("not available")));
         QVERIFY(!backend.preview().value(QStringLiteral("sizeLabel")).toString().isEmpty());
+
+        backend.setQuery(QStringLiteral("f broken"));
+        waitLoaded(QStringLiteral("pdf"));
+        QCOMPARE(backend.preview().value(QStringLiteral("typeLabel")).toString(), QStringLiteral("PDF document"));
+        QVERIFY(!backend.preview().value(QStringLiteral("imageReady")).toBool());
+        QVERIFY(!backend.preview().value(QStringLiteral("sizeLabel")).toString().isEmpty());
+        QVERIFY(!backend.preview().value(QStringLiteral("message")).toString().isEmpty());
 
         // Build the snapshot while the file exists, then remove it before selection.
         QVERIFY(QFile::remove(docsDir + QStringLiteral("/vanishing.txt")));
@@ -632,7 +719,8 @@ private slots:
         QVERIFY(QDir().mkpath(docsDir));
         writeFile(docsDir + QStringLiteral("/note.txt"), QByteArray("hello preview text\n"));
         writeFile(docsDir + QStringLiteral("/other.txt"), QByteArray("second preview text\n"));
-        writeFile(docsDir + QStringLiteral("/report.pdf"), QByteArray("pdf bytes"));
+        writeFile(docsDir + QStringLiteral("/bundle.zip"), QByteArray("zip bytes"));
+        writeFile(docsDir + QStringLiteral("/report.pdf"), tinyPdf());
         QVERIFY(writeImage(docsDir + QStringLiteral("/photo.png"), 600, 300, QColor(40, 100, 220), "PNG"));
 
         Theme theme(dir.filePath(QStringLiteral("missing.toml")));
@@ -721,14 +809,30 @@ private slots:
 
         // Unsupported files keep icon and metadata with an explanation.
         backend.setFilePreviewDebounceMsForTest(0);
-        backend.setQuery(QStringLiteral("f report"));
-        QTRY_COMPARE(previewTitle->property("text").toString(), QStringLiteral("report.pdf"));
+        backend.setQuery(QStringLiteral("f bundle"));
+        QTRY_COMPARE(previewTitle->property("text").toString(), QStringLiteral("bundle.zip"));
         QTRY_COMPARE(backend.preview().value(QStringLiteral("kind")).toString(), QStringLiteral("unsupported"));
         QTRY_VERIFY(previewMessage->isVisible());
         QVERIFY(previewMessage->property("text").toString().contains(QStringLiteral("not available")));
         QVERIFY(!previewText->isVisible());
         QVERIFY(!previewImage->isVisible());
         QCOMPARE(win->width(), 1000);
+
+        // PDF preview renders a thumbnail through the image provider with page count metadata.
+        if (!QStandardPaths::findExecutable(QStringLiteral("pdftoppm")).isEmpty()) {
+            backend.setQuery(QStringLiteral("f report"));
+            QTRY_COMPARE(previewTitle->property("text").toString(), QStringLiteral("report.pdf"));
+            QTRY_VERIFY_WITH_TIMEOUT(backend.preview().value(QStringLiteral("imageReady")).toBool(), 4000);
+            QCOMPARE(backend.preview().value(QStringLiteral("kind")).toString(), QStringLiteral("pdf"));
+            QCOMPARE(backend.preview().value(QStringLiteral("metaLabel")).toString(), QStringLiteral("1 page"));
+            QTRY_VERIFY_WITH_TIMEOUT(previewImage->isVisible(), 2000);
+            QCOMPARE(previewImage->property("source").toUrl().scheme(), QStringLiteral("image"));
+            QVERIFY(!previewText->isVisible());
+            QVERIFY(!previewMessage->isVisible());
+            auto *detailText = win->findChild<QQuickItem *>(QStringLiteral("previewDetail"));
+            QVERIFY(detailText != nullptr);
+            QVERIFY(detailText->property("text").toString().contains(QStringLiteral("1 page")));
+        }
 
         // Image preview loads through the image provider and stays within the pane.
         backend.setQuery(QStringLiteral("f photo"));
@@ -764,6 +868,172 @@ private slots:
         QTRY_VERIFY(win->findChild<QQuickItem *>(QStringLiteral("previewPane")) == nullptr);
 
         QCOMPARE(g_qmlWarnings, 0);
+    }
+
+    void pdfAndVideoFreedesktopCacheAndValidation() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString cacheRoot = dir.filePath(QStringLiteral("thumbnails"));
+        const QString pdfPath = dir.filePath(QStringLiteral("doc.pdf"));
+        const QString videoPath = dir.filePath(QStringLiteral("clip.mp4"));
+        const QString stalePdfPath = dir.filePath(QStringLiteral("stale.pdf"));
+        const QString wrongSizeVideoPath = dir.filePath(QStringLiteral("wrong-size.mp4"));
+        const QString symlinkPdfPath = dir.filePath(QStringLiteral("symlink.pdf"));
+        writeFile(pdfPath, tinyPdf());
+        writeFile(videoPath, QByteArray("video bytes"));
+        writeFile(stalePdfPath, tinyPdf());
+        writeFile(wrongSizeVideoPath, QByteArray("video bytes"));
+        writeFile(symlinkPdfPath, tinyPdf());
+
+        const QFileInfo pdfFi(pdfPath);
+        const QFileInfo videoFi(videoPath);
+        const QFileInfo staleFi(stalePdfPath);
+        const QFileInfo wrongSizeFi(wrongSizeVideoPath);
+        const QFileInfo symlinkFi(symlinkPdfPath);
+
+        QVERIFY(writeFreedesktopThumbnail(
+            cacheRoot, QStringLiteral("large"), pdfPath,
+            pdfFi.lastModified().toSecsSinceEpoch(), pdfFi.size(), QColor(20, 120, 220),
+            {{QStringLiteral("Thumb::Document::Pages"), QStringLiteral("7")}}));
+        QVERIFY(writeFreedesktopThumbnail(
+            cacheRoot, QStringLiteral("x-large"), videoPath,
+            videoFi.lastModified().toSecsSinceEpoch(), videoFi.size(), QColor(220, 90, 20),
+            {{QStringLiteral("Thumb::Movie::Length"), QStringLiteral("125")},
+             {QStringLiteral("Thumb::Image::Width"), QStringLiteral("1920")},
+             {QStringLiteral("Thumb::Image::Height"), QStringLiteral("1080")}}));
+        // Stale mtime must be rejected.
+        QVERIFY(writeFreedesktopThumbnail(
+            cacheRoot, QStringLiteral("large"), stalePdfPath,
+            staleFi.lastModified().toSecsSinceEpoch() - 10, staleFi.size(), QColor(120, 20, 20)));
+        // Mismatched size must be rejected.
+        QVERIFY(writeFreedesktopThumbnail(
+            cacheRoot, QStringLiteral("large"), wrongSizeVideoPath,
+            wrongSizeFi.lastModified().toSecsSinceEpoch(), wrongSizeFi.size() + 1, QColor(20, 20, 120)));
+        // Symlinked cache entry must be rejected.
+        const QString realThumb = dir.filePath(QStringLiteral("real-thumb.png"));
+        QVERIFY(writeImage(realThumb, 128, 128, QColor(10, 200, 10), "PNG"));
+        const QString linkDest = thumbnailCacheFilePath(cacheRoot, QStringLiteral("large"), symlinkPdfPath);
+        QDir().mkpath(QFileInfo(linkDest).absolutePath());
+        QVERIFY(QFile::link(realThumb, linkDest));
+
+        FilePreviewService service;
+        service.setDebounceMsForTest(0);
+        service.setThumbnailCacheDirForTest(cacheRoot);
+        service.setExternalThumbnailersEnabledForTest(false);
+        service.setVisible(true);
+        service.setEnabled(true);
+        service.setPaneAvailable(true);
+
+        service.selectFile(pdfPath, QStringLiteral("doc.pdf"), false);
+        QTRY_VERIFY_WITH_TIMEOUT(service.preview().value(QStringLiteral("imageReady")).toBool(), 2000);
+        QCOMPARE(service.preview().value(QStringLiteral("kind")).toString(), QStringLiteral("pdf"));
+        QCOMPARE(service.preview().value(QStringLiteral("metaLabel")).toString(), QStringLiteral("7 pages"));
+        QVERIFY(service.preview().value(QStringLiteral("dimensionsLabel")).toString().isEmpty());
+        QCOMPARE(service.thumbnailCacheHitCountForTest(), 1);
+        QCOMPARE(service.subprocessRunCountForTest(), 0);
+
+        service.selectFile(videoPath, QStringLiteral("clip.mp4"), false);
+        QTRY_VERIFY_WITH_TIMEOUT(service.preview().value(QStringLiteral("imageReady")).toBool(), 2000);
+        QCOMPARE(service.preview().value(QStringLiteral("kind")).toString(), QStringLiteral("video"));
+        QCOMPARE(service.preview().value(QStringLiteral("metaLabel")).toString(), QStringLiteral("02:05"));
+        QCOMPARE(service.preview().value(QStringLiteral("dimensionsLabel")).toString(),
+                 QStringLiteral("1920 × 1080"));
+        QCOMPARE(service.thumbnailCacheHitCountForTest(), 2);
+        QCOMPARE(service.subprocessRunCountForTest(), 0);
+
+        service.selectFile(stalePdfPath, QStringLiteral("stale.pdf"), false);
+        QTRY_VERIFY_WITH_TIMEOUT(!service.preview().value(QStringLiteral("loading")).toBool(), 2000);
+        QVERIFY(!service.preview().value(QStringLiteral("imageReady")).toBool());
+        QCOMPARE(service.preview().value(QStringLiteral("message")).toString(),
+                 QStringLiteral("No cached PDF preview available"));
+
+        service.selectFile(wrongSizeVideoPath, QStringLiteral("wrong-size.mp4"), false);
+        QTRY_VERIFY_WITH_TIMEOUT(!service.preview().value(QStringLiteral("loading")).toBool(), 2000);
+        QVERIFY(!service.preview().value(QStringLiteral("imageReady")).toBool());
+        QCOMPARE(service.preview().value(QStringLiteral("message")).toString(),
+                 QStringLiteral("No cached video preview available"));
+
+        service.selectFile(symlinkPdfPath, QStringLiteral("symlink.pdf"), false);
+        QTRY_VERIFY_WITH_TIMEOUT(!service.preview().value(QStringLiteral("loading")).toBool(), 2000);
+        QVERIFY(!service.preview().value(QStringLiteral("imageReady")).toBool());
+        QCOMPARE(service.thumbnailCacheHitCountForTest(), 2);
+        QCOMPARE(service.subprocessRunCountForTest(), 0);
+    }
+
+    void pdfAndVideoSubprocessThumbnails() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString emptyCache = dir.filePath(QStringLiteral("empty-cache"));
+        const QString pdfPath = dir.filePath(QStringLiteral("sample.pdf"));
+        const QString corruptPdfPath = dir.filePath(QStringLiteral("corrupt.pdf"));
+        const QString videoPath = dir.filePath(QStringLiteral("sample.mp4"));
+        const QString corruptVideoPath = dir.filePath(QStringLiteral("corrupt.mp4"));
+        writeFile(pdfPath, tinyPdf());
+        writeFile(corruptPdfPath, QByteArray("not a pdf"));
+        writeFile(corruptVideoPath, QByteArray("not a video"));
+
+        FilePreviewService service;
+        service.setDebounceMsForTest(0);
+        service.setThumbnailCacheDirForTest(emptyCache);
+        service.setVisible(true);
+        service.setEnabled(true);
+        service.setPaneAvailable(true);
+        auto provider = std::unique_ptr<QQuickImageProvider>(service.createImageProvider());
+
+        if (!QStandardPaths::findExecutable(QStringLiteral("pdftoppm")).isEmpty()) {
+            service.selectFile(pdfPath, QStringLiteral("sample.pdf"), false);
+            QTRY_VERIFY_WITH_TIMEOUT(service.preview().value(QStringLiteral("imageReady")).toBool(), 5000);
+            QCOMPARE(service.preview().value(QStringLiteral("kind")).toString(), QStringLiteral("pdf"));
+            if (!QStandardPaths::findExecutable(QStringLiteral("pdfinfo")).isEmpty())
+                QCOMPARE(service.preview().value(QStringLiteral("metaLabel")).toString(), QStringLiteral("1 page"));
+            const QString url = service.preview().value(QStringLiteral("imageUrl")).toString();
+            QSize reported;
+            const QImage thumb = provider->requestImage(
+                url.mid(QStringLiteral("image://filepreview/").size()), &reported, QSize());
+            QVERIFY(!thumb.isNull());
+            QVERIFY(thumb.width() <= FilePreviewService::kThumbnailMaxDimension);
+            QVERIFY(thumb.height() <= FilePreviewService::kThumbnailMaxDimension);
+            QVERIFY(service.subprocessRunCountForTest() >= 1);
+            QVERIFY(service.cacheImageBytesForTest() <= FilePreviewService::kDecodedImageCacheBytes);
+
+            service.selectFile(corruptPdfPath, QStringLiteral("corrupt.pdf"), false);
+            QTRY_VERIFY_WITH_TIMEOUT(!service.preview().value(QStringLiteral("loading")).toBool(), 5000);
+            QCOMPARE(service.preview().value(QStringLiteral("kind")).toString(), QStringLiteral("pdf"));
+            QVERIFY(!service.preview().value(QStringLiteral("imageReady")).toBool());
+            QCOMPARE(service.preview().value(QStringLiteral("message")).toString(),
+                     QStringLiteral("Couldn't preview PDF"));
+        }
+
+        if (makeTinyVideo(videoPath)) {
+            service.selectFile(videoPath, QStringLiteral("sample.mp4"), false);
+            QTRY_VERIFY_WITH_TIMEOUT(service.preview().value(QStringLiteral("imageReady")).toBool(), 5000);
+            QCOMPARE(service.preview().value(QStringLiteral("kind")).toString(), QStringLiteral("video"));
+            if (!QStandardPaths::findExecutable(QStringLiteral("ffprobe")).isEmpty()) {
+                QCOMPARE(service.preview().value(QStringLiteral("metaLabel")).toString(), QStringLiteral("00:02"));
+                QCOMPARE(service.preview().value(QStringLiteral("dimensionsLabel")).toString(),
+                         QStringLiteral("320 × 180"));
+            }
+            const QString url = service.preview().value(QStringLiteral("imageUrl")).toString();
+            QSize reported;
+            const QImage thumb = provider->requestImage(
+                url.mid(QStringLiteral("image://filepreview/").size()), &reported, QSize());
+            QVERIFY(!thumb.isNull());
+            QVERIFY(thumb.width() <= FilePreviewService::kThumbnailMaxDimension);
+            QVERIFY(thumb.height() <= FilePreviewService::kThumbnailMaxDimension);
+            QVERIFY(service.cacheImageBytesForTest() <= FilePreviewService::kDecodedImageCacheBytes);
+
+            service.selectFile(corruptVideoPath, QStringLiteral("corrupt.mp4"), false);
+            QTRY_VERIFY_WITH_TIMEOUT(!service.preview().value(QStringLiteral("loading")).toBool(), 5000);
+            QCOMPARE(service.preview().value(QStringLiteral("kind")).toString(), QStringLiteral("video"));
+            QVERIFY(!service.preview().value(QStringLiteral("imageReady")).toBool());
+            QCOMPARE(service.preview().value(QStringLiteral("message")).toString(),
+                     QStringLiteral("Couldn't preview video"));
+        }
+
+        // Clearing drops PDF/video thumbnails just like image previews.
+        service.clearAll();
+        QCOMPARE(service.cacheImageBytesForTest(), 0);
+        QCOMPARE(service.cacheEntryCountForTest(), 0);
     }
 
     void qmlClipboardPreviewsExpandAndShowImageAndText() {

@@ -44,6 +44,11 @@ public:
     static constexpr int kMaxImageDimension = 10000;
     static constexpr qint64 kMaxImagePixels = 12 * 1024 * 1024;
     static constexpr qint64 kMaxDecoderTempBytes = 64 * 1024 * 1024;
+    static constexpr qint64 kMaxThumbnailCacheFileBytes = 8 * 1024 * 1024;
+    static constexpr qint64 kMaxThumbnailOutputBytes = 8 * 1024 * 1024;
+    static constexpr int kMaxMetadataOutputBytes = 64 * 1024;
+    static constexpr int kThumbnailTimeoutMs = 4000;
+    static constexpr int kMetadataTimeoutMs = 1500;
     static constexpr int kDefaultDebounceMs = 70;
 
     explicit FilePreviewService(QObject *parent = nullptr);
@@ -71,10 +76,14 @@ public:
 
     void setDebounceMsForTest(int ms);
     void setWorkerDelayMsForTest(int ms);
+    void setThumbnailCacheDirForTest(const QString &path);
+    void setExternalThumbnailersEnabledForTest(bool enabled);
     int cacheImageBytesForTest() const;
     int cacheTextCharsForTest() const;
     int cacheEntryCountForTest() const;
     int workerRunCountForTest() const;
+    int thumbnailCacheHitCountForTest() const;
+    int subprocessRunCountForTest() const;
     QVector<quint64> previewLatencySamplesUs() const;
     QVector<quint64> cachedPreviewLatencySamplesUs() const;
 

@@ -1,24 +1,32 @@
 #include "file_preview.h"
 
+#include <QBuffer>
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
 #include <QImageReader>
 #include <QMutex>
 #include <QMutexLocker>
+#include <QProcess>
 #include <QRunnable>
 #include <QSet>
+#include <QStandardPaths>
 #include <QStringDecoder>
 #include <QThread>
 #include <QThreadPool>
 #include <QTimer>
+#include <QUrl>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <climits>
+#include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include <mutex>
 #include <optional>
@@ -36,10 +44,18 @@ enum class PreviewKind {
     None,
     Folder,
     Image,
+    Pdf,
+    Video,
     Text,
     Unsupported,
     Unavailable,
 };
+
+bool isVisualKind(PreviewKind kind) {
+    return kind == PreviewKind::Image ||
+           kind == PreviewKind::Pdf ||
+           kind == PreviewKind::Video;
+}
 
 struct PreviewData {
     QString cacheKey;
@@ -60,6 +76,7 @@ struct PreviewData {
     QString context = QStringLiteral("file");
     QString sourceLine;
     QString metricLabel;
+    QString metaLabel;
 };
 
 struct PreviewSelection {
@@ -213,15 +230,20 @@ bool isKnownTextBasename(const QString &name) {
     return names.contains(name.toLower());
 }
 
-const QHash<QString, QString> &otherTypeLabels() {
+const QHash<QString, QString> &videoTypeLabels() {
     static const QHash<QString, QString> map = {
-        {QStringLiteral("pdf"), QStringLiteral("PDF document")},
         {QStringLiteral("mp4"), QStringLiteral("Video")},
         {QStringLiteral("mkv"), QStringLiteral("Video")},
         {QStringLiteral("mov"), QStringLiteral("Video")},
         {QStringLiteral("webm"), QStringLiteral("Video")},
         {QStringLiteral("avi"), QStringLiteral("Video")},
         {QStringLiteral("m4v"), QStringLiteral("Video")},
+    };
+    return map;
+}
+
+const QHash<QString, QString> &otherTypeLabels() {
+    static const QHash<QString, QString> map = {
         {QStringLiteral("mp3"), QStringLiteral("Audio")},
         {QStringLiteral("flac"), QStringLiteral("Audio")},
         {QStringLiteral("wav"), QStringLiteral("Audio")},
@@ -262,6 +284,11 @@ Classification classify(const QString &name, bool isDir) {
     const auto imageIt = imageTypeLabels().constFind(ext);
     if (imageIt != imageTypeLabels().constEnd())
         return {PreviewKind::Image, imageIt.value()};
+    if (ext == QLatin1String("pdf"))
+        return {PreviewKind::Pdf, QStringLiteral("PDF document")};
+    const auto videoIt = videoTypeLabels().constFind(ext);
+    if (videoIt != videoTypeLabels().constEnd())
+        return {PreviewKind::Video, videoIt.value()};
     const auto textIt = textTypeLabels().constFind(ext);
     if (textIt != textTypeLabels().constEnd())
         return {PreviewKind::Text, textIt.value()};
@@ -283,6 +310,10 @@ QString kindString(PreviewKind kind) {
         return QStringLiteral("folder");
     case PreviewKind::Image:
         return QStringLiteral("image");
+    case PreviewKind::Pdf:
+        return QStringLiteral("pdf");
+    case PreviewKind::Video:
+        return QStringLiteral("video");
     case PreviewKind::Text:
         return QStringLiteral("text");
     case PreviewKind::Unsupported:
@@ -335,16 +366,29 @@ QString formatCharCount(int count) {
     return QStringLiteral("%1 chars").arg(count);
 }
 
-bool sameSelection(const PreviewSelection &a, const PreviewSelection &b) {
-    return a.source == b.source &&
-           a.itemId == b.itemId &&
-           a.key == b.key &&
-           a.path == b.path &&
-           a.name == b.name &&
-           a.text == b.text &&
-           a.charCount == b.charCount &&
-           a.historyIndex == b.historyIndex &&
-           a.isDir == b.isDir;
+QString formatPageCount(int pages) {
+    if (pages <= 0)
+        return {};
+    return pages == 1
+        ? QStringLiteral("1 page")
+        : QStringLiteral("%1 pages").arg(pages);
+}
+
+QString formatDuration(qint64 totalSeconds) {
+    if (totalSeconds <= 0)
+        return {};
+    const qint64 hours = totalSeconds / 3600;
+    const qint64 minutes = (totalSeconds % 3600) / 60;
+    const qint64 seconds = totalSeconds % 60;
+    if (hours > 0) {
+        return QStringLiteral("%1:%2:%3")
+            .arg(hours)
+            .arg(minutes, 2, 10, QLatin1Char('0'))
+            .arg(seconds, 2, 10, QLatin1Char('0'));
+    }
+    return QStringLiteral("%1:%2")
+        .arg(minutes, 2, 10, QLatin1Char('0'))
+        .arg(seconds, 2, 10, QLatin1Char('0'));
 }
 
 bool isCancelled(const std::shared_ptr<std::atomic<quint64>> &generation,
@@ -355,6 +399,497 @@ bool isCancelled(const std::shared_ptr<std::atomic<quint64>> &generation,
     if (!generation || generation->load(std::memory_order_relaxed) != expectedGen)
         return true;
     return false;
+}
+
+void ensureDecoderAllocationLimit() {
+    static std::once_flag allocationLimitOnce;
+    std::call_once(allocationLimitOnce, []() {
+        QImageReader::setAllocationLimit(
+            static_cast<int>(FilePreviewService::kMaxDecoderTempBytes / (1024 * 1024)));
+    });
+}
+
+enum class DecodeStatus {
+    Ok,
+    Cancelled,
+    TooLarge,
+    Unreadable,
+    DecodeFailed,
+};
+
+struct DecodeResult {
+    DecodeStatus status = DecodeStatus::Unreadable;
+    QImage image;
+    QSize originalSize;
+};
+
+DecodeResult decodeImageFromReader(QImageReader &reader,
+                                   const std::shared_ptr<std::atomic<quint64>> &generation,
+                                   const std::shared_ptr<std::atomic<bool>> &stopping,
+                                   quint64 expectedGen) {
+    DecodeResult out;
+    ensureDecoderAllocationLimit();
+    reader.setAutoTransform(true);
+    reader.setDecideFormatFromContent(true);
+    const QSize original = reader.size();
+    if (!original.isValid() || original.width() <= 0 || original.height() <= 0) {
+        out.status = DecodeStatus::Unreadable;
+        return out;
+    }
+    const qint64 pixels = static_cast<qint64>(original.width()) * original.height();
+    if (original.width() > FilePreviewService::kMaxImageDimension ||
+        original.height() > FilePreviewService::kMaxImageDimension ||
+        pixels > FilePreviewService::kMaxImagePixels ||
+        pixels * 4 > FilePreviewService::kMaxDecoderTempBytes) {
+        out.status = DecodeStatus::TooLarge;
+        return out;
+    }
+    out.originalSize = original;
+    QSize target = original;
+    if (target.width() > FilePreviewService::kThumbnailMaxDimension ||
+        target.height() > FilePreviewService::kThumbnailMaxDimension) {
+        target = target.scaled(FilePreviewService::kThumbnailMaxDimension,
+                               FilePreviewService::kThumbnailMaxDimension,
+                               Qt::KeepAspectRatio);
+    }
+    if (target != original)
+        reader.setScaledSize(target);
+
+    if (isCancelled(generation, stopping, expectedGen)) {
+        out.status = DecodeStatus::Cancelled;
+        return out;
+    }
+    QImage image = reader.read();
+    if (isCancelled(generation, stopping, expectedGen)) {
+        out.status = DecodeStatus::Cancelled;
+        return out;
+    }
+    if (image.isNull()) {
+        out.status = DecodeStatus::DecodeFailed;
+        return out;
+    }
+    if (image.width() > FilePreviewService::kThumbnailMaxDimension ||
+        image.height() > FilePreviewService::kThumbnailMaxDimension) {
+        image = image.scaled(FilePreviewService::kThumbnailMaxDimension,
+                             FilePreviewService::kThumbnailMaxDimension,
+                             Qt::KeepAspectRatio,
+                             Qt::SmoothTransformation);
+    }
+    out.image = std::move(image);
+    out.status = DecodeStatus::Ok;
+    return out;
+}
+
+DecodeResult decodeImageBytes(const QByteArray &bytes,
+                              const std::shared_ptr<std::atomic<quint64>> &generation,
+                              const std::shared_ptr<std::atomic<bool>> &stopping,
+                              quint64 expectedGen) {
+    QBuffer buffer;
+    buffer.setData(bytes);
+    if (!buffer.open(QIODevice::ReadOnly))
+        return {};
+    QImageReader reader(&buffer);
+    return decodeImageFromReader(reader, generation, stopping, expectedGen);
+}
+
+QString resolveThumbnailCacheRoot(const QString &overrideDir) {
+    if (!overrideDir.isEmpty())
+        return overrideDir;
+    const QString xdgCache = qEnvironmentVariable("XDG_CACHE_HOME");
+    if (!xdgCache.isEmpty())
+        return QDir(xdgCache).filePath(QStringLiteral("thumbnails"));
+    const QString home = QDir::homePath();
+    if (home.isEmpty())
+        return {};
+    return QDir(home).filePath(QStringLiteral(".cache/thumbnails"));
+}
+
+struct CachedThumbnail {
+    bool hit = false;
+    bool cancelled = false;
+    QImage image;
+    QString metaLabel;
+    int mediaWidth = 0;
+    int mediaHeight = 0;
+};
+
+QHash<QString, QString> readPngTextChunks(const QString &path) {
+    QHash<QString, QString> out;
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return out;
+    static constexpr uchar kPngSig[8] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
+    const QByteArray sig = file.read(8);
+    if (sig.size() != 8 || std::memcmp(sig.constData(), kPngSig, 8) != 0)
+        return out;
+
+    const qint64 fileSize = file.size();
+    int totalMetaBytes = 0;
+    for (int chunks = 0; chunks < 256; ++chunks) {
+        const QByteArray header = file.read(8);
+        if (header.size() != 8)
+            break;
+        const auto *h = reinterpret_cast<const uchar *>(header.constData());
+        const quint32 len = (static_cast<quint32>(h[0]) << 24) |
+                            (static_cast<quint32>(h[1]) << 16) |
+                            (static_cast<quint32>(h[2]) << 8) |
+                            static_cast<quint32>(h[3]);
+        const QByteArray type = header.mid(4, 4);
+        if (type == "IEND")
+            break;
+
+        const qint64 nextPos = file.pos() + static_cast<qint64>(len) + 4;
+        if (nextPos < file.pos() || nextPos > fileSize)
+            break;
+
+        if (type == "tEXt" && len > 0 && len <= 16 * 1024 &&
+            totalMetaBytes + static_cast<int>(len) <= 64 * 1024) {
+            const QByteArray payload = file.read(len);
+            if (payload.size() != static_cast<int>(len))
+                break;
+            totalMetaBytes += static_cast<int>(len);
+            const int nul = payload.indexOf('\0');
+            if (nul > 0) {
+                const QString key = QString::fromLatin1(payload.constData(), nul);
+                const QString val = QString::fromUtf8(payload.constData() + nul + 1,
+                                                      payload.size() - nul - 1);
+                if (key.startsWith(QLatin1String("Thumb::")))
+                    out.insert(key, val);
+            }
+            if (!file.seek(nextPos))
+                break;
+        } else {
+            if (!file.seek(nextPos))
+                break;
+        }
+    }
+    return out;
+}
+
+CachedThumbnail tryLoadFreedesktopThumbnail(const QFileInfo &sourceInfo,
+                                            PreviewKind kind,
+                                            const QString &overrideCacheDir,
+                                            const std::shared_ptr<std::atomic<quint64>> &generation,
+                                            const std::shared_ptr<std::atomic<bool>> &stopping,
+                                            quint64 expectedGen) {
+    CachedThumbnail out;
+    const QString cacheRoot = resolveThumbnailCacheRoot(overrideCacheDir);
+    if (cacheRoot.isEmpty())
+        return out;
+
+    const QString absPath = sourceInfo.absoluteFilePath();
+    const QByteArray uriBytes = QUrl::fromLocalFile(absPath).toEncoded(QUrl::FullyEncoded);
+    if (uriBytes.isEmpty())
+        return out;
+    const QString uriString = QString::fromUtf8(uriBytes);
+    const QString md5Name =
+        QString::fromLatin1(QCryptographicHash::hash(uriBytes, QCryptographicHash::Md5).toHex()) +
+        QStringLiteral(".png");
+
+    const qint64 sourceMtimeSecs = sourceInfo.lastModified().toSecsSinceEpoch();
+    const qint64 sourceSize = sourceInfo.size();
+
+    static const QStringList kSizes = {
+        QStringLiteral("x-large"),
+        QStringLiteral("large"),
+        QStringLiteral("xx-large"),
+        QStringLiteral("normal"),
+    };
+
+    for (const QString &sizeDir : kSizes) {
+        if (isCancelled(generation, stopping, expectedGen)) {
+            out.cancelled = true;
+            return out;
+        }
+        const QString candidatePath = cacheRoot + QLatin1Char('/') + sizeDir + QLatin1Char('/') + md5Name;
+        const QFileInfo cfi(candidatePath);
+        if (!cfi.exists() || cfi.isSymLink() || !cfi.isFile())
+            continue;
+        if (cfi.size() <= 0 || cfi.size() > FilePreviewService::kMaxThumbnailCacheFileBytes)
+            continue;
+
+        // Validate Thumb::* metadata directly from PNG tEXt chunks before decoding any pixels.
+        const QHash<QString, QString> meta = readPngTextChunks(candidatePath);
+        bool mtimeOk = false;
+        const qint64 thumbMtime = meta.value(QStringLiteral("Thumb::MTime")).toLongLong(&mtimeOk);
+        if (!mtimeOk || thumbMtime != sourceMtimeSecs)
+            continue;
+
+        const QString sizeStr = meta.value(QStringLiteral("Thumb::Size"));
+        if (!sizeStr.isEmpty()) {
+            bool sizeOk = false;
+            const qint64 thumbSize = sizeStr.toLongLong(&sizeOk);
+            if (!sizeOk || thumbSize != sourceSize)
+                continue;
+        }
+
+        const QString thumbUri = meta.value(QStringLiteral("Thumb::URI"));
+        if (!thumbUri.isEmpty() && thumbUri != uriString)
+            continue;
+
+        QImageReader reader(candidatePath);
+        const DecodeResult decoded = decodeImageFromReader(reader, generation, stopping, expectedGen);
+        if (decoded.status == DecodeStatus::Cancelled) {
+            out.cancelled = true;
+            return out;
+        }
+        if (decoded.status != DecodeStatus::Ok || decoded.image.isNull())
+            continue;
+
+        if (kind == PreviewKind::Pdf) {
+            bool ok = false;
+            const int pages = meta.value(QStringLiteral("Thumb::Document::Pages")).toInt(&ok);
+            if (ok && pages > 0)
+                out.metaLabel = formatPageCount(pages);
+        } else if (kind == PreviewKind::Video) {
+            bool lenOk = false;
+            const double lenSec = meta.value(QStringLiteral("Thumb::Movie::Length")).toDouble(&lenOk);
+            if (lenOk && std::isfinite(lenSec) && lenSec > 0.0)
+                out.metaLabel = formatDuration(static_cast<qint64>(std::llround(lenSec)));
+            bool wOk = false;
+            bool hOk = false;
+            const int w = meta.value(QStringLiteral("Thumb::Image::Width")).toInt(&wOk);
+            const int h = meta.value(QStringLiteral("Thumb::Image::Height")).toInt(&hOk);
+            if (wOk && hOk && w > 0 && h > 0) {
+                out.mediaWidth = w;
+                out.mediaHeight = h;
+            }
+        }
+
+        out.hit = true;
+        out.image = decoded.image;
+        return out;
+    }
+    return out;
+}
+
+QString cachedExecutablePath(const QString &name) {
+    static QMutex mutex;
+    static QHash<QString, QString> paths;
+    QMutexLocker locker(&mutex);
+    const auto it = paths.constFind(name);
+    if (it != paths.constEnd())
+        return it.value();
+    const QString resolved = QStandardPaths::findExecutable(name);
+    paths.insert(name, resolved);
+    return resolved;
+}
+
+struct ProcessResult {
+    bool ok = false;
+    bool cancelled = false;
+    bool timedOut = false;
+    bool overflow = false;
+    int exitCode = -1;
+    QByteArray stdoutData;
+    QByteArray stderrData;
+};
+
+bool drainProcessOutput(QProcess &proc,
+                        ProcessResult &out,
+                        int maxStdoutBytes,
+                        int maxStderrBytes) {
+    const QByteArray chunk = proc.readAllStandardOutput();
+    if (!chunk.isEmpty()) {
+        if (out.stdoutData.size() + chunk.size() > maxStdoutBytes)
+            return false;
+        out.stdoutData.append(chunk);
+    }
+    const QByteArray errChunk = proc.readAllStandardError();
+    if (!errChunk.isEmpty() && out.stderrData.size() < maxStderrBytes) {
+        const int room = maxStderrBytes - out.stderrData.size();
+        out.stderrData.append(errChunk.constData(),
+                              std::min<int>(room, static_cast<int>(errChunk.size())));
+    }
+    return true;
+}
+
+void killAndReap(QProcess &proc) {
+    if (proc.state() != QProcess::NotRunning) {
+        proc.kill();
+        proc.waitForFinished(250);
+    }
+}
+
+void runBoundedProcessPair(const QString &primaryExe,
+                           const QStringList &primaryArgs,
+                           int primaryTimeoutMs,
+                           int primaryMaxStdout,
+                           int primaryMaxStderr,
+                           ProcessResult &primaryOut,
+                           const QString &metaExe,
+                           const QStringList &metaArgs,
+                           int metaTimeoutMs,
+                           int metaMaxStdout,
+                           int metaMaxStderr,
+                           ProcessResult &metaOut,
+                           const std::shared_ptr<std::atomic<quint64>> &generation,
+                           const std::shared_ptr<std::atomic<bool>> &stopping,
+                           quint64 expectedGen,
+                           const std::shared_ptr<std::atomic<int>> &subprocessCounter) {
+    if (isCancelled(generation, stopping, expectedGen)) {
+        primaryOut.cancelled = true;
+        metaOut.cancelled = true;
+        return;
+    }
+
+    QProcess primaryProc;
+    QProcess metaProc;
+    bool primaryActive = false;
+    bool metaActive = false;
+
+    if (!primaryExe.isEmpty()) {
+        if (subprocessCounter)
+            subprocessCounter->fetch_add(1, std::memory_order_relaxed);
+        primaryProc.setStandardInputFile(QProcess::nullDevice());
+        primaryProc.start(primaryExe, primaryArgs);
+        primaryActive = primaryProc.waitForStarted(std::min(primaryTimeoutMs, 500));
+    }
+    if (!metaExe.isEmpty()) {
+        if (subprocessCounter)
+            subprocessCounter->fetch_add(1, std::memory_order_relaxed);
+        metaProc.setStandardInputFile(QProcess::nullDevice());
+        metaProc.start(metaExe, metaArgs);
+        metaActive = metaProc.waitForStarted(std::min(metaTimeoutMs, 500));
+    }
+
+    QElapsedTimer timer;
+    timer.start();
+
+    while (primaryActive || metaActive) {
+        if (isCancelled(generation, stopping, expectedGen)) {
+            if (primaryActive) {
+                killAndReap(primaryProc);
+                primaryOut.cancelled = true;
+            }
+            if (metaActive) {
+                killAndReap(metaProc);
+                metaOut.cancelled = true;
+            }
+            return;
+        }
+
+        const qint64 elapsed = timer.elapsed();
+        if (primaryActive) {
+            if (elapsed >= primaryTimeoutMs) {
+                killAndReap(primaryProc);
+                primaryOut.timedOut = true;
+                primaryActive = false;
+            } else {
+                // Worker threads have no Qt event loop: drive poll()/waitpid() explicitly.
+                primaryProc.waitForReadyRead(metaActive ? 5 : 10);
+                if (!drainProcessOutput(primaryProc, primaryOut, primaryMaxStdout, primaryMaxStderr)) {
+                    killAndReap(primaryProc);
+                    primaryOut.overflow = true;
+                    primaryActive = false;
+                } else if (primaryProc.state() == QProcess::NotRunning || primaryProc.waitForFinished(0)) {
+                    if (!drainProcessOutput(primaryProc, primaryOut, primaryMaxStdout, primaryMaxStderr))
+                        primaryOut.overflow = true;
+                    primaryOut.exitCode = primaryProc.exitCode();
+                    primaryOut.ok = !primaryOut.overflow &&
+                                    primaryProc.exitStatus() == QProcess::NormalExit &&
+                                    primaryOut.exitCode == 0;
+                    primaryActive = false;
+                }
+            }
+        }
+        if (metaActive) {
+            if (elapsed >= metaTimeoutMs) {
+                killAndReap(metaProc);
+                metaOut.timedOut = true;
+                metaActive = false;
+            } else {
+                metaProc.waitForReadyRead(primaryActive ? 5 : 10);
+                if (!drainProcessOutput(metaProc, metaOut, metaMaxStdout, metaMaxStderr)) {
+                    killAndReap(metaProc);
+                    metaOut.overflow = true;
+                    metaActive = false;
+                } else if (metaProc.state() == QProcess::NotRunning || metaProc.waitForFinished(0)) {
+                    if (!drainProcessOutput(metaProc, metaOut, metaMaxStdout, metaMaxStderr))
+                        metaOut.overflow = true;
+                    metaOut.exitCode = metaProc.exitCode();
+                    metaOut.ok = !metaOut.overflow &&
+                                 metaProc.exitStatus() == QProcess::NormalExit &&
+                                 metaOut.exitCode == 0;
+                    metaActive = false;
+                }
+            }
+        }
+    }
+}
+
+ProcessResult runBoundedProcess(const QString &executable,
+                                const QStringList &args,
+                                int timeoutMs,
+                                int maxStdoutBytes,
+                                int maxStderrBytes,
+                                const std::shared_ptr<std::atomic<quint64>> &generation,
+                                const std::shared_ptr<std::atomic<bool>> &stopping,
+                                quint64 expectedGen,
+                                const std::shared_ptr<std::atomic<int>> &subprocessCounter) {
+    ProcessResult out;
+    ProcessResult unused;
+    runBoundedProcessPair(executable, args, timeoutMs, maxStdoutBytes, maxStderrBytes, out,
+                          {}, {}, 0, 0, 0, unused,
+                          generation, stopping, expectedGen, subprocessCounter);
+    return out;
+}
+
+int parsePdfPageCount(const QByteArray &pdfinfoStdout) {
+    const QList<QByteArray> lines = pdfinfoStdout.split('\n');
+    for (const QByteArray &raw : lines) {
+        const QByteArray line = raw.trimmed();
+        if (line.startsWith("Pages:")) {
+            bool ok = false;
+            const int pages = line.mid(6).trimmed().toInt(&ok);
+            if (ok && pages > 0)
+                return pages;
+        }
+    }
+    return 0;
+}
+
+struct VideoMetadata {
+    int width = 0;
+    int height = 0;
+    qint64 durationSeconds = 0;
+};
+
+VideoMetadata parseFfprobeMetadata(const QByteArray &stdoutData) {
+    VideoMetadata meta;
+    const QList<QByteArray> lines = stdoutData.split('\n');
+    for (const QByteArray &raw : lines) {
+        const QByteArray line = raw.trimmed();
+        if (line.startsWith("width=")) {
+            bool ok = false;
+            const int w = line.mid(6).trimmed().toInt(&ok);
+            if (ok && w > 0)
+                meta.width = w;
+        } else if (line.startsWith("height=")) {
+            bool ok = false;
+            const int h = line.mid(7).trimmed().toInt(&ok);
+            if (ok && h > 0)
+                meta.height = h;
+        } else if (line.startsWith("duration=")) {
+            bool ok = false;
+            const double d = line.mid(9).trimmed().toDouble(&ok);
+            if (ok && std::isfinite(d) && d > 0.0)
+                meta.durationSeconds = static_cast<qint64>(std::llround(d));
+        }
+    }
+    return meta;
+}
+
+bool sameSelection(const PreviewSelection &a, const PreviewSelection &b) {
+    return a.source == b.source &&
+           a.itemId == b.itemId &&
+           a.key == b.key &&
+           a.path == b.path &&
+           a.name == b.name &&
+           a.text == b.text &&
+           a.charCount == b.charCount &&
+           a.historyIndex == b.historyIndex &&
+           a.isDir == b.isDir;
 }
 
 QString decodeTextBytes(QByteArray bytes, bool truncated, bool *binaryOut) {
@@ -428,10 +963,18 @@ QString sanitizeSnippet(const QString &text, bool *truncatedOut) {
     return snippet;
 }
 
+struct PreviewBuildOptions {
+    QString thumbnailCacheDir;
+    bool externalThumbnailersEnabled = true;
+    std::shared_ptr<std::atomic<int>> thumbnailCacheHits;
+    std::shared_ptr<std::atomic<int>> subprocessRuns;
+};
+
 PreviewData buildPreviewData(const std::shared_ptr<std::atomic<quint64>> &generation,
                              const std::shared_ptr<std::atomic<bool>> &stopping,
                              quint64 expectedGen,
                              const PreviewSelection &selection,
+                             const PreviewBuildOptions &options,
                              bool *cancelledOut) {
     *cancelledOut = false;
     PreviewData d;
@@ -532,16 +1075,19 @@ PreviewData buildPreviewData(const std::shared_ptr<std::atomic<quint64>> &genera
             d.message = QStringLiteral("Image is too large to preview");
             return d;
         }
-        static std::once_flag allocationLimitOnce;
-        std::call_once(allocationLimitOnce, []() {
-            QImageReader::setAllocationLimit(
-                static_cast<int>(FilePreviewService::kMaxDecoderTempBytes / (1024 * 1024)));
-        });
         QImageReader reader(selection.path);
-        reader.setAutoTransform(true);
-        reader.setDecideFormatFromContent(true);
-        const QSize original = reader.size();
-        if (!original.isValid() || original.width() <= 0 || original.height() <= 0) {
+        const DecodeResult decoded = decodeImageFromReader(reader, generation, stopping, expectedGen);
+        if (decoded.status == DecodeStatus::Cancelled) {
+            *cancelledOut = true;
+            return d;
+        }
+        if (decoded.status == DecodeStatus::TooLarge) {
+            d.kind = PreviewKind::Unsupported;
+            d.loaded = true;
+            d.message = QStringLiteral("Image is too large to preview");
+            return d;
+        }
+        if (decoded.status == DecodeStatus::Unreadable) {
             d.kind = PreviewKind::Unsupported;
             d.loaded = true;
             d.message = isClipboardImage
@@ -549,38 +1095,7 @@ PreviewData buildPreviewData(const std::shared_ptr<std::atomic<quint64>> &genera
                 : QStringLiteral("Couldn't read image");
             return d;
         }
-        const qint64 pixels = static_cast<qint64>(original.width()) * original.height();
-        if (original.width() > FilePreviewService::kMaxImageDimension ||
-            original.height() > FilePreviewService::kMaxImageDimension ||
-            pixels > FilePreviewService::kMaxImagePixels ||
-            pixels * 4 > FilePreviewService::kMaxDecoderTempBytes) {
-            d.kind = PreviewKind::Unsupported;
-            d.loaded = true;
-            d.message = QStringLiteral("Image is too large to preview");
-            return d;
-        }
-        d.imageWidth = original.width();
-        d.imageHeight = original.height();
-        QSize target = original;
-        if (target.width() > FilePreviewService::kThumbnailMaxDimension ||
-            target.height() > FilePreviewService::kThumbnailMaxDimension) {
-            target = target.scaled(FilePreviewService::kThumbnailMaxDimension,
-                                   FilePreviewService::kThumbnailMaxDimension,
-                                   Qt::KeepAspectRatio);
-        }
-        if (target != original)
-            reader.setScaledSize(target);
-
-        if (isCancelled(generation, stopping, expectedGen)) {
-            *cancelledOut = true;
-            return d;
-        }
-        QImage image = reader.read();
-        if (isCancelled(generation, stopping, expectedGen)) {
-            *cancelledOut = true;
-            return d;
-        }
-        if (image.isNull()) {
+        if (decoded.status == DecodeStatus::DecodeFailed) {
             d.kind = PreviewKind::Unsupported;
             d.loaded = true;
             d.message = isClipboardImage
@@ -588,15 +1103,269 @@ PreviewData buildPreviewData(const std::shared_ptr<std::atomic<quint64>> &genera
                 : QStringLiteral("Couldn't decode image");
             return d;
         }
-        if (image.width() > FilePreviewService::kThumbnailMaxDimension ||
-            image.height() > FilePreviewService::kThumbnailMaxDimension) {
-            image = image.scaled(FilePreviewService::kThumbnailMaxDimension,
-                                 FilePreviewService::kThumbnailMaxDimension,
-                                 Qt::KeepAspectRatio,
-                                 Qt::SmoothTransformation);
-        }
-        d.image = std::move(image);
+        d.imageWidth = decoded.originalSize.width();
+        d.imageHeight = decoded.originalSize.height();
+        d.image = decoded.image;
         d.kind = PreviewKind::Image;
+        d.loaded = true;
+        d.message.clear();
+        return d;
+    }
+
+    if (d.kind == PreviewKind::Pdf || d.kind == PreviewKind::Video) {
+        const QString absPath = fi.absoluteFilePath();
+        const CachedThumbnail cached = tryLoadFreedesktopThumbnail(
+            fi, d.kind, options.thumbnailCacheDir, generation, stopping, expectedGen);
+        if (cached.cancelled) {
+            *cancelledOut = true;
+            return d;
+        }
+        if (cached.hit && !cached.image.isNull()) {
+            if (options.thumbnailCacheHits)
+                options.thumbnailCacheHits->fetch_add(1, std::memory_order_relaxed);
+            d.image = cached.image;
+            d.metaLabel = cached.metaLabel;
+            if (d.kind == PreviewKind::Video && cached.mediaWidth > 0 && cached.mediaHeight > 0) {
+                d.imageWidth = cached.mediaWidth;
+                d.imageHeight = cached.mediaHeight;
+            }
+            d.loaded = true;
+            d.message.clear();
+            return d;
+        }
+
+        if (!options.externalThumbnailersEnabled) {
+            d.loaded = true;
+            d.message = d.kind == PreviewKind::Pdf
+                ? QStringLiteral("No cached PDF preview available")
+                : QStringLiteral("No cached video preview available");
+            return d;
+        }
+
+        if (d.kind == PreviewKind::Pdf) {
+            const QString pdftoppm = cachedExecutablePath(QStringLiteral("pdftoppm"));
+            if (pdftoppm.isEmpty()) {
+                d.loaded = true;
+                d.message = QStringLiteral("PDF preview tool unavailable");
+                return d;
+            }
+            const QStringList args = {
+                QStringLiteral("-png"),
+                QStringLiteral("-f"), QStringLiteral("1"),
+                QStringLiteral("-l"), QStringLiteral("1"),
+                QStringLiteral("-singlefile"),
+                QStringLiteral("-scale-to"),
+                QString::number(FilePreviewService::kThumbnailMaxDimension),
+                QStringLiteral("--"),
+                absPath,
+            };
+            const QString pdfinfo = cachedExecutablePath(QStringLiteral("pdfinfo"));
+            ProcessResult proc;
+            ProcessResult info;
+            runBoundedProcessPair(
+                pdftoppm, args,
+                FilePreviewService::kThumbnailTimeoutMs,
+                static_cast<int>(FilePreviewService::kMaxThumbnailOutputBytes),
+                4096,
+                proc,
+                pdfinfo, {QStringLiteral("--"), absPath},
+                FilePreviewService::kMetadataTimeoutMs,
+                FilePreviewService::kMaxMetadataOutputBytes,
+                2048,
+                info,
+                generation, stopping, expectedGen, options.subprocessRuns);
+            if (proc.cancelled || info.cancelled) {
+                *cancelledOut = true;
+                return d;
+            }
+            if (info.ok) {
+                const int pages = parsePdfPageCount(info.stdoutData);
+                if (pages > 0)
+                    d.metaLabel = formatPageCount(pages);
+            }
+            if (!proc.ok || proc.stdoutData.isEmpty()) {
+                d.loaded = true;
+                if (proc.timedOut) {
+                    d.message = QStringLiteral("PDF preview timed out");
+                } else if (proc.stderrData.contains("Password") || proc.stderrData.contains("password")) {
+                    d.message = QStringLiteral("Password-protected PDF");
+                } else {
+                    d.message = QStringLiteral("Couldn't preview PDF");
+                }
+                return d;
+            }
+            const DecodeResult decoded = decodeImageBytes(proc.stdoutData, generation, stopping, expectedGen);
+            if (decoded.status == DecodeStatus::Cancelled) {
+                *cancelledOut = true;
+                return d;
+            }
+            if (decoded.status != DecodeStatus::Ok || decoded.image.isNull()) {
+                d.loaded = true;
+                d.message = QStringLiteral("Couldn't preview PDF");
+                return d;
+            }
+            d.image = decoded.image;
+            d.loaded = true;
+            d.message.clear();
+            return d;
+        }
+
+        // Video: prefer fast ffmpegthumbnailer (10% seek) in parallel with ffprobe metadata,
+        // falling back to ffmpeg frame 1 if ffmpegthumbnailer is missing or fails.
+        const QString thumbBin = cachedExecutablePath(QStringLiteral("ffmpegthumbnailer"));
+        const QString ffmpegBin = cachedExecutablePath(QStringLiteral("ffmpeg"));
+        const QString ffprobeBin = cachedExecutablePath(QStringLiteral("ffprobe"));
+        if (thumbBin.isEmpty() && ffmpegBin.isEmpty()) {
+            d.loaded = true;
+            d.message = QStringLiteral("Video preview tool unavailable");
+            return d;
+        }
+
+        bool gotThumb = false;
+        bool timedOut = false;
+        bool metaDone = false;
+        const QStringList ffprobeArgs = {
+            QStringLiteral("-v"), QStringLiteral("error"),
+            QStringLiteral("-select_streams"), QStringLiteral("v:0"),
+            QStringLiteral("-show_entries"), QStringLiteral("stream=width,height:format=duration"),
+            QStringLiteral("-of"), QStringLiteral("default=noprint_wrappers=1:nokey=0"),
+            QStringLiteral("file:") + absPath,
+        };
+        auto applyVideoMeta = [&](const ProcessResult &info) {
+            if (!info.ok)
+                return;
+            const VideoMetadata meta = parseFfprobeMetadata(info.stdoutData);
+            if (meta.width > 0 && meta.height > 0) {
+                d.imageWidth = meta.width;
+                d.imageHeight = meta.height;
+            }
+            if (meta.durationSeconds > 0)
+                d.metaLabel = formatDuration(meta.durationSeconds);
+        };
+
+        if (!thumbBin.isEmpty()) {
+            const QStringList args = {
+                QStringLiteral("-i"), absPath,
+                QStringLiteral("-o"), QStringLiteral("-"),
+                QStringLiteral("-c"), QStringLiteral("jpeg"),
+                QStringLiteral("-q"), QStringLiteral("8"),
+                QStringLiteral("-s"), QString::number(FilePreviewService::kThumbnailMaxDimension),
+                QStringLiteral("-t"), QStringLiteral("10"),
+            };
+            ProcessResult proc;
+            ProcessResult info;
+            runBoundedProcessPair(
+                thumbBin, args,
+                FilePreviewService::kThumbnailTimeoutMs,
+                static_cast<int>(FilePreviewService::kMaxThumbnailOutputBytes),
+                4096,
+                proc,
+                ffprobeBin, ffprobeArgs,
+                FilePreviewService::kMetadataTimeoutMs,
+                16 * 1024,
+                2048,
+                info,
+                generation, stopping, expectedGen, options.subprocessRuns);
+            metaDone = !ffprobeBin.isEmpty();
+            if (proc.cancelled || info.cancelled) {
+                *cancelledOut = true;
+                return d;
+            }
+            applyVideoMeta(info);
+            timedOut = proc.timedOut;
+            if (proc.ok && !proc.stdoutData.isEmpty()) {
+                const DecodeResult decoded = decodeImageBytes(proc.stdoutData, generation, stopping, expectedGen);
+                if (decoded.status == DecodeStatus::Cancelled) {
+                    *cancelledOut = true;
+                    return d;
+                }
+                if (decoded.status == DecodeStatus::Ok && !decoded.image.isNull()) {
+                    d.image = decoded.image;
+                    gotThumb = true;
+                }
+            }
+        }
+
+        if (!gotThumb && !ffmpegBin.isEmpty() && !timedOut) {
+            const QString scaleExpr = QStringLiteral(
+                "scale='min(%1,iw)':'min(%1,ih)':force_original_aspect_ratio=decrease")
+                .arg(FilePreviewService::kThumbnailMaxDimension);
+            const QStringList args = {
+                QStringLiteral("-loglevel"), QStringLiteral("error"),
+                QStringLiteral("-nostdin"),
+                QStringLiteral("-i"), QStringLiteral("file:") + absPath,
+                QStringLiteral("-frames:v"), QStringLiteral("1"),
+                QStringLiteral("-vf"), scaleExpr,
+                QStringLiteral("-f"), QStringLiteral("image2pipe"),
+                QStringLiteral("-vcodec"), QStringLiteral("mjpeg"),
+                QStringLiteral("-q:v"), QStringLiteral("5"),
+                QStringLiteral("-"),
+            };
+            if (!metaDone && !ffprobeBin.isEmpty()) {
+                ProcessResult proc;
+                ProcessResult info;
+                runBoundedProcessPair(
+                    ffmpegBin, args,
+                    FilePreviewService::kThumbnailTimeoutMs,
+                    static_cast<int>(FilePreviewService::kMaxThumbnailOutputBytes),
+                    4096,
+                    proc,
+                    ffprobeBin, ffprobeArgs,
+                    FilePreviewService::kMetadataTimeoutMs,
+                    16 * 1024,
+                    2048,
+                    info,
+                    generation, stopping, expectedGen, options.subprocessRuns);
+                if (proc.cancelled || info.cancelled) {
+                    *cancelledOut = true;
+                    return d;
+                }
+                applyVideoMeta(info);
+                timedOut = proc.timedOut;
+                if (proc.ok && !proc.stdoutData.isEmpty()) {
+                    const DecodeResult decoded = decodeImageBytes(proc.stdoutData, generation, stopping, expectedGen);
+                    if (decoded.status == DecodeStatus::Cancelled) {
+                        *cancelledOut = true;
+                        return d;
+                    }
+                    if (decoded.status == DecodeStatus::Ok && !decoded.image.isNull()) {
+                        d.image = decoded.image;
+                        gotThumb = true;
+                    }
+                }
+            } else {
+                const ProcessResult proc = runBoundedProcess(
+                    ffmpegBin, args,
+                    FilePreviewService::kThumbnailTimeoutMs,
+                    static_cast<int>(FilePreviewService::kMaxThumbnailOutputBytes),
+                    4096,
+                    generation, stopping, expectedGen, options.subprocessRuns);
+                if (proc.cancelled) {
+                    *cancelledOut = true;
+                    return d;
+                }
+                timedOut = proc.timedOut;
+                if (proc.ok && !proc.stdoutData.isEmpty()) {
+                    const DecodeResult decoded = decodeImageBytes(proc.stdoutData, generation, stopping, expectedGen);
+                    if (decoded.status == DecodeStatus::Cancelled) {
+                        *cancelledOut = true;
+                        return d;
+                    }
+                    if (decoded.status == DecodeStatus::Ok && !decoded.image.isNull()) {
+                        d.image = decoded.image;
+                        gotThumb = true;
+                    }
+                }
+            }
+        }
+
+        if (!gotThumb) {
+            d.loaded = true;
+            d.message = timedOut
+                ? QStringLiteral("Video preview timed out")
+                : QStringLiteral("Couldn't preview video");
+            return d;
+        }
         d.loaded = true;
         d.message.clear();
         return d;
@@ -645,6 +1414,7 @@ struct PreviewWorkerRequest {
     quint64 requestId = 0;
     quint64 expectedGen = 0;
     PreviewSelection selection;
+    PreviewBuildOptions options;
     int delayMs = 0;
     std::shared_ptr<std::atomic<quint64>> generation;
     std::shared_ptr<std::atomic<bool>> stopping;
@@ -681,6 +1451,7 @@ public:
                                         m_request.stopping,
                                         m_request.expectedGen,
                                         m_request.selection,
+                                        m_request.options,
                                         &cancelled);
             out.cancelled = cancelled;
         }
@@ -763,7 +1534,9 @@ struct FilePreviewService::Private {
         : q(service)
         , generation(std::make_shared<std::atomic<quint64>>(0))
         , stopping(std::make_shared<std::atomic<bool>>(false))
-        , imageStore(std::make_shared<PreviewImageStore>()) {
+        , imageStore(std::make_shared<PreviewImageStore>())
+        , thumbnailCacheHits(std::make_shared<std::atomic<int>>(0))
+        , subprocessRuns(std::make_shared<std::atomic<int>>(0)) {
         pool.setMaxThreadCount(1);
         debounce.setSingleShot(true);
         debounce.setInterval(defaultDebounceMs);
@@ -774,12 +1547,16 @@ struct FilePreviewService::Private {
     QTimer debounce;
     int defaultDebounceMs = FilePreviewService::kDefaultDebounceMs;
     int workerDelayMsForTest = 0;
+    QString thumbnailCacheDirForTest;
+    bool externalThumbnailersEnabledForTest = true;
     bool visible = false;
     bool enabled = true;
     bool paneAvailable = true;
     std::shared_ptr<std::atomic<quint64>> generation;
     std::shared_ptr<std::atomic<bool>> stopping;
     std::shared_ptr<PreviewImageStore> imageStore;
+    std::shared_ptr<std::atomic<int>> thumbnailCacheHits;
+    std::shared_ptr<std::atomic<int>> subprocessRuns;
 
     PreviewSelection selection;
     bool hasSelection = false;
@@ -805,7 +1582,7 @@ struct FilePreviewService::Private {
 
     QVariantMap toMap(const PreviewData &data, const QString &imageUrl) const {
         const bool isText = data.kind == PreviewKind::Text;
-        const bool isImage = data.kind == PreviewKind::Image;
+        const bool isVisual = isVisualKind(data.kind);
         const QString context = data.context.isEmpty() ? QStringLiteral("file") : data.context;
         QString sizeLabel;
         if (!data.metricLabel.isEmpty()) {
@@ -830,11 +1607,12 @@ struct FilePreviewService::Private {
         map.insert(QStringLiteral("typeLabel"), data.typeLabel);
         map.insert(QStringLiteral("sizeBytes"), static_cast<qlonglong>(data.sizeBytes));
         map.insert(QStringLiteral("sizeLabel"), sizeLabel);
+        map.insert(QStringLiteral("metaLabel"), data.metaLabel);
         map.insert(QStringLiteral("dimensionsLabel"), dimensionsLabel);
         map.insert(QStringLiteral("modifiedMs"), static_cast<qlonglong>(data.modifiedMs));
         map.insert(QStringLiteral("modifiedLabel"), formatModified(data.modifiedMs));
         map.insert(QStringLiteral("imageUrl"), imageUrl);
-        map.insert(QStringLiteral("imageReady"), data.loaded && isImage && !data.image.isNull());
+        map.insert(QStringLiteral("imageReady"), data.loaded && isVisual && !data.image.isNull());
         map.insert(QStringLiteral("text"), isText ? data.text : QString());
         map.insert(QStringLiteral("textReady"), data.loaded && isText);
         map.insert(QStringLiteral("textTruncated"), isText && data.textTruncated);
@@ -857,6 +1635,7 @@ struct FilePreviewService::Private {
         data.name = sel.name;
         data.modifiedMs = 0;
         data.sourceLine = QStringLiteral("Clipboard history · #%1").arg(sel.historyIndex + 1);
+        data.metaLabel.clear();
         if (sel.source == FilePreviewService::PreviewSource::ClipboardImage) {
             data.path = sel.path;
             data.typeLabel = QStringLiteral("Clipboard image");
@@ -893,7 +1672,7 @@ struct FilePreviewService::Private {
 
     void publishLoaded(const PreviewData &data) {
         QString imageUrl;
-        if (data.kind == PreviewKind::Image && !data.image.isNull()) {
+        if (isVisualKind(data.kind) && !data.image.isNull()) {
             const QString token = imageStore->setImage(data.image);
             imageUrl = QStringLiteral("image://filepreview/%1").arg(token);
         } else {
@@ -1027,6 +1806,10 @@ struct FilePreviewService::Private {
         workerRequest.requestId = requestId;
         workerRequest.expectedGen = request.expectedGen;
         workerRequest.selection = request.selection;
+        workerRequest.options.thumbnailCacheDir = thumbnailCacheDirForTest;
+        workerRequest.options.externalThumbnailersEnabled = externalThumbnailersEnabledForTest;
+        workerRequest.options.thumbnailCacheHits = thumbnailCacheHits;
+        workerRequest.options.subprocessRuns = subprocessRuns;
         workerRequest.delayMs = workerDelayMsForTest;
         workerRequest.generation = generation;
         workerRequest.stopping = stopping;
@@ -1257,6 +2040,18 @@ void FilePreviewService::setWorkerDelayMsForTest(int ms) {
     d->workerDelayMsForTest = std::clamp(ms, 0, 5000);
 }
 
+void FilePreviewService::setThumbnailCacheDirForTest(const QString &path) {
+    if (!d)
+        return;
+    d->thumbnailCacheDirForTest = path;
+}
+
+void FilePreviewService::setExternalThumbnailersEnabledForTest(bool enabled) {
+    if (!d)
+        return;
+    d->externalThumbnailersEnabledForTest = enabled;
+}
+
 int FilePreviewService::cacheImageBytesForTest() const {
     return d ? static_cast<int>(d->cacheImageBytes) : 0;
 }
@@ -1271,6 +2066,14 @@ int FilePreviewService::cacheEntryCountForTest() const {
 
 int FilePreviewService::workerRunCountForTest() const {
     return d ? d->workerRuns : 0;
+}
+
+int FilePreviewService::thumbnailCacheHitCountForTest() const {
+    return d ? d->thumbnailCacheHits->load(std::memory_order_relaxed) : 0;
+}
+
+int FilePreviewService::subprocessRunCountForTest() const {
+    return d ? d->subprocessRuns->load(std::memory_order_relaxed) : 0;
 }
 
 QVector<quint64> FilePreviewService::previewLatencySamplesUs() const {
