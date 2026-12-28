@@ -147,8 +147,23 @@ start_daemon() {
     fi
 
     say "Starting TinySpot in the background..."
-    nohup "$BIN_PATH" serve --start-hidden </dev/null >/dev/null 2>&1 &
-    disown 2>/dev/null || true
+    # Prefer a transient user service so the daemon lives outside the invoking
+    # shell's process/cgroup lifetime (terminal teardown and agent shells reap
+    # nohup'd children when their scope exits).
+    local launched_systemd=0
+    if command -v systemd-run >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
+        systemctl --user stop tinyspot.service >/dev/null 2>&1 || true
+        if systemd-run --user --unit=tinyspot --collect --service-type=simple \
+            --property=Restart=on-failure --property=RestartSec=1 \
+            --description="TinySpot launcher daemon" \
+            "$BIN_PATH" serve --start-hidden >/dev/null 2>&1; then
+            launched_systemd=1
+        fi
+    fi
+    if (( ! launched_systemd )); then
+        nohup "$BIN_PATH" serve --start-hidden </dev/null >/dev/null 2>&1 &
+        disown 2>/dev/null || true
+    fi
 
     local i
     for ((i = 0; i < 20; i++)); do
