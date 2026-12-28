@@ -12,11 +12,7 @@ Item {
     // Single T3 Code layout/geometry profile for every theme; only tokens change.
     readonly property bool reui: true
     readonly property bool t3: true
-    readonly property int cardRadius: t3
-        ? (theme.radiusOverride >= 0 ? Math.min(16, theme.radiusOverride) : 12)
-        : (reui
-            ? (theme.radiusOverride >= 0 ? Math.min(16, theme.radiusOverride) : 14)
-            : (theme.radius > 0 ? Math.min(16, theme.radius) : 12))
+    readonly property int cardRadius: Math.min(16, Math.max(0, theme.radius))
     readonly property int rowRadius: t3
         ? 6
         : (reui
@@ -593,7 +589,7 @@ Item {
                     id: paneScroll
                     anchors.fill: parent
                     contentWidth: width
-                    contentHeight: paneCol.implicitHeight + 28
+                    contentHeight: paneCol.implicitHeight + ((settingsRoot.systemApplyNote.length > 0 || backend.prefixError.length > 0) ? 64 : 28)
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
 
@@ -697,8 +693,7 @@ Item {
                                                 onEditingFinished: {
                                                     if (text.trim().length > 0)
                                                         backend.bookmarkPrefix = text
-                                                    else
-                                                        text = backend.bookmarkPrefix
+                                                    text = backend.bookmarkPrefix
                                                 }
                                             }
 
@@ -978,11 +973,12 @@ Item {
                                         ActionChip {
                                             label: "Add"
                                             onClicked: {
-                                                if (backend.addCustomBookmarkPath(customPathInput.text)) {
+                                                const reason = backend.customBookmarkPathError(customPathInput.text)
+                                                if (reason.length === 0 && backend.addCustomBookmarkPath(customPathInput.text)) {
                                                     customPathInput.text = ""
                                                     settingsRoot.customPathError = ""
                                                 } else {
-                                                    settingsRoot.customPathError = "Path must exist and be absolute (or ~/...)"
+                                                    settingsRoot.customPathError = reason.length > 0 ? reason : "Could not add bookmark path"
                                                 }
                                             }
                                         }
@@ -1437,7 +1433,7 @@ Item {
                                         font.pixelSize: 11
                                     }
                                     Text {
-                                        text: "Theme: " + theme.activeThemeName + " · radius: " + (theme.reui && theme.radiusOverride < 0 ? 14 : theme.radius) + "px"
+                                        text: "Theme: " + theme.activeThemeName + " · radius: " + settingsRoot.cardRadius + "px"
                                         textFormat: Text.PlainText
                                         color: theme.muted
                                         font.family: theme.monoFontFamily
@@ -1610,11 +1606,12 @@ Item {
                                         ActionChip {
                                             label: "Add"
                                             onClicked: {
-                                                if (backend.addFileSearchRoot(fileRootInput.text)) {
+                                                const reason = backend.fileSearchRootError(fileRootInput.text)
+                                                if (reason.length === 0 && backend.addFileSearchRoot(fileRootInput.text)) {
                                                     fileRootInput.text = ""
                                                     settingsRoot.fileRootError = ""
                                                 } else {
-                                                    settingsRoot.fileRootError = "Folder must exist and not already be listed"
+                                                    settingsRoot.fileRootError = reason.length > 0 ? reason : "Could not add file search root"
                                                 }
                                             }
                                         }
@@ -1711,17 +1708,6 @@ Item {
                                 ActionChip { label: "google"; active: backend.googleSearchPrefix === "google"; onClicked: backend.googleSearchPrefix = "google" }
                             }
                         }
-
-                        // Quiet transient confirmation note
-                        Text {
-                            visible: settingsRoot.systemApplyNote.length > 0
-                            text: settingsRoot.systemApplyNote
-                            textFormat: Text.PlainText
-                            color: theme.accent
-                            font.family: theme.uiFontFamily
-                            font.pixelSize: 11
-                            Layout.topMargin: 2
-                        }
                     }
                 }
 
@@ -1736,6 +1722,43 @@ Item {
                     radius: 2
                     color: theme.dim
                     opacity: 0.45
+                }
+
+                // Fixed status/error note so confirmations stay visible on long tabs.
+                Rectangle {
+                    id: statusNote
+                    objectName: "settingsStatusNote"
+                    readonly property string message: backend.prefixError.length > 0 ? backend.prefixError : settingsRoot.systemApplyNote
+                    readonly property bool isError: backend.prefixError.length > 0
+                    visible: message.length > 0
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.leftMargin: 16
+                    anchors.rightMargin: 16
+                    anchors.bottomMargin: 10
+                    height: noteText.implicitHeight + 12
+                    radius: settingsRoot.panelRadius
+                    color: settingsRoot.t3 ? theme.surfaceElevated : theme.surface
+                    border.color: statusNote.isError ? theme.warningBorder : (settingsRoot.reui ? theme.border : theme.borderSubtle)
+                    border.width: 1
+                    z: 50
+
+                    Text {
+                        id: noteText
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
+                        anchors.topMargin: 6
+                        text: statusNote.message
+                        textFormat: Text.PlainText
+                        color: statusNote.isError ? theme.warning : theme.accent
+                        font.family: theme.uiFontFamily
+                        font.pixelSize: 11
+                        wrapMode: Text.Wrap
+                    }
                 }
             }
         }

@@ -62,6 +62,17 @@ QString normalizedEmojiCategory(const QString &raw) {
     return {};
 }
 
+QString expandUserPath(const QString &raw) {
+    QString p = raw.trimmed();
+    if (p.isEmpty())
+        return {};
+    if (p == QLatin1Char('~'))
+        return QDir::homePath();
+    if (p.startsWith(QLatin1String("~/")))
+        return QDir::homePath() + p.mid(1);
+    return p;
+}
+
 } // namespace
 
 Backend::Backend(const QString &backendName, QObject *parent)
@@ -165,8 +176,8 @@ Backend::~Backend() {
     m_settings = nullptr;
 }
 
-QVector<Entry> Backend::sampleEntries() {
-    return {
+QVector<Entry> Backend::sampleEntries() const {
+    QVector<Entry> entries = {
         {
             QStringLiteral("worktree:atlas-fix-login"),
             QStringLiteral("WORKTREE"),
@@ -339,6 +350,22 @@ QVector<Entry> Backend::sampleEntries() {
             },
         },
     };
+
+    if (!m_settings)
+        return entries;
+    const LauncherSettings &s = m_settings->settings();
+    QVector<Entry> visible;
+    visible.reserve(entries.size());
+    for (Entry &e : entries) {
+        if (!s.showWindows && (e.kind == QLatin1String("WINDOW") || e.kind == QLatin1String("TERMINAL")))
+            continue;
+        if (!s.showApps && e.kind == QLatin1String("APP"))
+            continue;
+        if (!s.showSystemControls && e.kind == QLatin1String("OMARCHY"))
+            continue;
+        visible.push_back(std::move(e));
+    }
+    return visible;
 }
 
 QString Backend::shortenPath(const QString &path) {
@@ -956,8 +983,12 @@ void Backend::saveAndNotifySettings(bool rebuild, bool rescan) {
         m_settings->save();
     if (rescan && m_mode == Mode::Live)
         rescanBookmarks();
-    if (rebuild && m_mode == Mode::Live)
-        rebuildEntries(true);
+    if (rebuild) {
+        if (m_mode == Mode::Live)
+            rebuildEntries(true);
+        else if (m_mode == Mode::Sample)
+            m_entries = sampleEntries();
+    }
     emit settingsChanged();
     if (m_mode == Mode::Sample)
         recomputeFilter(true);
@@ -987,14 +1018,7 @@ void Backend::setBookmarksEnabled(bool on) {
 }
 
 void Backend::setBookmarkPrefix(const QString &prefix) {
-    if (!m_settings)
-        return;
-    const QString norm = LauncherSettings::normalizeBookmarkPrefix(prefix);
-    if (m_settings->settings().bookmarkPrefix == norm)
-        return;
-    m_settings->settings().bookmarkPrefix = norm;
-    saveAndNotifySettings(false, false);
-    recomputeFilter(true);
+    applyPrefixSetting(LauncherSettings::PrefixSource::Bookmarks, prefix);
 }
 
 void Backend::setIncludeBookmarksInGlobalSearch(bool on) {
@@ -1157,14 +1181,7 @@ void Backend::setFileSearchEnabled(bool on) {
 }
 
 void Backend::setFilePrefix(const QString &prefix) {
-    if (!m_settings)
-        return;
-    const QString norm = LauncherSettings::normalizePrefix(prefix, QStringLiteral("f"));
-    if (m_settings->settings().filePrefix == norm)
-        return;
-    m_settings->settings().filePrefix = norm;
-    saveAndNotifySettings(false, false);
-    recomputeFilter(true);
+    applyPrefixSetting(LauncherSettings::PrefixSource::Files, prefix);
 }
 
 void Backend::setIncludeFilesInGlobalSearch(bool on) {
@@ -1185,14 +1202,7 @@ void Backend::setClipboardEnabled(bool on) {
 }
 
 void Backend::setClipboardPrefix(const QString &prefix) {
-    if (!m_settings)
-        return;
-    const QString norm = LauncherSettings::normalizePrefix(prefix, QStringLiteral("cb"));
-    if (m_settings->settings().clipboardPrefix == norm)
-        return;
-    m_settings->settings().clipboardPrefix = norm;
-    saveAndNotifySettings(false, false);
-    recomputeFilter(true);
+    applyPrefixSetting(LauncherSettings::PrefixSource::Clipboard, prefix);
 }
 
 void Backend::setEmojiEnabled(bool on) {
@@ -1204,14 +1214,7 @@ void Backend::setEmojiEnabled(bool on) {
 }
 
 void Backend::setEmojiPrefix(const QString &prefix) {
-    if (!m_settings)
-        return;
-    const QString norm = LauncherSettings::normalizePrefix(prefix, QStringLiteral("em"));
-    if (m_settings->settings().emojiPrefix == norm)
-        return;
-    m_settings->settings().emojiPrefix = norm;
-    saveAndNotifySettings(false, false);
-    recomputeFilter(true);
+    applyPrefixSetting(LauncherSettings::PrefixSource::Emoji, prefix);
 }
 
 void Backend::setGoogleSearchEnabled(bool on) {
@@ -1229,14 +1232,36 @@ void Backend::setGoogleSearchEnabled(bool on) {
 }
 
 void Backend::setGoogleSearchPrefix(const QString &prefix) {
+    applyPrefixSetting(LauncherSettings::PrefixSource::Google, prefix);
+}
+
+void Backend::setPrefixError(const QString &error) {
+    if (m_prefixError == error)
+        return;
+    m_prefixError = error;
+    emit prefixErrorChanged();
+}
+
+bool Backend::applyPrefixSetting(LauncherSettings::PrefixSource source, const QString &prefix) {
     if (!m_settings)
-        return;
-    const QString norm = LauncherSettings::normalizePrefix(prefix, QStringLiteral("gg"));
-    if (m_settings->settings().googleSearchPrefix == norm)
-        return;
-    m_settings->settings().googleSearchPrefix = norm;
+        return false;
+    LauncherSettings &s = m_settings->settings();
+    const QString norm = LauncherSettings::normalizePrefixFor(source, prefix);
+    if (LauncherSettings::prefixValue(s, source) == norm) {
+        setPrefixError({});
+        return true;
+    }
+    LauncherSettings::PrefixSource owner;
+    if (LauncherSettings::findPrefixOwner(s, norm, source, &owner)) {
+        setPrefixError(QStringLiteral("Prefix \"%1\" is already used by %2")
+                           .arg(norm, LauncherSettings::prefixLabel(owner)));
+        return false;
+    }
+    LauncherSettings::setPrefixValue(s, source, norm);
+    setPrefixError({});
     saveAndNotifySettings(false, false);
     recomputeFilter(true);
+    return true;
 }
 
 void Backend::setGoogleSuggestionsEnabled(bool on) {
@@ -1256,22 +1281,41 @@ void Backend::setAdaptiveRankingEnabled(bool on) {
         return;
     m_settings->settings().adaptiveRankingEnabled = on;
     saveAndNotifySettings(false, false);
+    emit usageChanged();
     recomputeFilter(true);
 }
 
-bool Backend::addFileSearchRoot(const QString &path) {
+QString Backend::fileSearchRootError(const QString &path) const {
     if (!m_settings)
-        return false;
-    QString p = path.trimmed();
+        return QStringLiteral("Settings unavailable");
+    const QString p = expandUserPath(path);
     if (p.isEmpty())
+        return QStringLiteral("Enter a folder path");
+    if (!QDir::isAbsolutePath(p))
+        return QStringLiteral("Folder must be an absolute path or start with ~/");
+    const QString cleanPath = QDir::cleanPath(p);
+    const QFileInfo fi(cleanPath);
+    if (!fi.exists())
+        return QStringLiteral("Folder does not exist");
+    if (!fi.isDir())
+        return QStringLiteral("Path is not a folder");
+    const QString canon = fi.canonicalFilePath();
+    if (canon.isEmpty())
+        return QStringLiteral("Folder cannot be resolved");
+    const QStringList list = m_settings->settings().fileSearchRoots.isEmpty()
+        ? FileIndex::defaultRoots()
+        : m_settings->settings().fileSearchRoots;
+    if (list.contains(canon))
+        return QStringLiteral("Folder is already listed");
+    if (list.size() >= 10)
+        return QStringLiteral("Maximum of 10 file search roots reached");
+    return {};
+}
+
+bool Backend::addFileSearchRoot(const QString &path) {
+    if (!m_settings || !fileSearchRootError(path).isEmpty())
         return false;
-    if (p == QLatin1Char('~'))
-        p = QDir::homePath();
-    else if (p.startsWith(QLatin1String("~/")))
-        p = QDir::homePath() + p.mid(1);
-    const QFileInfo fi(p);
-    if (!fi.exists() || !fi.isDir())
-        return false;
+    const QFileInfo fi(expandUserPath(path));
     const QString canon = fi.canonicalFilePath();
     if (canon.isEmpty())
         return false;
@@ -1544,22 +1588,29 @@ void Backend::setBrowserEnabled(const QString &browserId, bool enabled) {
     rescanBookmarks();
 }
 
-bool Backend::addCustomBookmarkPath(const QString &path) {
+QString Backend::customBookmarkPathError(const QString &path) const {
     if (!m_settings)
-        return false;
-    QString p = path.trimmed();
+        return QStringLiteral("Settings unavailable");
+    const QString p = expandUserPath(path);
     if (p.isEmpty())
-        return false;
-    if (p == QLatin1Char('~'))
-        p = QDir::homePath();
-    else if (p.startsWith(QLatin1String("~/")))
-        p = QDir::homePath() + p.mid(1);
+        return QStringLiteral("Enter a bookmark path");
     if (!QDir::isAbsolutePath(p))
-        return false;
-    p = QDir::cleanPath(p);
-    if (!QFileInfo::exists(p))
-        return false;
+        return QStringLiteral("Path must be absolute or start with ~/");
+    const QString cleanPath = QDir::cleanPath(p);
+    if (!QFileInfo::exists(cleanPath))
+        return QStringLiteral("Path does not exist");
+    const QStringList list = m_settings->settings().customBookmarkPaths;
+    if (list.contains(cleanPath))
+        return QStringLiteral("Path is already listed");
+    if (list.size() >= 20)
+        return QStringLiteral("Maximum of 20 custom bookmark paths reached");
+    return {};
+}
 
+bool Backend::addCustomBookmarkPath(const QString &path) {
+    if (!m_settings || !customBookmarkPathError(path).isEmpty())
+        return false;
+    const QString p = QDir::cleanPath(expandUserPath(path));
     QStringList list = m_settings->settings().customBookmarkPaths;
     if (list.contains(p) || list.size() >= 20)
         return false;
@@ -1665,9 +1716,11 @@ void Backend::resetSettings() {
         for (BrowserBookmarkSource &src : m_bookmarkSources)
             src.enabled = !m_settings->settings().disabledBrowsers.contains(src.id);
         rebuildBookmarkSourcesVariant();
+        m_entries = sampleEntries();
         emit bookmarksChanged();
         recomputeFilter(true);
     }
+    setPrefixError({});
     emit settingsChanged();
     emit themeSettingChanged(m_settings->settings().themeId);
     emit cornerRadiusSettingChanged(m_settings->settings().cornerRadiusOverride);
@@ -1681,6 +1734,7 @@ void Backend::openSettings() {
         return;
     if (m_actionsOpen)
         closeActions();
+    setPrefixError({});
     m_settingsOpen = true;
     emit settingsOpenChanged();
 }
@@ -2814,7 +2868,7 @@ void Backend::recomputeFilter(bool preserveSelection,
     // Bound rendered list size so typing and scrolling remain instant.
     const int maxRows = (bmMode || fMode || cbMode || emMode || gmMode)
         ? 200
-        : ((m_mode == Mode::Live && m_settings && q.isEmpty())
+        : ((q.isEmpty() && m_settings)
                ? std::max(5, m_settings->settings().maxVisibleResults)
                : (m_mode == Mode::Live ? 60 : static_cast<int>(matches.size())));
     if (matches.size() > maxRows)

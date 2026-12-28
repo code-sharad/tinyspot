@@ -68,6 +68,132 @@ QString LauncherSettings::normalizeBookmarkPrefix(const QString &raw) {
     return normalizePrefix(raw, QStringLiteral("br"));
 }
 
+QString LauncherSettings::defaultPrefix(PrefixSource source) {
+    switch (source) {
+    case PrefixSource::Bookmarks:
+        return QStringLiteral("br");
+    case PrefixSource::Files:
+        return QStringLiteral("f");
+    case PrefixSource::Clipboard:
+        return QStringLiteral("cb");
+    case PrefixSource::Emoji:
+        return QStringLiteral("em");
+    case PrefixSource::Google:
+        return QStringLiteral("gg");
+    }
+    return QStringLiteral("br");
+}
+
+QString LauncherSettings::prefixLabel(PrefixSource source) {
+    switch (source) {
+    case PrefixSource::Bookmarks:
+        return QStringLiteral("Bookmarks");
+    case PrefixSource::Files:
+        return QStringLiteral("Files");
+    case PrefixSource::Clipboard:
+        return QStringLiteral("Clipboard");
+    case PrefixSource::Emoji:
+        return QStringLiteral("Emoji");
+    case PrefixSource::Google:
+        return QStringLiteral("Google");
+    }
+    return QStringLiteral("another source");
+}
+
+QString LauncherSettings::normalizePrefixFor(PrefixSource source, const QString &raw) {
+    return normalizePrefix(raw, defaultPrefix(source));
+}
+
+QString LauncherSettings::prefixValue(const LauncherSettings &settings, PrefixSource source) {
+    switch (source) {
+    case PrefixSource::Bookmarks:
+        return settings.bookmarkPrefix;
+    case PrefixSource::Files:
+        return settings.filePrefix;
+    case PrefixSource::Clipboard:
+        return settings.clipboardPrefix;
+    case PrefixSource::Emoji:
+        return settings.emojiPrefix;
+    case PrefixSource::Google:
+        return settings.googleSearchPrefix;
+    }
+    return {};
+}
+
+void LauncherSettings::setPrefixValue(LauncherSettings &settings, PrefixSource source, const QString &prefix) {
+    switch (source) {
+    case PrefixSource::Bookmarks:
+        settings.bookmarkPrefix = prefix;
+        break;
+    case PrefixSource::Files:
+        settings.filePrefix = prefix;
+        break;
+    case PrefixSource::Clipboard:
+        settings.clipboardPrefix = prefix;
+        break;
+    case PrefixSource::Emoji:
+        settings.emojiPrefix = prefix;
+        break;
+    case PrefixSource::Google:
+        settings.googleSearchPrefix = prefix;
+        break;
+    }
+}
+
+bool LauncherSettings::findPrefixOwner(const LauncherSettings &settings,
+                                       const QString &prefix,
+                                       PrefixSource ignore,
+                                       PrefixSource *ownerOut) {
+    const PrefixSource sources[] = {
+        PrefixSource::Bookmarks,
+        PrefixSource::Files,
+        PrefixSource::Clipboard,
+        PrefixSource::Emoji,
+        PrefixSource::Google,
+    };
+    for (PrefixSource source : sources) {
+        if (source == ignore)
+            continue;
+        if (normalizePrefixFor(source, prefixValue(settings, source)) == prefix) {
+            if (ownerOut)
+                *ownerOut = source;
+            return true;
+        }
+    }
+    return false;
+}
+
+void LauncherSettings::resolvePrefixCollisions(LauncherSettings &settings) {
+    const PrefixSource order[] = {
+        PrefixSource::Bookmarks,
+        PrefixSource::Files,
+        PrefixSource::Clipboard,
+        PrefixSource::Emoji,
+        PrefixSource::Google,
+    };
+    QSet<QString> used;
+    for (PrefixSource source : order) {
+        QString candidate = normalizePrefixFor(source, prefixValue(settings, source));
+        if (used.contains(candidate)) {
+            const QString fallback = defaultPrefix(source);
+            if (!used.contains(fallback)) {
+                candidate = fallback;
+            } else {
+                const QString base = fallback.left(5);
+                for (int suffix = 2; suffix < 1000; ++suffix) {
+                    const QString next = (base + QString::number(suffix)).left(6);
+                    if (!used.contains(next)) {
+                        candidate = next;
+                        break;
+                    }
+                }
+            }
+        }
+        used.insert(candidate);
+        setPrefixValue(settings, source, candidate);
+    }
+}
+
 bool LauncherSettings::isSafeBrowserId(const QString &id) {
     if (id.isEmpty() || id.size() > 80)
         return false;
@@ -264,6 +390,7 @@ bool SettingsStore::load(QString *errorOut) {
     if (root.contains(QStringLiteral("restoreFocusOnCancel")))
         s.restoreFocusOnCancel = root.value(QStringLiteral("restoreFocusOnCancel")).toBool(s.restoreFocusOnCancel);
 
+    LauncherSettings::resolvePrefixCollisions(s);
     m_settings = std::move(s);
     return true;
 }
@@ -375,11 +502,7 @@ void SettingsStore::reset() {
 
 void SettingsStore::setSettings(const LauncherSettings &settings) {
     m_settings = settings;
-    m_settings.bookmarkPrefix = LauncherSettings::normalizeBookmarkPrefix(m_settings.bookmarkPrefix);
-    m_settings.filePrefix = LauncherSettings::normalizePrefix(m_settings.filePrefix, QStringLiteral("f"));
-    m_settings.clipboardPrefix = LauncherSettings::normalizePrefix(m_settings.clipboardPrefix, QStringLiteral("cb"));
-    m_settings.emojiPrefix = LauncherSettings::normalizePrefix(m_settings.emojiPrefix, QStringLiteral("em"));
-    m_settings.googleSearchPrefix = LauncherSettings::normalizePrefix(m_settings.googleSearchPrefix, QStringLiteral("gg"));
+    LauncherSettings::resolvePrefixCollisions(m_settings);
     m_settings.cornerRadiusOverride = m_settings.cornerRadiusOverride < 0
         ? -1
         : std::clamp(m_settings.cornerRadiusOverride, 0, 16);

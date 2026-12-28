@@ -50,6 +50,7 @@ class Backend : public QObject {
     Q_PROPERTY(QStringList fileSearchRoots READ fileSearchRoots NOTIFY settingsChanged)
     Q_PROPERTY(QVariantList bookmarkSources READ bookmarkSources NOTIFY bookmarksChanged)
     Q_PROPERTY(QStringList customBookmarkPaths READ customBookmarkPaths NOTIFY settingsChanged)
+    Q_PROPERTY(QString prefixError READ prefixError NOTIFY prefixErrorChanged)
     Q_PROPERTY(QString settingsConfigPath READ settingsConfigPath CONSTANT)
 
     Q_PROPERTY(bool calculatorEnabled READ calculatorEnabled WRITE setCalculatorEnabled NOTIFY settingsChanged)
@@ -151,6 +152,7 @@ public:
     QStringList fileSearchRoots() const { return m_settings->settings().fileSearchRoots; }
     QVariantList bookmarkSources() const { return m_bookmarkSourcesVariant; }
     QStringList customBookmarkPaths() const { return m_settings->settings().customBookmarkPaths; }
+    QString prefixError() const { return m_prefixError; }
     QString settingsConfigPath() const;
 
     bool calculatorEnabled() const { return m_settings->settings().calculatorEnabled; }
@@ -292,8 +294,10 @@ public:
     Q_INVOKABLE void closeSettings();
     Q_INVOKABLE void toggleSettings();
     Q_INVOKABLE void setBrowserEnabled(const QString &browserId, bool enabled);
+    Q_INVOKABLE QString customBookmarkPathError(const QString &path) const;
     Q_INVOKABLE bool addCustomBookmarkPath(const QString &path);
     Q_INVOKABLE void removeCustomBookmarkPath(const QString &path);
+    Q_INVOKABLE QString fileSearchRootError(const QString &path) const;
     Q_INVOKABLE bool addFileSearchRoot(const QString &path);
     Q_INVOKABLE void removeFileSearchRoot(const QString &path);
     Q_INVOKABLE void rescanFiles();
@@ -326,6 +330,7 @@ signals:
     void actionsOpenChanged();
     void settingsOpenChanged();
     void settingsChanged();
+    void prefixErrorChanged();
     void bookmarksChanged();
     void filesChanged();
     void usageChanged();
@@ -341,7 +346,7 @@ signals:
     void executed(const QString &outcome);
 
 private:
-    static QVector<Entry> sampleEntries();
+    QVector<Entry> sampleEntries() const;
     static int scoreText(const QString &title, const QString &subtitle, const QString &keywords, const QString &queryLower);
     static int scoreFuzzy(const QString &textLower, const QString &tok);
     int scoreEntry(const Entry &e, const QString &queryLower) const;
@@ -367,6 +372,8 @@ private:
     QString verifiedExecutableForBrowser(const QString &browserId) const;
     bool extractBookmarkQuery(const QString &queryLower, QString *subQueryOut) const;
     bool extractPrefixQuery(const QString &queryLower, const QString &prefix, QString *subQueryOut) const;
+    bool applyPrefixSetting(LauncherSettings::PrefixSource source, const QString &prefix);
+    void setPrefixError(const QString &error);
     static bool extractPrefixQueryPreserveCase(const QString &rawTrimmed,
                                                const QString &prefix,
                                                QString *subQueryOut);
@@ -440,6 +447,7 @@ private:
     int m_selected = 0;
     int m_actionSelected = 0;
     QString m_lastStatus;
+    QString m_prefixError;
     QString m_lastOutcome;
     QString m_statusBanner;
     bool m_nightLightOn = false;

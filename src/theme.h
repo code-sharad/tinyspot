@@ -135,6 +135,7 @@ private:
     void applyT3DarkPalette();
     void applyPalette(const QVariantMap &parsed, const QColor &fallbackBg, const QColor &fallbackFg, const QColor &fallbackAccent, bool forceLightValid = false, bool forceLight = false);
     void applyDerivedDefaults();
+    QString activeColorsPath() const;
     void rearmWatcher();
     void connectHyprlandSocket();
     void refreshHyprlandRounding();

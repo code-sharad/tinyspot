@@ -54,9 +54,27 @@ struct LauncherSettings {
     bool clearQueryOnOpen = true;
     bool restoreFocusOnCancel = true;
 
+    enum class PrefixSource {
+        Bookmarks,
+        Files,
+        Clipboard,
+        Emoji,
+        Google,
+    };
+
     static LauncherSettings defaults() { return LauncherSettings{}; }
     static QString normalizeBookmarkPrefix(const QString &raw);
     static QString normalizePrefix(const QString &raw, const QString &fallback);
+    static QString defaultPrefix(PrefixSource source);
+    static QString prefixLabel(PrefixSource source);
+    static QString normalizePrefixFor(PrefixSource source, const QString &raw);
+    static QString prefixValue(const LauncherSettings &settings, PrefixSource source);
+    static void setPrefixValue(LauncherSettings &settings, PrefixSource source, const QString &prefix);
+    static bool findPrefixOwner(const LauncherSettings &settings,
+                                const QString &prefix,
+                                PrefixSource ignore,
+                                PrefixSource *ownerOut = nullptr);
+    static void resolvePrefixCollisions(LauncherSettings &settings);
     static bool isSafeBrowserId(const QString &id);
     static QStringList legacyKnownBrowserIds();
 };

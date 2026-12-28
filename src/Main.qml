@@ -14,11 +14,7 @@ Window {
     // color tokens from Theme. (The old ReUI/legacy layout forks are no longer selected.)
     readonly property bool reui: true
     readonly property bool t3: true
-    readonly property int cardRadius: t3
-        ? (theme.radiusOverride >= 0 ? Math.min(16, theme.radiusOverride) : 12)
-        : (reui
-            ? (theme.radiusOverride >= 0 ? Math.min(16, theme.radiusOverride) : 14)
-            : (theme.radius > 0 ? Math.min(16, theme.radius) : 12))
+    readonly property int cardRadius: Math.min(16, Math.max(0, theme.radius))
     readonly property int rowRadius: t3
         ? 6
         : (reui
@@ -1112,10 +1108,11 @@ Window {
 
                     // Minimalist 3px scroll thumb (only when genuinely overflowing)
                     Rectangle {
+                        objectName: "resultScrollThumb"
                         visible: !backend.emojiMode && resultList.contentHeight > resultList.height + 2
                         anchors.right: parent.right
                         anchors.rightMargin: root.t3 ? 5 : 3
-                        y: resultList.visibleArea.yPosition * resultList.height + 6
+                        y: resultList.y + resultList.visibleArea.yPosition * resultList.height + 6
                         width: 3
                         height: Math.max(24, resultList.visibleArea.heightRatio * resultList.height - 12)
                         radius: 2

@@ -100,13 +100,13 @@ Theme::Theme(const QString &themeFileOverride, QObject *parent)
     , m_themeSearchDirs(themeFileOverride.isEmpty() ? defaultThemeSearchDirs() : QStringList{})
     , m_uiFontFamily(pickUiFontFamily()) {
     connect(&m_watcher, &QFileSystemWatcher::fileChanged, this, [this](const QString &) {
-        if (m_activeThemeId == QLatin1String("system"))
-            reloadColors();
+        refreshAvailableThemes();
+        reloadColors();
         rearmWatcher();
     });
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this](const QString &) {
-        if (m_activeThemeId == QLatin1String("system"))
-            reloadColors();
+        refreshAvailableThemes();
+        reloadColors();
         rearmWatcher();
     });
 
@@ -144,6 +144,7 @@ void Theme::setThemeSearchDirsForTest(const QStringList &dirs) {
     m_themeSearchDirs = dirs;
     refreshAvailableThemes();
     reloadColors();
+    rearmWatcher();
 }
 
 QString Theme::formatThemeDisplayName(const QString &slug) {
@@ -232,6 +233,14 @@ void Theme::refreshAvailableThemes() {
     opts.append(omarchyOpts);
 
     m_themeOptions = std::move(opts);
+    if (m_activeThemeId.startsWith(QLatin1String("omarchy:"))) {
+        const bool stillPresent = std::any_of(m_themeOptions.cbegin(), m_themeOptions.cend(),
+                                              [this](const ThemeOption &o) { return o.id == m_activeThemeId; });
+        if (!stillPresent) {
+            m_activeThemeId = QStringLiteral("system");
+            m_activeThemeName = QStringLiteral("Follow Omarchy");
+        }
+    }
     m_availableThemesVariant.clear();
     m_availableThemesVariant.reserve(m_themeOptions.size());
     for (const ThemeOption &o : m_themeOptions) {
@@ -290,6 +299,7 @@ void Theme::setThemeSelection(const QString &themeId) {
     m_activeThemeId = nextId;
     m_activeThemeName = nextName;
     reloadColors();
+    rearmWatcher();
 }
 
 bool Theme::applyThemeToSystem(const QString &themeId) {
@@ -350,8 +360,9 @@ QVariantMap Theme::parseColorsToml(const QString &content) {
             if (end > 0)
                 val = val.mid(1, end - 1);
         } else {
-            const qsizetype hash = val.indexOf(QLatin1Char('#'));
-            // Preserve bare hex colors like #ff00aa while stripping trailing comments.
+            // Preserve the leading '#' of bare hex colors like #ff00aa while still
+            // stripping a trailing inline comment (e.g. `background = #ff00aa # warm`).
+            const qsizetype hash = val.indexOf(QLatin1Char('#'), 1);
             if (hash > 0)
                 val = val.left(hash).trimmed();
         }
@@ -601,17 +612,7 @@ void Theme::reloadColors() {
         return;
     }
 
-    QString targetFile = m_themeFile;
-    if (m_activeThemeId.startsWith(QLatin1String("omarchy:"))) {
-        for (const ThemeOption &o : m_themeOptions) {
-            if (o.id == m_activeThemeId && !o.colorsPath.isEmpty()) {
-                targetFile = o.colorsPath;
-                break;
-            }
-        }
-    }
-
-    QFile file(targetFile);
+    QFile file(activeColorsPath());
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
         applyDerivedDefaults();
         emit changed();
@@ -620,6 +621,16 @@ void Theme::reloadColors() {
 
     const QVariantMap parsed = parseColorsToml(QString::fromUtf8(file.readAll()));
     applyPalette(parsed, QColor(QStringLiteral("#14151b")), QColor(QStringLiteral("#c8cedf")), QColor(QStringLiteral("#7aa2f7")));
+}
+
+QString Theme::activeColorsPath() const {
+    if (m_activeThemeId.startsWith(QLatin1String("omarchy:"))) {
+        for (const ThemeOption &o : m_themeOptions) {
+            if (o.id == m_activeThemeId && !o.colorsPath.isEmpty())
+                return o.colorsPath;
+        }
+    }
+    return m_themeFile;
 }
 
 void Theme::applyPalette(const QVariantMap &parsed,
@@ -754,7 +765,7 @@ void Theme::rearmWatcher() {
     if (!dirs.isEmpty())
         m_watcher.removePaths(dirs);
 
-    QFileInfo info(m_themeFile);
+    const QFileInfo info(activeColorsPath());
     if (info.exists())
         m_watcher.addPath(info.absoluteFilePath());
 
@@ -768,6 +779,13 @@ void Theme::rearmWatcher() {
         QDir parent = dir;
         if (parent.cdUp() && parent.exists() && parent.absolutePath() != dir.absolutePath())
             m_watcher.addPath(parent.absolutePath());
+    }
+
+    // Watch installed theme roots so theme additions/removals refresh the picker.
+    for (const QString &themeDir : m_themeSearchDirs) {
+        const QFileInfo dirInfo(themeDir);
+        if (dirInfo.exists() && dirInfo.isDir())
+            m_watcher.addPath(dirInfo.absoluteFilePath());
     }
 }
 

@@ -67,4 +67,12 @@ target_compile_options(omarchy_launcher_features_tests PRIVATE -Wall -Wextra -Wp
 target_link_libraries(omarchy_launcher_features_tests PRIVATE omarchy_launcher_lib Qt6::Test)
 add_test(NAME omarchy_launcher_features_tests COMMAND omarchy_launcher_features_tests)
 
+add_executable(omarchy_launcher_polish_tests
+    tests/polish_tests.cpp
+    src/resources.qrc
+)
+target_compile_options(omarchy_launcher_polish_tests PRIVATE -Wall -Wextra -Wpedantic)
+target_link_libraries(omarchy_launcher_polish_tests PRIVATE omarchy_launcher_lib Qt6::Test)
+add_test(NAME omarchy_launcher_polish_tests COMMAND omarchy_launcher_polish_tests)
+
 install(TARGETS omarchy-launcher RUNTIME DESTINATION bin)
