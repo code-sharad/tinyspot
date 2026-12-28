@@ -1852,7 +1852,7 @@ Window {
                 KeyCap {
                     anchors.verticalCenter: parent.verticalCenter
                     filled: true
-                    label: "Ctrl+,"
+                    label: "Ctrl + ,"
                 }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
