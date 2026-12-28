@@ -20,6 +20,7 @@ Describe the path in the change or test. What opens it? Where does typing go? Wh
 | Options and categories | Options exposes Settings and search modes. The emoji category menu filters categories. Only one popover owns input at a time. Closing or switching clears obsolete filters. |
 | Settings | Ctrl+, toggles Settings. Move focus into Settings and return it to search on close. Support keyboard traversal and visible focus. One activation changes a switch once. Explain invalid values near the field and report save failures. |
 | Dismiss or launch | Release the keyboard grab promptly. On cancellation restore the prior window when enabled. After launching or switching, let the destination take focus. Hidden views and delayed callbacks must never reclaim it. |
+| Welcome Guide | A fresh install opens the three-step Welcome Guide (`680×480`) on the first user-initiated open from any entry point (`Alt+Space`, app launcher, tray, `tinyspot open`, `show`, `settings`), never on `--start-hidden` autostart. Existing settings files without `hasCompletedOnboarding` are treated as completed. `tinyspot onboarding` and Settings → General → Welcome Guide → **Show Again** replay it; closing a replay returns to Settings. Enter advances one step (auto-repeat ignored), Back is hidden on step 1, and Escape cancels shortcut recording before dismissing. Completing or dismissing persists `hasCompletedOnboarding = true`; resetting settings preserves it. Every step is optional and never blocks progress. Reduced motion disables entrance, slide, stagger, keycap and preview animations, and animations never delay input. |
 
 ### Escape unwinds one step per press
 
@@ -31,6 +32,12 @@ Handle the innermost applicable step and consume the event. Never let the same p
 4. In global search, clear a nonempty query. From empty search, dismiss.
 
 Example with the default file prefix and file search enabled: `f report` → Ctrl+K → type `copy`. Successive Escape presses clear `copy`, close Actions, clear `report`, leave file mode, then dismiss. Test through the QML window because a direct backend dismissal skips the field and menu handlers.
+
+### Welcome Guide steps
+
+- **Welcome:** the logo/glow entrance and staggered feature tiles are decorative; Enter works immediately while they animate.
+- **Make It Yours:** toggling any feature switches the primary label from **Skip** to **Continue**; both advance and changes save through the normal settings path. Clipboard and Google search stay off until explicitly enabled.
+- **Try Your Shortcut:** pressing the configured shortcut (delivered by Hyprland over IPC) keeps onboarding visible, highlights the keycaps and shows the launcher preview confirmation; it never hides the guide. Clicking the keycaps enters recording; a modifier plus key is required, `Super+Space` and conflicts with other Hyprland bindings are refused with a visible reason, and only TinySpot's own `bindings.lua` line is rewritten (reloaded and verified with rollback on failure). The launch-at-login switch reflects and edits TinySpot's `autostart.lua` line; disabling keeps an opt-out marker that future installer runs respect. Get Started or close completes the guide and returns to the launcher (or Settings for a replay). Compositor-grabbed shortcuts cannot be captured while recording; choose an unbound combination.
 
 ## Selection, pointer and actions
 

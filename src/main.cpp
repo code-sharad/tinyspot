@@ -10,8 +10,11 @@
 #include <QColor>
 #include <QCoreApplication>
 #include <QDir>
+#include <QElapsedTimer>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QImage>
+#include <QLocalSocket>
 #include <QProcess>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -19,8 +22,10 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QSize>
+#include <QStandardPaths>
 #include <QStringList>
 #include <QTextStream>
+#include <QThread>
 #include <QTimer>
 #include <chrono>
 #include <csignal>
@@ -43,6 +48,8 @@ void printUsage() {
         << "  tinyspot toggle [options]       Toggle visibility of running daemon\n"
         << "  tinyspot show [options]         Show the palette\n"
         << "  tinyspot hide [options]         Hide the palette\n"
+        << "  tinyspot open [options]         Open TinySpot (Welcome Guide on first run)\n"
+        << "  tinyspot onboarding [options]   Open the Welcome Guide\n"
         << "  tinyspot settings [options]     Show the palette on the Settings page\n"
         << "  tinyspot refresh [options]      Refresh apps, windows, bookmarks, and controls\n"
         << "  tinyspot status [options]       Print daemon visibility and state\n"
@@ -109,7 +116,8 @@ bool parseArgs(int argc, char *argv[], Options *out, QString *errOut) {
             out->backend = val;
             out->backendExplicit = true;
         } else if (a == QStringLiteral("serve") || a == QStringLiteral("toggle") || a == QStringLiteral("show") ||
-                   a == QStringLiteral("hide") || a == QStringLiteral("settings") || a == QStringLiteral("status") ||
+                   a == QStringLiteral("hide") || a == QStringLiteral("open") || a == QStringLiteral("onboarding") ||
+                   a == QStringLiteral("settings") || a == QStringLiteral("status") ||
                    a == QStringLiteral("stats") || a == QStringLiteral("refresh") || a == QStringLiteral("quit") ||
                    a == QStringLiteral("probe") || a == QStringLiteral("register-worktree") ||
                    a == QStringLiteral("link-worktree") || a == QStringLiteral("unlink-worktree")) {
@@ -144,12 +152,68 @@ bool configureLayerShell(QQuickWindow *win) {
     ls->setAnchors(LayerShellQt::Window::AnchorNone);
     ls->setExclusiveZone(0);
     ls->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityExclusive);
-    ls->setDesiredSize(QSize(win->width() > 0 ? win->width() : kPanelWidth, kPanelHeight));
-    QObject::connect(win, &QQuickWindow::widthChanged, win, [win](int width) {
+    ls->setDesiredSize(QSize(win->width() > 0 ? win->width() : kPanelWidth,
+                             win->height() > 0 ? win->height() : kPanelHeight));
+    auto syncDesiredSize = [win]() {
         if (auto *layer = LayerShellQt::Window::get(win))
-            layer->setDesiredSize(QSize(width, win->height()));
-    });
+            layer->setDesiredSize(QSize(win->width(), win->height()));
+    };
+    QObject::connect(win, &QQuickWindow::widthChanged, win, [syncDesiredSize](int) { syncDesiredSize(); });
+    QObject::connect(win, &QQuickWindow::heightChanged, win, [syncDesiredSize](int) { syncDesiredSize(); });
     return true;
+}
+
+bool socketReachable(const QString &socketPath) {
+    QLocalSocket probe;
+    probe.connectToServer(socketPath);
+    if (!probe.waitForConnected(120))
+        return false;
+    probe.disconnectFromServer();
+    return true;
+}
+
+int sendWithAutoStart(const Options &opts, const QString &payload) {
+    if (!socketReachable(opts.socketPath)) {
+        QString exe = QFileInfo(QStringLiteral("/proc/self/exe")).canonicalFilePath();
+        if (exe.isEmpty())
+            exe = QStandardPaths::findExecutable(QStringLiteral("tinyspot"));
+        if (exe.isEmpty()) {
+            QTextStream(stderr) << "error: could not find the tinyspot binary\n";
+            return 1;
+        }
+        QStringList args{QStringLiteral("serve"), QStringLiteral("--start-hidden")};
+        if (opts.backendExplicit)
+            args << QStringLiteral("--backend") << opts.backend;
+        if (opts.sampleMode)
+            args << QStringLiteral("--sample");
+        if (opts.dismissOnBlur)
+            args << QStringLiteral("--dismiss-on-blur");
+        if (opts.noTray)
+            args << QStringLiteral("--no-tray");
+        if (opts.socketPath != IpcServer::defaultSocketPath())
+            args << QStringLiteral("--socket") << opts.socketPath;
+
+        QProcess daemon;
+        daemon.setProgram(exe);
+        daemon.setArguments(args);
+        daemon.setWorkingDirectory(QDir::homePath());
+        daemon.setStandardInputFile(QProcess::nullDevice());
+        daemon.setStandardOutputFile(QProcess::nullDevice());
+        daemon.setStandardErrorFile(QProcess::nullDevice());
+        if (!daemon.startDetached()) {
+            QTextStream(stderr) << "error: could not start the tinyspot daemon\n";
+            return 1;
+        }
+        QElapsedTimer timer;
+        timer.start();
+        while (timer.elapsed() < 3000 && !socketReachable(opts.socketPath))
+            QThread::msleep(50);
+        if (!socketReachable(opts.socketPath)) {
+            QTextStream(stderr) << "error: tinyspot daemon did not respond after starting\n";
+            return 1;
+        }
+    }
+    return IpcServer::sendCommand(opts.socketPath, payload);
 }
 
 } // namespace
@@ -169,6 +233,10 @@ int main(int argc, char *argv[]) {
 
     // IPC client commands need no display server or Qt Quick initialization.
     if (opts.cmd != QStringLiteral("serve") && opts.cmd != QStringLiteral("probe")) {
+        if (opts.cmd == QStringLiteral("open"))
+            return sendWithAutoStart(opts, QStringLiteral("open"));
+        if (opts.cmd == QStringLiteral("onboarding"))
+            return sendWithAutoStart(opts, QStringLiteral("welcome"));
         QString payload = opts.cmd;
         if (!opts.cmdArgs.isEmpty())
             payload += QLatin1Char('\t') + opts.cmdArgs.join(QLatin1Char('\t'));
@@ -241,6 +309,17 @@ int main(int argc, char *argv[]) {
             QMetaObject::invokeMethod(win, "toggleOptions");
         if (qEnvironmentVariableIntValue("OMARCHY_LOOK_HIDE_FOOTER") > 0)
             backend.setShowFooterStrip(false);
+        const bool lookOnboarding = qEnvironmentVariableIntValue("OMARCHY_LOOK_ONBOARDING") > 0;
+        if (lookOnboarding) {
+            backend.openOnboarding();
+            const int lookStep = qEnvironmentVariableIntValue("OMARCHY_LOOK_ONBOARDING_STEP");
+            if (lookStep > 0) {
+                QTimer::singleShot(60, win, [win, lookStep]() {
+                    if (auto *view = win->findChild<QQuickItem *>(QStringLiteral("onboardingView")))
+                        view->setProperty("currentStep", lookStep);
+                });
+            }
+        }
         if (qEnvironmentVariableIntValue("OMARCHY_LOOK_EMOJI_MENU") > 0)
             QMetaObject::invokeMethod(win, "toggleEmojiMenu");
         if (const int lookTab = qEnvironmentVariableIntValue("OMARCHY_LOOK_TAB"); lookTab > 0) {
@@ -265,7 +344,7 @@ int main(int argc, char *argv[]) {
         win->setColor(Qt::transparent);
         backend.setPanelVisible(true);
         win->show();
-        QTimer::singleShot(160, &app, [win, lookShotPath]() {
+        QTimer::singleShot(lookOnboarding ? 1150 : 160, &app, [win, lookShotPath]() {
             const QImage img = win->grabWindow();
             if (!img.save(lookShotPath)) {
                 QTextStream(stderr) << "error: failed to save screenshot to " << lookShotPath << '\n';
@@ -306,17 +385,21 @@ int main(int argc, char *argv[]) {
         backend.recordFrameRendered();
     });
 
-    auto showPanel = [&](bool focusSearchOnOpen = true) {
+    auto showPanel = [&](bool focusSearchOnOpen = true, bool forceOnboarding = false) {
         if (win->isVisible()) {
+            if (forceOnboarding && !backend.onboardingOpen())
+                backend.openOnboarding();
             win->requestActivate();
             return;
         }
         backend.resetForOpen();
         pendingOpenStartNs = monotonicNs();
         backend.setPanelVisible(true);
+        if (forceOnboarding || !backend.hasCompletedOnboarding())
+            backend.openOnboarding();
         win->show();
         win->requestActivate();
-        if (focusSearchOnOpen)
+        if (!backend.onboardingOpen() && focusSearchOnOpen)
             QMetaObject::invokeMethod(win, "focusSearch", Qt::QueuedConnection);
     };
 
@@ -336,7 +419,8 @@ int main(int argc, char *argv[]) {
     });
 
     QObject::connect(win, &QWindow::activeChanged, &app, [&]() {
-        if ((opts.dismissOnBlur || backend.closeOnBlur()) && win->isVisible() && !win->isActive())
+        if ((opts.dismissOnBlur || backend.closeOnBlur()) && !backend.onboardingOpen() &&
+            win->isVisible() && !win->isActive())
             hidePanel();
     });
 
@@ -348,6 +432,28 @@ int main(int argc, char *argv[]) {
         backend.refreshLiveState();
     };
 
+    auto openWelcomeForUser = [&]() {
+        if (!win->isVisible()) {
+            showPanel(false, true);
+            return;
+        }
+        backend.openOnboarding();
+        win->requestActivate();
+    };
+
+    auto openSettingsForUser = [&]() {
+        if (win->isVisible() && backend.onboardingOpen()) {
+            win->requestActivate();
+            return;
+        }
+        if (!backend.hasCompletedOnboarding()) {
+            showPanel(false);
+            return;
+        }
+        showPanel(false);
+        backend.openSettings();
+    };
+
     IpcServer server(opts.socketPath, [&](const QString &rawCmd) -> QString {
         const QStringList parts = rawCmd.contains(QLatin1Char('\t'))
             ? rawCmd.split(QLatin1Char('\t'), Qt::KeepEmptyParts)
@@ -355,6 +461,13 @@ int main(int argc, char *argv[]) {
         const QString cmd = parts.isEmpty() ? QString() : parts.constFirst();
 
         if (cmd == QStringLiteral("toggle")) {
+            if (backend.onboardingOpen()) {
+                if (!win->isVisible())
+                    showPanel();
+                backend.noteShortcutActivated();
+                win->requestActivate();
+                return QStringLiteral("ok shortcut");
+            }
             if (win->isVisible()) {
                 hidePanel();
                 return QStringLiteral("ok hiding");
@@ -362,14 +475,19 @@ int main(int argc, char *argv[]) {
             showPanel();
             return QStringLiteral("ok showing");
         }
-        if (cmd == QStringLiteral("show")) {
+        if (cmd == QStringLiteral("show") || cmd == QStringLiteral("open")) {
             showPanel();
-            return QStringLiteral("ok showing");
+            return backend.onboardingOpen() ? QStringLiteral("ok onboarding")
+                                            : QStringLiteral("ok showing");
+        }
+        if (cmd == QStringLiteral("welcome")) {
+            openWelcomeForUser();
+            return QStringLiteral("ok onboarding");
         }
         if (cmd == QStringLiteral("settings")) {
-            showPanel(false);
-            backend.openSettings();
-            return QStringLiteral("ok settings");
+            openSettingsForUser();
+            return backend.onboardingOpen() ? QStringLiteral("ok onboarding")
+                                            : QStringLiteral("ok settings");
         }
         if (cmd == QStringLiteral("hide")) {
             hidePanel();
@@ -405,12 +523,13 @@ int main(int argc, char *argv[]) {
             return QStringLiteral("ok unlinked");
         }
         if (cmd == QStringLiteral("status")) {
-            return QStringLiteral("ok %1 backend=%2 mode=%3 windows=%4 query=%5")
+            return QStringLiteral("ok %1 backend=%2 mode=%3 windows=%4 query=%5 onboarding=%6")
                 .arg(win->isVisible() ? QStringLiteral("visible") : QStringLiteral("hidden"),
                      backend.backendName(),
                      backend.liveMode() ? QStringLiteral("live") : QStringLiteral("sample"),
                      backend.windowsAvailable() ? QStringLiteral("ok") : QStringLiteral("unavailable"))
-                .arg(backend.query().size());
+                .arg(backend.query().size())
+                .arg(backend.onboardingOpen() ? 1 : 0);
         }
         if (cmd == QStringLiteral("stats")) {
             return QStringLiteral("ok %1").arg(backend.statsLine());
@@ -487,15 +606,16 @@ int main(int argc, char *argv[]) {
             tray.setPanelVisible(backend.panelVisible());
         });
         QObject::connect(&tray, &TrayIcon::toggleRequested, &app, [&]() {
+            if (backend.onboardingOpen() && win->isVisible()) {
+                win->requestActivate();
+                return;
+            }
             if (win->isVisible())
                 hidePanel();
             else
                 showPanel();
         });
-        QObject::connect(&tray, &TrayIcon::openSettingsRequested, &app, [&]() {
-            showPanel(false);
-            backend.openSettings();
-        });
+        QObject::connect(&tray, &TrayIcon::openSettingsRequested, &app, openSettingsForUser);
         QObject::connect(&tray, &TrayIcon::refreshRequested, &app, refreshAll);
         QObject::connect(&tray, &TrayIcon::restartRequested, &app, restartDaemon);
         QObject::connect(&tray, &TrayIcon::quitRequested, &app, &QCoreApplication::quit);

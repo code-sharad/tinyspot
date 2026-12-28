@@ -2,6 +2,7 @@
 
 #include "bookmarks.h"
 #include "clipboard_history.h"
+#include "desktop_integration.h"
 #include "file_index.h"
 #include "models.h"
 #include "settings_store.h"
@@ -34,6 +35,10 @@ class Backend : public QObject {
     Q_PROPERTY(QString actionQuery READ actionQuery WRITE setActionQuery NOTIFY actionQueryChanged)
     Q_PROPERTY(bool actionsOpen READ actionsOpen NOTIFY actionsOpenChanged)
     Q_PROPERTY(bool settingsOpen READ settingsOpen NOTIFY settingsOpenChanged)
+    Q_PROPERTY(bool onboardingOpen READ onboardingOpen NOTIFY onboardingOpenChanged)
+    Q_PROPERTY(bool hasCompletedOnboarding READ hasCompletedOnboarding NOTIFY settingsChanged)
+    Q_PROPERTY(bool reducedMotion READ reducedMotion WRITE setReducedMotion NOTIFY reducedMotionChanged)
+    Q_PROPERTY(DesktopIntegration *desktopIntegration READ desktopIntegration CONSTANT)
     Q_PROPERTY(bool bookmarkMode READ bookmarkMode NOTIFY resultsChanged)
     Q_PROPERTY(bool fileMode READ fileMode NOTIFY resultsChanged)
     Q_PROPERTY(bool clipboardMode READ clipboardMode NOTIFY resultsChanged)
@@ -139,6 +144,11 @@ public:
 
     bool actionsOpen() const { return m_actionsOpen; }
     bool settingsOpen() const { return m_settingsOpen; }
+    bool onboardingOpen() const { return m_onboardingOpen; }
+    bool hasCompletedOnboarding() const { return m_settings && m_settings->settings().hasCompletedOnboarding; }
+    bool reducedMotion() const { return m_reducedMotion; }
+    void setReducedMotion(bool on);
+    DesktopIntegration *desktopIntegration() const { return m_desktop; }
     bool bookmarkMode() const { return m_bookmarkMode; }
     bool fileMode() const { return m_fileMode; }
     bool clipboardMode() const { return m_clipboardMode; }
@@ -271,6 +281,7 @@ public:
     void setLaunchDisabledForTest(bool disabled) { m_launchDisabledForTest = disabled; }
     void setWorktreeConfigPathForTest(const QString &path);
     void setSettingsConfigPathForTest(const QString &path);
+    void setDesktopConfigDirForTest(const QString &dir);
     void setUsageStatePathForTest(const QString &path);
     void setClipboardHistoryPathForTest(const QString &path);
     void setFileIndexSnapshotForTest(const FileIndexSnapshot &snap);
@@ -313,6 +324,10 @@ public:
     Q_INVOKABLE void openSettings();
     Q_INVOKABLE void closeSettings();
     Q_INVOKABLE void toggleSettings();
+    Q_INVOKABLE void openOnboarding();
+    Q_INVOKABLE void finishOnboarding();
+    Q_INVOKABLE void dismissOnboarding();
+    Q_INVOKABLE void noteShortcutActivated();
     Q_INVOKABLE void setBrowserEnabled(const QString &browserId, bool enabled);
     Q_INVOKABLE QString customBookmarkPathError(const QString &path) const;
     Q_INVOKABLE bool addCustomBookmarkPath(const QString &path);
@@ -352,6 +367,9 @@ signals:
     void actionQueryChanged();
     void actionsOpenChanged();
     void settingsOpenChanged();
+    void onboardingOpenChanged();
+    void onboardingShortcutTriggered();
+    void reducedMotionChanged();
     void settingsChanged();
     void prefixErrorChanged();
     void settingsSaveErrorChanged();
@@ -423,9 +441,11 @@ private:
     bool openFolder(const QString &path, QString *errorOut = nullptr);
     void setStatusBanner(const QString &msg);
     void pollLockState();
+    void completeOnboarding();
 
     Mode m_mode = Mode::Sample;
     HyprlandAdapter *m_hyprland = nullptr;
+    DesktopIntegration *m_desktop = nullptr;
     WorktreeStore *m_worktrees = nullptr;
     OmarchyControls *m_controls = nullptr;
     SettingsStore *m_settings = nullptr;
@@ -486,6 +506,8 @@ private:
     bool m_userMovedSelection = false;
     bool m_actionsOpen = false;
     bool m_settingsOpen = false;
+    bool m_onboardingOpen = false;
+    bool m_reducedMotion = false;
     int m_selected = 0;
     int m_actionSelected = 0;
     QString m_lastStatus;

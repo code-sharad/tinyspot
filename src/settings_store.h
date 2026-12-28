@@ -47,6 +47,9 @@ struct LauncherSettings {
     bool showSectionHeaders = true;
     bool showFooterStrip = true;
 
+    // Onboarding (missing in existing settings files is treated as completed)
+    bool hasCompletedOnboarding = false;
+
     // General & Behavior
     bool showApps = true;
     bool showWindows = true;

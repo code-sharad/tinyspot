@@ -39,7 +39,7 @@ Paste this into a terminal:
 curl -fsSL https://raw.githubusercontent.com/code-sharad/tinyspot/main/install.sh | bash
 ```
 
-The installer installs missing Arch dependencies, clones TinySpot into `~/.local/share/tinyspot`, builds a Release binary and runs the offscreen tests. On Omarchy setups with `~/.config/hypr/bindings.lua` and `autostart.lua`, it backs up both files, binds **Alt+Space**, adds TinySpot to autostart, reloads Hyprland and starts the launcher. Re-running the command updates the checkout and rebuilds.
+The installer installs missing Arch dependencies, clones TinySpot into `~/.local/share/tinyspot`, builds a Release binary and runs the offscreen tests. On Omarchy setups with `~/.config/hypr/bindings.lua` and `autostart.lua`, it backs up both files, binds **Alt+Space** only when that shortcut is free, adds TinySpot to autostart, reloads Hyprland and starts the launcher. It also installs a **TinySpot** app launcher entry (`.desktop` + icon) so the launcher is always reachable without a shortcut. On the first open, a three-step **Welcome Guide** introduces features, lets you choose sources, test or change the shortcut, and toggle launch at login. Re-running the command updates the checkout and rebuilds while respecting a disabled launch-at-login choice.
 
 <details>
 <summary>Skip automatic Hyprland setup</summary>
@@ -71,6 +71,8 @@ Leave that process running. Click the tray icon or run the following from a seco
 ./build/tinyspot toggle
 ```
 
+`./build/tinyspot open` starts the hidden daemon when needed and opens TinySpot (or the first-run Welcome Guide). `./build/tinyspot onboarding` replays the Welcome Guide at any time; it is also available under **Settings → General → Welcome Guide → Show Again**.
+
 To explore with sample data, use `./build/tinyspot serve --sample` in place of the live server. Add `--no-tray` to hide the tray icon.
 
 <details>
@@ -87,7 +89,7 @@ o.rebind("ALT + SPACE", "TinySpot", "/absolute/path/to/tinyspot/build/tinyspot t
 o.launch_on_start("/absolute/path/to/tinyspot/build/tinyspot serve --start-hidden")
 ```
 
-This replaces any existing **Alt+Space** binding, including dictation on some setups. Choose another combination to keep it. **Super+Space** stays available for the Omarchy menu. Reload Hyprland for the binding to take effect. Autostart applies at the next login.
+The one-command installer checks whether **Alt+Space** is already bound to another application and leaves that binding untouched; in that case open TinySpot from the app launcher or `tinyspot open` and pick a shortcut in the Welcome Guide. The manual snippet above uses `o.rebind`, which replaces an existing **Alt+Space** binding, including dictation on some setups—choose another free combination to keep it. **Super+Space** stays available for the Omarchy menu. Reload Hyprland for the binding to take effect. Autostart applies at the next login.
 
 </details>
 
@@ -153,7 +155,7 @@ Registrations persist across restarts. Link the windows again after restarting t
 
 ## Troubleshooting
 
-If the shortcut does nothing, run `./build/tinyspot status` in the same session. If the server is offline, start it with `serve --start-hidden`. Use `refresh` to reload sources, `stats` for timings and `quit` to stop the server.
+If the shortcut does nothing, open **TinySpot** from your app launcher, run `./build/tinyspot open`, or choose a shortcut in Settings → General → Welcome Guide → **Show Again**. `--no-hyprland` and custom setups without the desktop entry can use `./build/tinyspot onboarding` directly. Run `./build/tinyspot status` in the same session; if the server is offline, start it with `serve --start-hidden`. Use `refresh` to reload sources, `stats` for timings and `quit` to stop the server.
 
 <details>
 <summary>Memory use and rendering measurements</summary>

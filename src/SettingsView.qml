@@ -1486,7 +1486,52 @@ FocusScope {
                     Layout.fillWidth: true
                     spacing: 0
 
-                    SectionLabel { label: "Enabled Sources"; Layout.topMargin: 0 }
+                    SectionLabel { label: "Welcome Guide"; Layout.topMargin: 0 }
+
+                    SettingsCard {
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 58
+                            Layout.leftMargin: 12
+                            Layout.rightMargin: 12
+                            spacing: 12
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                spacing: 2
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "Welcome Guide"
+                                    textFormat: Text.PlainText
+                                    color: theme.tinyTextPrimary
+                                    font.family: theme.uiFontFamily
+                                    font.pixelSize: 13
+                                    font.weight: Font.Medium
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "Explore TinySpot's features and shortcuts again"
+                                    textFormat: Text.PlainText
+                                    color: theme.tinyTextSecondary
+                                    font.family: theme.uiFontFamily
+                                    font.pixelSize: 11
+                                    elide: Text.ElideRight
+                                }
+                            }
+
+                            ActionChip {
+                                objectName: "showWelcomeButton"
+                                label: "Show Again"
+                                accessibleName: "Show the Welcome Guide again"
+                                onClicked: backend.openOnboarding()
+                            }
+                        }
+                    }
+
+                    SectionLabel { label: "Enabled Sources" }
 
                     SettingsCard {
                         SettingRow {

@@ -12,7 +12,7 @@ Each row has a recognizable name, one useful clue such as a branch or folder, an
 
 | Input | Behavior |
 | --- | --- |
-| `Alt+Space` (configurable) | Toggle the palette. Leaves `Super+Space` (stock Omarchy menu) untouched. |
+| `Alt+Space` (configurable) | Toggle the palette, or open the Welcome Guide on the first user-initiated open of a fresh install. Leaves `Super+Space` (stock Omarchy menu) untouched. |
 | ↑ / ↓ or `Ctrl+N` / `Ctrl+P` | Move selection while keeping typing focus in search. |
 | Enter | Perform the visible primary action on the selected identity (or open the drawer when ambiguous). |
 | `Ctrl+K` | Show secondary actions for that item, with keyboard filtering and `Alt+<key>` action shortcuts. |
@@ -67,9 +67,19 @@ A late result must never steal a manually selected row. If the target disappears
 
 Prefer exact matches, user pins, then strong contextual matches and recent successful choices. Make learned ranking optional and resettable. Keep raw queries, clipboard contents and private window titles out of analytics and diagnostic logs. Hide/clear private sources on screen lock (Hyprland `j/locked` polling clears clipboard/Google caches and query and dismisses the panel). Search only folders the user selects.
 
+## Welcome Guide
+
+Fresh installs show a three-step Welcome Guide in a centered `680×480` modal inside the existing layer-shell surface instead of the palette on the first user-initiated open. It is lazy-loaded and released on close, and every step is optional:
+
+1. **Welcome** — logo/glow entrance, title/tagline and a 2-row feature tile grid with hover/stagger.
+2. **Make It Yours** — opt-in feature switches (Applications & Windows, Files, Browser Bookmarks, Clipboard History, Google Search). Skip and Continue both advance; the label switches to Continue after a change.
+3. **Try Your Shortcut** — tactile Alt+Space keycaps, live press confirmation with a launcher preview, click-to-record custom shortcut with conflict checks, and a **Launch at login** switch backed by Hyprland's `autostart.lua`.
+
+Completing or dismissing marks `hasCompletedOnboarding` in `settings.json`; Reset defaults preserves it. Entry points that work without the shortcut include the desktop-entry icon installed by `install.sh`, `tinyspot open`, `tinyspot onboarding` (replay), the tray icon, and Settings → General → Welcome Guide → **Show Again** (returns to Settings when closed). The installer leaves an existing non-TinySpot `Alt+Space` binding untouched and points to the app launcher/Welcome Guide to choose another shortcut. Shortcut and launch-at-login edits touch only TinySpot-managed lines, use atomic writes, reload and verify via Hyprland with rollback, and respect reduced-motion preferences.
+
 ## Desktop integration and tray
 
-The daemon can also run with a lightweight StatusNotifierItem tray icon (via `Qt6::DBus`, no Qt Widgets): left-click toggles the launcher and the right-click menu offers **Open/Hide Launcher**, **Settings**, **Refresh Index**, **Restart**, and **Quit**. Restart cleanly restarts the transient `tinyspot.service` when systemd-supervised, otherwise respawns standalone with preserved flags. Use `--no-tray` to opt out.
+The daemon can also run with a lightweight StatusNotifierItem tray icon (via `Qt6::DBus`, no Qt Widgets): left-click toggles the launcher and the right-click menu offers **Open/Hide Launcher**, **Settings**, **Refresh Index**, **Restart**, and **Quit**. Restart cleanly restarts the transient `tinyspot.service` when systemd-supervised, otherwise respawns standalone with preserved flags. Use `--no-tray` to opt out. `install.sh` also installs `~/.local/share/applications/tinyspot.desktop` with an icon so TinySpot is reachable from the desktop app launcher; `tinyspot open` starts the hidden daemon when needed.
 
 ## Later experiments
 

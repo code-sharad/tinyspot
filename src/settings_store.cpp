@@ -382,6 +382,11 @@ bool SettingsStore::load(QString *errorOut) {
     if (root.contains(QStringLiteral("showFooterStrip")))
         s.showFooterStrip = root.value(QStringLiteral("showFooterStrip")).toBool(s.showFooterStrip);
 
+    if (root.contains(QStringLiteral("hasCompletedOnboarding")))
+        s.hasCompletedOnboarding = root.value(QStringLiteral("hasCompletedOnboarding")).toBool(true);
+    else
+        s.hasCompletedOnboarding = true; // Existing users upgrading skip automatic onboarding.
+
     if (root.contains(QStringLiteral("showApps")))
         s.showApps = root.value(QStringLiteral("showApps")).toBool(s.showApps);
     if (root.contains(QStringLiteral("showWindows")))
@@ -464,6 +469,7 @@ bool SettingsStore::save(QString *errorOut) const {
     root.insert(QStringLiteral("showSectionHeaders"), m_settings.showSectionHeaders);
     root.insert(QStringLiteral("showFooterStrip"), m_settings.showFooterStrip);
 
+    root.insert(QStringLiteral("hasCompletedOnboarding"), m_settings.hasCompletedOnboarding);
     root.insert(QStringLiteral("showApps"), m_settings.showApps);
     root.insert(QStringLiteral("showWindows"), m_settings.showWindows);
     root.insert(QStringLiteral("showSystemControls"), m_settings.showSystemControls);

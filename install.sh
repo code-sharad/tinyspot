@@ -31,8 +31,9 @@ Usage: install.sh [--no-hyprland]
 
 Installs TinySpot's Arch dependencies, clones or updates the repository, builds
 a Release binary and runs the offscreen tests. On Omarchy setups with Lua
-Hyprland configuration, it also binds Alt+Space, adds TinySpot to autostart,
-reloads Hyprland and starts the launcher.
+Hyprland configuration, it also binds Alt+Space when free, adds TinySpot to
+autostart, reloads Hyprland and starts the launcher. It installs a TinySpot app
+launcher entry and icon; the Welcome Guide opens on first use.
 
 Options:
   --no-hyprland  Do not edit Hyprland configuration or start TinySpot.
@@ -114,8 +115,85 @@ lua_escape() {
     printf '%s' "$value"
 }
 
+desktop_exec_quote() {
+    local value="$1"
+    value="${value//\\/\\\\}"
+    value="${value//\"/\\\"}"
+    value="${value//\`/\\\`}"
+    value="${value//\$/\\\$}"
+    printf '"%s"' "$value"
+}
+
+install_desktop_entry() {
+    local apps_dir="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+    local icon_dir="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps"
+    mkdir -p "$apps_dir" "$icon_dir"
+    if [[ -f "$SOURCE_DIR/assets/tinyspot.svg" ]]; then
+        cp -f -- "$SOURCE_DIR/assets/tinyspot.svg" "$icon_dir/tinyspot.svg"
+    fi
+    local exec_line
+    exec_line="$(desktop_exec_quote "$BIN_PATH") open"
+    cat > "$apps_dir/tinyspot.desktop" <<EOF
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=TinySpot
+Comment=Fast keyboard launcher and command palette
+Exec=$exec_line
+Icon=tinyspot
+Terminal=false
+Categories=Utility;
+StartupNotify=false
+EOF
+    chmod 0644 "$apps_dir/tinyspot.desktop"
+    if command -v update-desktop-database >/dev/null 2>&1; then
+        update-desktop-database "$apps_dir" >/dev/null 2>&1 || true
+    fi
+    say "Installed app launcher entry: TinySpot ($apps_dir/tinyspot.desktop)"
+}
+
+alt_space_owner() {
+    local line left owner
+    if command -v omarchy >/dev/null 2>&1; then
+        while IFS= read -r line; do
+            [[ "$line" == *"→"* ]] || continue
+            left="${line%%→*}"
+            owner="${line#*→}"
+            left="$(printf '%s' "$left" | xargs)"
+            owner="$(printf '%s' "$owner" | xargs)"
+            if [[ "$left" == "ALT + SPACE" || "$left" == "ALT+SPACE" ]]; then
+                if [[ -n "$owner" && "$owner" != "TinySpot" ]]; then
+                    printf '%s' "$owner"
+                    return 0
+                fi
+            fi
+        done < <(omarchy menu keybindings --print 2>/dev/null || true)
+    fi
+    local hypr_dir="${XDG_CONFIG_HOME:-$HOME/.config}/hypr"
+    local f combo label
+    for f in "$hypr_dir"/*.lua; do
+        [[ -f "$f" ]] || continue
+        while IFS= read -r line; do
+            [[ "$line" =~ ^[[:space:]]*-- ]] && continue
+            if [[ "$line" =~ (o|hl)\.(re)?bind\([[:space:]]*\"([^\"]+)\"[[:space:]]*,[[:space:]]*\"([^\"]+)\" ]]; then
+                combo="${BASH_REMATCH[3]}"
+                label="${BASH_REMATCH[4]}"
+                if [[ "$combo" == "ALT + SPACE" && "$label" != "TinySpot" ]]; then
+                    printf '%s' "${label:-another shortcut}"
+                    return 0
+                fi
+            elif [[ "$line" == *'bind("ALT + SPACE"'* && "$line" != *'"TinySpot"'* ]]; then
+                printf '%s' "another shortcut"
+                return 0
+            fi
+        done < "$f"
+    done
+    return 0
+}
+
 HYPRLAND_CHANGED=0
 HYPRLAND_CONFIGURED=0
+SHORTCUT_CONFLICT=""
 
 append_lua_config() {
     local file="$1"
@@ -168,7 +246,11 @@ start_daemon() {
     local i
     for ((i = 0; i < 20; i++)); do
         if "$BIN_PATH" status >/dev/null 2>&1; then
-            say "TinySpot is ready. Press Alt+Space to toggle it."
+            if [[ -n "${SHORTCUT_CONFLICT:-}" ]]; then
+                say "TinySpot is ready. Open it from your app launcher or run '$BIN_PATH open'."
+            else
+                say "TinySpot is ready. Press Alt+Space or click TinySpot in your app launcher."
+            fi
             return 0
         fi
         sleep 0.25
@@ -185,16 +267,28 @@ setup_hyprland() {
 
     if [[ -f "$bindings" ]]; then
         HYPRLAND_CONFIGURED=1
-        append_lua_config "$bindings" \
-            'o.rebind("ALT + SPACE", "TinySpot"' \
-            "o.rebind(\"ALT + SPACE\", \"TinySpot\", \"$escaped_bin toggle\")"
+        local alt_owner=""
+        alt_owner="$(alt_space_owner)"
+        if [[ -n "$alt_owner" ]]; then
+            SHORTCUT_CONFLICT="$alt_owner"
+            say "Alt+Space is already used by $alt_owner; leaving that binding untouched."
+            say "Open TinySpot from your app launcher (or run '$BIN_PATH open') and choose a shortcut in the Welcome Guide."
+        else
+            append_lua_config "$bindings" \
+                'o.rebind("ALT + SPACE", "TinySpot"' \
+                "o.rebind(\"ALT + SPACE\", \"TinySpot\", \"$escaped_bin toggle\")"
+        fi
     fi
 
     if [[ -f "$autostart" ]]; then
         HYPRLAND_CONFIGURED=1
-        append_lua_config "$autostart" \
-            "o.launch_on_start(\"$escaped_bin serve --start-hidden\")" \
-            "o.launch_on_start(\"$escaped_bin serve --start-hidden\")"
+        if grep -Fq -- '-- TinySpot launch at login disabled' "$autostart"; then
+            say "Launch at login is disabled in your TinySpot Welcome Guide setting; leaving it off."
+        else
+            append_lua_config "$autostart" \
+                "o.launch_on_start(\"$escaped_bin serve --start-hidden\")" \
+                "o.launch_on_start(\"$escaped_bin serve --start-hidden\")"
+        fi
     fi
 
     if ((!HYPRLAND_CONFIGURED)); then
@@ -219,13 +313,20 @@ setup_hyprland() {
     fi
 }
 
+install_desktop_entry
+
 if ((OPT_NO_HYPRLAND)); then
     say "Skipping Hyprland shortcut setup."
     printf '    Start:  %s serve --start-hidden\n' "$BIN_PATH"
-    printf '    Toggle: %s toggle\n' "$BIN_PATH"
+    printf '    Open:   %s open\n' "$BIN_PATH"
+    printf '    Guide:  %s onboarding\n' "$BIN_PATH"
 else
     setup_hyprland
 fi
 
 printf '\n'
 say "Done. Binary: $BIN_PATH"
+say "App launcher: TinySpot (or run '$BIN_PATH open')"
+if [[ -n "$SHORTCUT_CONFLICT" ]]; then
+    say "Shortcut note: Alt+Space remains bound to $SHORTCUT_CONFLICT; pick a TinySpot shortcut in the Welcome Guide."
+fi

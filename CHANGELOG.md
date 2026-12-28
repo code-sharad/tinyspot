@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add a first-launch Welcome Guide (Welcome feature tiles, opt-in source switches, interactive shortcut test/record, launch-at-login switch) with reduced-motion support, Settings replay, `680×480` modal surface, conflict-safe Hyprland updates, and an app launcher `.desktop` entry fallback; `tinyspot open`/`tinyspot onboarding` work with or without a bound shortcut.
 - Search installed apps and open Hyprland windows, focus an existing window or launch a new instance.
 - Preview the selected file in dedicated file search: bounded image/text/folder states, one background worker, 2 MiB decoded cache, 70 ms debounce, no disk cache or watcher, compact outside dedicated search, `Ctrl+Shift+P` toggle.
 - Polish clipboard mode: remove the redundant header `Clipboard` mode chip, per-row `Clipboard` kind label, and preview-pane vertical divider rule.

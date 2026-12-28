@@ -22,15 +22,19 @@ Window {
     readonly property bool clipboardPreviewMode: backend.clipboardMode && backend.clipboardEnabled
     readonly property bool previewRequested: (root.filePreviewMode || root.clipboardPreviewMode)
                                              && backend.filePreviewEnabled
-                                             && !backend.settingsOpen
+                                             && !backend.settingsOpen && !backend.onboardingOpen
     readonly property bool previewPaneVisible: root.previewRequested && root.previewPaneFits
     readonly property bool emojiGridMode: backend.emojiMode && backend.emojiEnabled
     onEmojiGridModeChanged: {
         if (!emojiGridMode)
             emojiMenuOpen = false
     }
-    width: root.previewPaneVisible ? root.expandedWidth : root.compactWidth
-    height: 475
+    readonly property bool onboardingActive: backend.onboardingOpen
+    readonly property int onboardingWidth: 680
+    readonly property int onboardingHeight: 480
+    width: root.onboardingActive ? root.onboardingWidth
+                                 : (root.previewPaneVisible ? root.expandedWidth : root.compactWidth)
+    height: root.onboardingActive ? root.onboardingHeight : 475
     visible: false
     color: "transparent"
     title: "TinySpot"
@@ -536,7 +540,7 @@ Window {
     }
 
     function focusSearch() {
-        if (backend.settingsOpen)
+        if (backend.settingsOpen || backend.onboardingOpen)
             return
         searchInput.forceActiveFocus()
         searchInput.cursorPosition = searchInput.text.length
@@ -564,13 +568,23 @@ Window {
     }
 
     function focusSettings() {
-        if (!backend.settingsOpen)
+        if (!backend.settingsOpen || backend.onboardingOpen)
             return
         const view = settingsLoader.item as Item
         if (view)
             view.forceActiveFocus()
         else
             Qt.callLater(root.focusSettings)
+    }
+
+    function focusOnboarding() {
+        if (!backend.onboardingOpen)
+            return
+        const view = onboardingLoader.item as Item
+        if (view)
+            view.forceActiveFocus()
+        else
+            Qt.callLater(root.focusOnboarding)
     }
 
     function closeMenus() {
@@ -844,7 +858,7 @@ Window {
 
     Shortcut {
         sequence: "Ctrl+K"
-        enabled: !backend.settingsOpen
+        enabled: !backend.settingsOpen && !backend.onboardingOpen
         onActivated: {
             backend.markKeyEventStart()
             if (backend.actionsOpen) {
@@ -861,17 +875,19 @@ Window {
 
     Shortcut {
         sequence: "Ctrl+,"
+        enabled: !backend.onboardingOpen
         onActivated: backend.toggleSettings()
     }
 
     Shortcut {
         sequence: "Escape"
+        enabled: !backend.onboardingOpen
         onActivated: root.handleEscape()
     }
 
     Shortcut {
         sequence: "Ctrl+U"
-        enabled: !backend.settingsOpen
+        enabled: !backend.settingsOpen && !backend.onboardingOpen
         onActivated: {
             backend.markKeyEventStart()
             if (root.optionsOpen) {
@@ -893,8 +909,8 @@ Window {
 
     Shortcut {
         sequence: "Ctrl+Shift+P"
-        enabled: !backend.settingsOpen && !root.optionsOpen && !root.emojiMenuOpen
-                 && !backend.actionsOpen
+        enabled: !backend.settingsOpen && !backend.onboardingOpen && !root.optionsOpen
+                 && !root.emojiMenuOpen && !backend.actionsOpen
         onActivated: {
             backend.markKeyEventStart()
             backend.toggleFilePreview()
@@ -935,6 +951,19 @@ Window {
         function onSettingsOpenChanged() {
             if (backend.settingsOpen) {
                 root.closeMenus()
+                if (!backend.onboardingOpen)
+                    Qt.callLater(root.focusSettings)
+            } else if (!backend.onboardingOpen) {
+                Qt.callLater(root.focusSearch)
+            }
+        }
+        function onOnboardingOpenChanged() {
+            if (backend.onboardingOpen) {
+                root.closeMenus()
+                root.optionsOpen = false
+                root.emojiMenuOpen = false
+                Qt.callLater(root.focusOnboarding)
+            } else if (backend.settingsOpen) {
                 Qt.callLater(root.focusSettings)
             } else {
                 Qt.callLater(root.focusSearch)
@@ -990,6 +1019,7 @@ Window {
     SmoothPanel {
         id: card
         anchors.fill: parent
+        visible: !backend.onboardingOpen
         radius: root.panelRadius
         fillColor: theme.tinyScrim
         strokeColor: theme.light ? Qt.rgba(0, 0, 0, 0.08) : Qt.rgba(1, 1, 1, 0.10)
@@ -1001,7 +1031,7 @@ Window {
     Item {
         id: resultsLayer
         anchors.fill: parent
-        visible: !backend.settingsOpen
+        visible: !backend.settingsOpen && !backend.onboardingOpen
         z: 0
 
         // Main list (launcher, files, bookmarks, clipboard, Google).
@@ -1604,7 +1634,7 @@ Window {
         anchors.bottomMargin: root.footerReservedHeight
         anchors.right: parent.right
         width: root.previewPaneWidth
-        visible: root.previewPaneVisible
+        visible: root.previewPaneVisible && !backend.onboardingOpen
         active: root.previewPaneVisible
         source: "qrc:/PreviewPane.qml"
         z: 5
@@ -1618,7 +1648,7 @@ Window {
         anchors.right: parent.right
         anchors.top: parent.top
         height: root.headerExtent
-        visible: !backend.settingsOpen
+        visible: !backend.settingsOpen && !backend.onboardingOpen
         z: 20
 
         RowLayout {
@@ -1963,7 +1993,7 @@ Window {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         height: root.footerStripHeight
-        visible: backend.showFooterStrip && !backend.settingsOpen
+        visible: backend.showFooterStrip && !backend.settingsOpen && !backend.onboardingOpen
         z: 20
         clip: true
 
@@ -2125,7 +2155,7 @@ Window {
         id: clickAway
         anchors.fill: parent
         color: "transparent"
-        visible: root.anyMenuOpen && !backend.settingsOpen
+        visible: root.anyMenuOpen && !backend.settingsOpen && !backend.onboardingOpen
         z: 40
 
         TapHandler {
@@ -2139,7 +2169,7 @@ Window {
     Item {
         id: actionMenuLayer
         anchors.fill: parent
-        visible: backend.actionsOpen
+        visible: backend.actionsOpen && !backend.onboardingOpen
         z: 50
 
         MenuSurface {
@@ -2393,7 +2423,7 @@ Window {
     Item {
         id: optionsLayer
         anchors.fill: parent
-        visible: root.optionsOpen
+        visible: root.optionsOpen && !backend.onboardingOpen
         z: 50
 
         MenuSurface {
@@ -2721,7 +2751,7 @@ Window {
     Item {
         id: emojiMenuLayer
         anchors.fill: parent
-        visible: root.emojiMenuOpen
+        visible: root.emojiMenuOpen && !backend.onboardingOpen
         z: 50
 
         MenuSurface {
@@ -2922,7 +2952,8 @@ Window {
                                          ? backend.statusBanner
                                          : root.hudMessage
         readonly property bool isWarning: backend.statusBanner.length > 0
-        visible: message.length > 0 && !backend.settingsOpen && !root.optionsOpen && !backend.actionsOpen
+        visible: message.length > 0 && !backend.settingsOpen && !backend.onboardingOpen
+                 && !root.optionsOpen && !backend.actionsOpen
         z: 30
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
@@ -2966,8 +2997,24 @@ Window {
         id: settingsLoader
         anchors.fill: parent
         active: backend.settingsOpen
-        visible: backend.settingsOpen
+        visible: backend.settingsOpen && !backend.onboardingOpen
         source: "qrc:/SettingsView.qml"
         z: 100
+    }
+
+    // ── Lazy-loaded Welcome Guide / onboarding ────────────────────────────
+
+    Loader {
+        id: onboardingLoader
+        anchors.fill: parent
+        active: backend.onboardingOpen
+        visible: backend.onboardingOpen
+        source: "qrc:/onboarding/OnboardingView.qml"
+        z: 200
+        onLoaded: {
+            const view = onboardingLoader.item as Item
+            if (view)
+                view.forceActiveFocus()
+        }
     }
 }

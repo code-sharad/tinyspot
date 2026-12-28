@@ -6,5 +6,12 @@
         <file alias="IconView.qml">IconView.qml</file>
         <file alias="IconTile.qml">IconTile.qml</file>
         <file alias="icons.js">icons.js</file>
+        <file alias="onboarding/OnboardingView.qml">onboarding/OnboardingView.qml</file>
+        <file alias="onboarding/OnboardingFooter.qml">onboarding/OnboardingFooter.qml</file>
+        <file alias="onboarding/ProgressDots.qml">onboarding/ProgressDots.qml</file>
+        <file alias="onboarding/ShortcutKeycap.qml">onboarding/ShortcutKeycap.qml</file>
+        <file alias="onboarding/steps/WelcomeStep.qml">onboarding/steps/WelcomeStep.qml</file>
+        <file alias="onboarding/steps/FeaturesStep.qml">onboarding/steps/FeaturesStep.qml</file>
+        <file alias="onboarding/steps/ShortcutStep.qml">onboarding/steps/ShortcutStep.qml</file>
     </qresource>
 </RCC>

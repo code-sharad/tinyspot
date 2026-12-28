@@ -334,6 +334,8 @@ const QHash<QString, QString> &pathData()
         {QStringLiteral("trash"), QStringLiteral("M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6")},
         {QStringLiteral("open-external"), QStringLiteral("M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6")},
         {QStringLiteral("check"), QStringLiteral("M5 12.5l4.5 4.5L20 6.5")},
+        {QStringLiteral("close"), QStringLiteral("M6 6l12 12M18 6 6 18")},
+        {QStringLiteral("spark"), QStringLiteral("M12 2.5l2.3 9.2 9.2 2.3-9.2 2.3L12 21.5l-2.3-5.2-9.2-2.3 9.2-2.3z")},
         {QStringLiteral("warning"), QStringLiteral("M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01")},
         {QStringLiteral("file"), QStringLiteral("M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7ZM14 2v5h5M8 13h8M8 17h8M8 9h2")},
         {QStringLiteral("preview"), QStringLiteral("M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM15 4v16")},

@@ -21,6 +21,7 @@
 #include <QHash>
 #include <QPointer>
 #include <QProcess>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QThreadPool>
 #include <QVariantMap>
@@ -86,6 +87,38 @@ QString normalizeInputText(const QString &text) {
     return normalized;
 }
 
+bool detectReducedMotion() {
+    const QByteArray env = qgetenv("TINYSPOT_REDUCED_MOTION").trimmed().toLower();
+    if (!env.isEmpty())
+        return env == "1" || env == "true" || env == "yes" || env == "on";
+
+    const QString home = QDir::homePath();
+    for (const QString &rel : {QStringLiteral("/.config/gtk-3.0/settings.ini"),
+                               QStringLiteral("/.config/gtk-4.0/settings.ini")}) {
+        const QString path = home + rel;
+        if (!QFileInfo::exists(path))
+            continue;
+        QSettings ini(path, QSettings::IniFormat);
+        for (const QString &key : {QStringLiteral("Settings/gtk-enable-animations"),
+                                   QStringLiteral("gtk-enable-animations")}) {
+            if (!ini.contains(key))
+                continue;
+            const QString value = ini.value(key).toString().trimmed().toLower();
+            if (value == "false" || value == "0")
+                return true;
+            break;
+        }
+    }
+    const QString kde = home + QStringLiteral("/.config/kdeglobals");
+    if (QFileInfo::exists(kde)) {
+        QSettings ini(kde, QSettings::IniFormat);
+        if (ini.contains(QStringLiteral("KDE/AnimationDurationFactor")) &&
+            ini.value(QStringLiteral("KDE/AnimationDurationFactor")).toDouble() <= 0.0)
+            return true;
+    }
+    return false;
+}
+
 } // namespace
 
 Backend::Backend(const QString &backendName, QObject *parent)
@@ -95,6 +128,7 @@ Backend::Backend(const QString &backendName, Mode mode, QObject *parent)
     : QObject(parent)
     , m_mode(mode)
     , m_hyprland(new HyprlandAdapter(this))
+    , m_desktop(new DesktopIntegration(this))
     , m_worktrees(new WorktreeStore())
     , m_controls(new OmarchyControls(QString(), this))
     , m_settings(new SettingsStore())
@@ -102,6 +136,7 @@ Backend::Backend(const QString &backendName, Mode mode, QObject *parent)
     , m_preview(new FilePreviewService(this))
     , m_googleClient(new GoogleSearchClient(this))
     , m_backendName(backendName) {
+    m_reducedMotion = detectReducedMotion();
     connect(m_preview, &FilePreviewService::previewChanged, this, &Backend::previewChanged);
     connect(m_googleClient, &GoogleSearchClient::suggestionsReady, this,
             [this](const QString &query, const QStringList &suggestions) {
@@ -708,6 +743,13 @@ void Backend::setSettingsConfigPathForTest(const QString &path) {
     }
     emit settingsChanged();
     syncPreviewSelection();
+}
+
+void Backend::setDesktopConfigDirForTest(const QString &dir) {
+    if (!m_desktop)
+        return;
+    m_desktop->setSkipHyprctlForTest(true);
+    m_desktop->setConfigDirForTest(dir);
 }
 
 void Backend::setBookmarkSearchRootsForTest(const QHash<QString, QStringList> &roots) {
@@ -2027,7 +2069,9 @@ void Backend::rescanBookmarks() {
 void Backend::resetSettings() {
     if (!m_settings)
         return;
+    const bool onboardingDone = m_settings->settings().hasCompletedOnboarding;
     m_settings->reset();
+    m_settings->settings().hasCompletedOnboarding = onboardingDone;
     if (m_googleClient)
         m_googleClient->cancel();
     m_googleMode = false;
@@ -2068,8 +2112,58 @@ void Backend::resetSettings() {
     emit statusChanged();
 }
 
+void Backend::setReducedMotion(bool on) {
+    if (m_reducedMotion == on)
+        return;
+    m_reducedMotion = on;
+    emit reducedMotionChanged();
+}
+
+void Backend::openOnboarding() {
+    if (m_actionsOpen)
+        closeActions();
+    if (m_desktop)
+        m_desktop->refresh();
+    if (m_onboardingOpen)
+        return;
+    m_onboardingOpen = true;
+    emit onboardingOpenChanged();
+}
+
+void Backend::completeOnboarding() {
+    bool changed = false;
+    if (m_settings && !m_settings->settings().hasCompletedOnboarding) {
+        m_settings->settings().hasCompletedOnboarding = true;
+        changed = true;
+        if (m_mode == Mode::Live)
+            persistSettings();
+    }
+    if (!m_onboardingOpen) {
+        if (changed)
+            emit settingsChanged();
+        return;
+    }
+    m_onboardingOpen = false;
+    if (changed)
+        emit settingsChanged();
+    emit onboardingOpenChanged();
+}
+
+void Backend::finishOnboarding() {
+    completeOnboarding();
+}
+
+void Backend::dismissOnboarding() {
+    completeOnboarding();
+}
+
+void Backend::noteShortcutActivated() {
+    if (m_onboardingOpen)
+        emit onboardingShortcutTriggered();
+}
+
 void Backend::openSettings() {
-    if (m_settingsOpen)
+    if (m_settingsOpen || m_onboardingOpen)
         return;
     if (m_actionsOpen)
         closeActions();

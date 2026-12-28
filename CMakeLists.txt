@@ -92,4 +92,12 @@ target_compile_options(tinyspot_interaction_tests PRIVATE -Wall -Wextra -Wpedant
 target_link_libraries(tinyspot_interaction_tests PRIVATE tinyspot_lib Qt6::Test)
 add_test(NAME tinyspot_interaction_tests COMMAND tinyspot_interaction_tests)
 
+add_executable(tinyspot_onboarding_tests
+    tests/onboarding_tests.cpp
+    src/resources.qrc
+)
+target_compile_options(tinyspot_onboarding_tests PRIVATE -Wall -Wextra -Wpedantic)
+target_link_libraries(tinyspot_onboarding_tests PRIVATE tinyspot_lib Qt6::Test)
+add_test(NAME tinyspot_onboarding_tests COMMAND tinyspot_onboarding_tests)
+
 install(TARGETS tinyspot RUNTIME DESTINATION bin)
