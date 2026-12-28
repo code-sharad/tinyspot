@@ -8,7 +8,7 @@ Each item can be verified against the QML or by running the checks at the end.
 
 ## 1. Visual direction
 
-- [x] **Calm, neutral chrome.** Surfaces and text come from `Theme` tokens (`background`, `surface`, `foreground`, `muted`, `border`, `ring`). ReUI Light/Dark define the neutral ramp; widgets do not hard-code hex colors.
+- [x] **Calm, neutral chrome.** Surfaces and text come from `Theme` tokens (`background`, `surface`, `foreground`, `muted`, `border`, `ring`). TinySpot Light/Dark (using the ReUI Light/Dark palettes) define the neutral ramp; widgets do not hard-code hex colors.
 - [x] **Color is a signal, not decoration.** Hue is used only for status/destructive semantics (`theme.warning`, `theme.danger`), state/selection (`theme.accent` fill for active chips/switch/action pill), and identity (theme swatches, app icons).
 - [x] **Hairlines over shadows.** Depth comes from 1px `theme.border` / `theme.borderSubtle` and surface steps; one clean window surface with no shadow stacks.
 - [x] **Neutral rows stay neutral.** Selected and hovered rows use translucent state overlays from `theme.selection` / `theme.selectionHover` so they stay consistent over the blurred backdrop; inactive icons/text stay muted (`theme.muted`, `theme.dim`) and brighten on hover/selection.
@@ -34,7 +34,7 @@ Each item can be verified against the QML or by running the checks at the end.
 - [x] **Shared primitives over one-off controls.** QML components own their look and state: `KeyCap` (Main); `FocusRing`, `ToggleSwitch`, `SettingRow`, `SectionLabel`, `ActionChip`, `NavItem`, `SmallKeyCap` (Settings). Extend a component with a property/signal instead of restyling at call sites.
 - [x] **Styling lives in the owning component.** Semantic `Theme` tokens are bound in the component; no global stylesheet overrides.
 - [x] **Consistent selected/hover tokens across both views.** `theme.selection` / `theme.selectionHover` / `theme.accent` / `theme.ring` are the only state fills for selection, hover, primary action, and focus.
-- [x] **One layout profile for every palette.** Follow Omarchy, Graphite Dark, Paper Light, ReUI Light/Dark, T3 Code Dark and installed Omarchy themes all render the same T3 layout/geometry; the theme choice changes only color tokens and light/dark glass opacity.
+- [x] **One layout profile for every palette.** Follow Omarchy, TinySpot Light/Dark (ReUI Light/Dark palettes), Graphite Dark, Paper Light, T3 Code Dark and installed Omarchy themes all render the same T3 layout/geometry; the theme choice changes only color tokens and light/dark glass opacity.
 - [x] **Frosted glass on every theme.** `applyGlassTokens()` in `src/theme.cpp` assigns the same compositor-blur-ready alpha ladder to every palette: dark canvas/sidebar 84%, cards 68%, inputs 78%, chips 75%, overlays white 10%/5.5%; light canvas/sidebar 86%, cards 63%, inputs 80%, chips 76%, overlays ink 7%/3.5%.
 - [ ] **Next (optional):** extract the shared controls into a `ui/` QML module imported by both views if a third QML screen is added; today they are inline components repeated only in the two-glyph KeyCap pair.
 
@@ -53,7 +53,7 @@ Visual checks (offscreen, software renderer):
 
 ```bash
 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
-  OMARCHY_LOOK_THEME=reui OMARCHY_LOOK_SETTINGS=1 OMARCHY_LOOK_TAB=1 \
+  OMARCHY_LOOK_THEME=tinyspot OMARCHY_LOOK_APPEARANCE=light OMARCHY_LOOK_SETTINGS=1 OMARCHY_LOOK_TAB=1 \
   OMARCHY_LOOK_SCREENSHOT=/tmp/reui-light-appearance.png \
   ./build/tinyspot --sample serve
 ```
@@ -93,7 +93,7 @@ Profile behavior (applied identically to every theme; only token colors differ):
 - Selected theme tiles use `theme.accentSoft` plus a check mark in `theme.accent`.
 - **Frosted glass:** `applyGlassTokens()` makes canvas, sidebar, cards, keycaps and inputs translucent on every theme (dark: 84% / 68% / 78% / 75%; light: 86% / 63% / 80% / 76%); selection/hover are white overlays (dark 10% / 5.5%) or ink overlays (light 7% / 3.5%). Blur is done by the compositor, not by Qt: the Hyprland config matches the layer namespace `tinyspot` with `blur = true, ignore_alpha = 0.25` (layer rule `tinyspot-blur`). Blur intensity uses the desktop's frosted-glass `decoration.blur` (size 10, 3 passes); the 680×520 surface is blurred only while mapped, the app still renders with the `software` backend and has no in-app blur pass. Latest measured hidden idle memory is **29.7 MiB PSS** (`30,380 kB`) on the live desktop (fresh hidden daemon, real data, default tray); offscreen sample warm show/hide `frameSwapped` proxy is **0.12 ms median / 0.19 ms p95** (20 warmups + 60 measured). See [PERFORMANCE.md](PERFORMANCE.md#post-m0-live-check-2026-12-28) for method and caveats.
 
-ReUI Light/Dark, Graphite Dark, Paper Light, Follow Omarchy and installed Omarchy themes remain available; they now share this same T3 layout and frosted glass, with only their palette colors changing.
+TinySpot Light/Dark (ReUI Light/Dark palettes), Graphite Dark, Paper Light, Follow Omarchy and installed Omarchy themes remain available; they now share this same T3 layout and frosted glass, with only their palette colors changing.
 
 ## 6. T3 patterns intentionally not applied (yet)
 

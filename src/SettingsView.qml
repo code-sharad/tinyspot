@@ -45,7 +45,7 @@ FocusScope {
     readonly property var defaultThemeOptions:
         settingsRoot.pickThemes(theme.availableThemes, ["tinyspot", "system"])
     readonly property var builtInThemeOptions:
-        settingsRoot.pickThemes(theme.availableThemes, ["dark", "light", "t3-dark", "reui-dark", "reui"])
+        settingsRoot.pickThemes(theme.availableThemes, ["dark", "light", "t3-dark"])
     readonly property var omarchyThemeOptions:
         settingsRoot.filterOmarchyThemes(theme.availableThemes, themeSearchQuery)
 

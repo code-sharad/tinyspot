@@ -17,7 +17,6 @@ namespace {
 bool isSafeThemeId(const QString &id) {
     if (id == QLatin1String("tinyspot") || id == QLatin1String("system") ||
         id == QLatin1String("dark") || id == QLatin1String("light") ||
-        id == QLatin1String("reui") || id == QLatin1String("reui-dark") ||
         id == QLatin1String("t3-dark"))
         return true;
     constexpr QLatin1String kPrefix("omarchy:");
@@ -44,6 +43,17 @@ bool isValidAppearanceMode(const QString &mode) {
 
 bool isValidSurfaceMode(const QString &mode) {
     return mode == QLatin1String("frosted") || mode == QLatin1String("solid");
+}
+
+// Legacy ReUI theme ids fold into the TinySpot Light/Dark variants.
+void normalizeLegacyTheme(LauncherSettings &settings) {
+    if (settings.themeId == QLatin1String("reui")) {
+        settings.themeId = QStringLiteral("tinyspot");
+        settings.appearanceMode = QStringLiteral("light");
+    } else if (settings.themeId == QLatin1String("reui-dark")) {
+        settings.themeId = QStringLiteral("tinyspot");
+        settings.appearanceMode = QStringLiteral("dark");
+    }
 }
 
 QString sanitizeCustomPath(const QString &raw) {
@@ -389,6 +399,7 @@ bool SettingsStore::load(QString *errorOut) {
         if (isValidSurfaceMode(mode))
             s.surfaceMode = mode;
     }
+    normalizeLegacyTheme(s);
     if (root.contains(QStringLiteral("cornerRadiusOverride"))) {
         const int r = root.value(QStringLiteral("cornerRadiusOverride")).toInt(-1);
         s.cornerRadiusOverride = (r < 0) ? -1 : std::clamp(r, 0, 16);
@@ -544,6 +555,7 @@ void SettingsStore::setSettings(const LauncherSettings &settings) {
         ? -1
         : std::clamp(m_settings.cornerRadiusOverride, 0, 16);
     m_settings.maxVisibleResults = std::clamp(m_settings.maxVisibleResults, 5, 50);
+    normalizeLegacyTheme(m_settings);
     if (!isSafeThemeId(m_settings.themeId))
         m_settings.themeId = QStringLiteral("tinyspot");
     m_settings.appearanceMode = m_settings.appearanceMode.trimmed().toLower();

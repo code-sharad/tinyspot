@@ -201,18 +201,15 @@ struct SurfaceTuning {
 
 SurfaceTuning tuningForTheme(const QString &themeId, bool light) {
     SurfaceTuning t;
-    if (themeId == QLatin1String("tinyspot")) {
-        t.tintMix = light ? 0.025 : 0.045;
-        t.launcherAlpha = light ? 0.80 : 0.78;
-        t.settingsAlpha = light ? 0.90 : 0.88;
+    if (themeId == QLatin1String("tinyspot") || themeId == QLatin1String("reui") ||
+        themeId == QLatin1String("reui-dark")) {
+        t.tintMix = 0.015;
+        t.launcherAlpha = light ? 0.79 : 0.78;
+        t.settingsAlpha = light ? 0.89 : 0.88;
     } else if (themeId == QLatin1String("t3-dark")) {
         t.tintMix = 0.025;
         t.launcherAlpha = 0.78;
         t.settingsAlpha = 0.89;
-    } else if (themeId == QLatin1String("reui") || themeId == QLatin1String("reui-dark")) {
-        t.tintMix = 0.015;
-        t.launcherAlpha = light ? 0.79 : 0.78;
-        t.settingsAlpha = light ? 0.89 : 0.88;
     } else if (themeId == QLatin1String("dark") || themeId == QLatin1String("light")) {
         t.tintMix = 0.025;
         t.launcherAlpha = light ? 0.80 : 0.78;
@@ -518,32 +515,8 @@ ThemePaletteSeed t3DarkSeed() {
 }
 
 ThemePaletteSeed tinySpotSeed(bool dark) {
-    ThemePaletteSeed s;
-    s.light = !dark;
-    if (!dark) {
-        s.background = QColor(QStringLiteral("#f5f5f7"));
-        s.surface = QColor(QStringLiteral("#ffffff"));
-        s.surfaceElevated = QColor(QStringLiteral("#ffffff"));
-        s.foreground = QColor(QStringLiteral("#1d1d1f"));
-        s.muted = QColor(QStringLiteral("#52525b"));
-        s.dim = QColor(QStringLiteral("#63636b"));
-        s.accent = QColor(QStringLiteral("#0068d9"));
-        s.border = QColor(QStringLiteral("#d6d6dc"));
-        s.warning = QColor(QStringLiteral("#9a5b0b"));
-        s.danger = QColor(QStringLiteral("#c4001a"));
-    } else {
-        s.background = QColor(QStringLiteral("#17181b"));
-        s.surface = QColor(QStringLiteral("#202126"));
-        s.surfaceElevated = QColor(QStringLiteral("#282a30"));
-        s.foreground = QColor(QStringLiteral("#f5f5f7"));
-        s.muted = QColor(QStringLiteral("#b6b8c0"));
-        s.dim = QColor(QStringLiteral("#9a9ca6"));
-        s.accent = QColor(QStringLiteral("#0a84ff"));
-        s.border = QColor(QStringLiteral("#3a3c44"));
-        s.warning = QColor(QStringLiteral("#ffb900"));
-        s.danger = QColor(QStringLiteral("#ff6467"));
-    }
-    return s;
+    // TinySpot Dark/Light use the ReUI Dark/Light palettes.
+    return reuiSeed(dark);
 }
 
 ThemePaletteSeed seedFromParsed(const QVariantMap &parsed,
@@ -727,8 +700,7 @@ void Theme::refreshAvailableThemes() {
         opts.push_back(std::move(o));
     };
 
-    // Default theme pair: TinySpot preserves the launcher's charcoal/soft-white
-    // identity with complete light and dark palettes.
+    // Default theme pair: TinySpot Dark/Light resolve from the ReUI palettes.
     addOption(QStringLiteral("tinyspot"), {}, QStringLiteral("TinySpot"), {}, tinySpotSeed(!tinyspotIsLight()), false);
 
     // Follow Omarchy: live system colors.toml palette.
@@ -771,8 +743,6 @@ void Theme::refreshAvailableThemes() {
               seedFromParsed(paperMap, QColor(QStringLiteral("#f5f5f7")),
                              QColor(QStringLiteral("#1d1d1f")), QColor(QStringLiteral("#2c2c30")),
                              true, true), false);
-    addOption(QStringLiteral("reui"), {}, QStringLiteral("ReUI Light"), {}, reuiSeed(false), false);
-    addOption(QStringLiteral("reui-dark"), {}, QStringLiteral("ReUI Dark"), {}, reuiSeed(true), false);
     addOption(QStringLiteral("t3-dark"), {}, QStringLiteral("T3 Code Dark"), {}, t3DarkSeed(), false);
 
     // Installed Omarchy themes (user dir takes precedence over system dir).
@@ -840,7 +810,15 @@ void Theme::setThemeSelection(const QString &themeId) {
     QString nextId = QStringLiteral("system");
     QString nextName = QStringLiteral("Follow Omarchy");
 
-    if (cleaned == QLatin1String("tinyspot")) {
+    if (cleaned == QLatin1String("tinyspot") || cleaned == QLatin1String("reui") ||
+        cleaned == QLatin1String("reui-dark")) {
+        // Legacy ReUI ids migrate onto the TinySpot Dark/Light variants.
+        const QString legacyMode = cleaned == QLatin1String("reui") ? QStringLiteral("light")
+                                 : (cleaned == QLatin1String("reui-dark") ? QStringLiteral("dark") : QString());
+        if (!legacyMode.isEmpty() && m_appearanceMode != legacyMode) {
+            m_appearanceMode = legacyMode;
+            refreshAvailableThemes();
+        }
         nextId = QStringLiteral("tinyspot");
         nextName = tinyspotIsLight() ? QStringLiteral("TinySpot Light") : QStringLiteral("TinySpot Dark");
     } else if (cleaned == QLatin1String("dark")) {
@@ -849,12 +827,6 @@ void Theme::setThemeSelection(const QString &themeId) {
     } else if (cleaned == QLatin1String("light")) {
         nextId = QStringLiteral("light");
         nextName = QStringLiteral("Paper Light");
-    } else if (cleaned == QLatin1String("reui")) {
-        nextId = QStringLiteral("reui");
-        nextName = QStringLiteral("ReUI Light");
-    } else if (cleaned == QLatin1String("reui-dark")) {
-        nextId = QStringLiteral("reui-dark");
-        nextName = QStringLiteral("ReUI Dark");
     } else if (cleaned == QLatin1String("t3-dark")) {
         nextId = QStringLiteral("t3-dark");
         nextName = QStringLiteral("T3 Code Dark");
@@ -1141,59 +1113,8 @@ void Theme::applyTinyTokens() {
 }
 
 void Theme::applyTinySpotPalette(bool dark) {
-    const ThemePaletteSeed seed = tinySpotSeed(dark);
-    m_light = !dark;
-    m_reui = false;
-    m_t3 = false;
-    m_seed = seed;
     m_activeThemeName = dark ? QStringLiteral("TinySpot Dark") : QStringLiteral("TinySpot Light");
-
-    m_background = seed.background;
-    m_backgroundBottom = blend(seed.background, QColor(Qt::black), 0.18);
-    m_frame = seed.background;
-    m_ring = blend(seed.background, seed.foreground, 0.45);
-    m_surface = seed.surface;
-    m_surfaceElevated = seed.surfaceElevated;
-    m_keycap = blend(seed.surface, seed.foreground, 0.07);
-    m_keycapBorder = blend(seed.surface, seed.foreground, 0.14);
-    m_pill = blend(seed.surface, seed.accent, m_light ? 0.08 : 0.10);
-    m_pillBorder = blend(seed.surface, seed.foreground, 0.18);
-    m_foreground = seed.foreground;
-    m_foregroundBright = dark ? QColor(QStringLiteral("#ffffff")) : QColor(QStringLiteral("#0a0a0c"));
-    m_muted = seed.muted;
-    m_dim = seed.dim;
-    m_selection = blend(seed.background, seed.accent, m_light ? 0.16 : 0.20);
-    m_selectionHover = blend(seed.background, seed.accent, m_light ? 0.21 : 0.25);
-    m_border = seed.border;
-    m_borderSubtle = blend(seed.background, seed.foreground, m_light ? 0.10 : 0.11);
-    m_accent = seed.accent;
-    m_accentForeground = contrastInk(seed.accent);
-    m_accentSoft = blend(seed.background, seed.accent, m_light ? 0.10 : 0.14);
-    m_accentBorder = blend(seed.background, seed.accent, m_light ? 0.28 : 0.34);
-    m_warning = seed.warning;
-    m_warningSoft = blend(seed.background, seed.warning, m_light ? 0.10 : 0.12);
-    m_warningBorder = blend(seed.background, seed.warning, m_light ? 0.30 : 0.36);
-    m_danger = seed.danger;
-    m_blue = QColor(QStringLiteral("#0a84ff"));
-    m_cyan = QColor(QStringLiteral("#5ac8fa"));
-    m_green = QColor(QStringLiteral("#34c759"));
-    m_magenta = QColor(QStringLiteral("#bf5af2"));
-    m_orange = m_warning;
-    m_yellow = QColor(QStringLiteral("#ffd60a"));
-    m_colors = QVariantMap{
-        {QStringLiteral("mode"), dark ? QStringLiteral("dark") : QStringLiteral("light")},
-        {QStringLiteral("background"), seed.background.name()},
-        {QStringLiteral("foreground"), seed.foreground.name()},
-        {QStringLiteral("accent"), seed.accent.name()},
-        {QStringLiteral("border"), seed.border.name()},
-    };
-
-    applyGlassTokens(m_light, m_background, m_backgroundBottom, m_frame, m_surface,
-                     m_surfaceElevated, m_keycap, m_pill, m_accentSoft, m_warningSoft,
-                     m_selection, m_selectionHover);
-    applyTinyTokens();
-    applySemanticTokens();
-    emit changed();
+    applyReuiPalette(dark);
 }
 
 void Theme::applyReuiPalette(bool dark) {
@@ -1366,11 +1287,6 @@ void Theme::reloadColors() {
 
     if (m_activeThemeId == QLatin1String("t3-dark")) {
         applyT3DarkPalette();
-        return;
-    }
-
-    if (m_activeThemeId == QLatin1String("reui") || m_activeThemeId == QLatin1String("reui-dark")) {
-        applyReuiPalette(m_activeThemeId == QLatin1String("reui-dark"));
         return;
     }
 

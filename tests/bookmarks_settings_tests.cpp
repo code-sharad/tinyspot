@@ -203,17 +203,40 @@ private slots:
         QCOMPARE(invalidModes.settings().appearanceMode, QStringLiteral("dark"));
         QCOMPARE(invalidModes.settings().surfaceMode, QStringLiteral("frosted"));
 
-        // Built-in ReUI Light/Dark, T3 Code Dark and TinySpot ids survive settings validation and atomic save/load.
-        for (const QString &tid : {QStringLiteral("reui"), QStringLiteral("reui-dark"), QStringLiteral("t3-dark"), QStringLiteral("tinyspot")}) {
-            LauncherSettings reuiSettings = LauncherSettings::defaults();
-            reuiSettings.themeId = tid;
-            SettingsStore reuiStore(dir.filePath(QStringLiteral("reui-settings.json")));
-            reuiStore.setSettings(reuiSettings);
-            QVERIFY(reuiStore.save(&err));
-            SettingsStore reuiReloaded(dir.filePath(QStringLiteral("reui-settings.json")));
-            QVERIFY(reuiReloaded.load(&err));
-            QCOMPARE(reuiReloaded.settings().themeId, tid);
+        // Built-in T3 Code Dark and TinySpot ids survive settings validation and atomic save/load.
+        for (const QString &tid : {QStringLiteral("system"), QStringLiteral("dark"), QStringLiteral("light"),
+                                   QStringLiteral("t3-dark"), QStringLiteral("tinyspot")}) {
+            LauncherSettings themeSettings = LauncherSettings::defaults();
+            themeSettings.themeId = tid;
+            SettingsStore themeStore(dir.filePath(QStringLiteral("theme-settings.json")));
+            themeStore.setSettings(themeSettings);
+            QVERIFY(themeStore.save(&err));
+            SettingsStore themeReloaded(dir.filePath(QStringLiteral("theme-settings.json")));
+            QVERIFY(themeReloaded.load(&err));
+            QCOMPARE(themeReloaded.settings().themeId, tid);
         }
+
+        // Legacy ReUI ids fold into the TinySpot Dark/Light palettes.
+        for (const auto &legacy : {qMakePair(QStringLiteral("reui"), QStringLiteral("light")),
+                                   qMakePair(QStringLiteral("reui-dark"), QStringLiteral("dark"))}) {
+            LauncherSettings legacySettings = LauncherSettings::defaults();
+            legacySettings.themeId = legacy.first;
+            SettingsStore legacyStore(dir.filePath(QStringLiteral("legacy-theme.json")));
+            legacyStore.setSettings(legacySettings);
+            QCOMPARE(legacyStore.settings().themeId, QStringLiteral("tinyspot"));
+            QCOMPARE(legacyStore.settings().appearanceMode, legacy.second);
+            QVERIFY(legacyStore.save(&err));
+            SettingsStore legacyReloaded(dir.filePath(QStringLiteral("legacy-theme.json")));
+            QVERIFY(legacyReloaded.load(&err));
+            QCOMPARE(legacyReloaded.settings().themeId, QStringLiteral("tinyspot"));
+            QCOMPARE(legacyReloaded.settings().appearanceMode, legacy.second);
+        }
+        SettingsStore legacyFile(dir.filePath(QStringLiteral("legacy-file.json")));
+        writeFile(dir.filePath(QStringLiteral("legacy-file.json")),
+                  "{\n  \"version\": 2,\n  \"themeId\": \"reui-dark\"\n}\n");
+        QVERIFY(legacyFile.load(&err));
+        QCOMPARE(legacyFile.settings().themeId, QStringLiteral("tinyspot"));
+        QCOMPARE(legacyFile.settings().appearanceMode, QStringLiteral("dark"));
     }
 
     void appearanceSettingsResetIndependently() {
@@ -422,7 +445,13 @@ private slots:
         Theme theme(dir.filePath(QStringLiteral("missing.toml")));
         theme.setThemeSearchDirsForTest({themeDir});
 
-        QCOMPARE(theme.availableThemes().size(), 8);
+        QCOMPARE(theme.availableThemes().size(), 6);
+        QStringList availableIds;
+        for (const QVariant &option : theme.availableThemes())
+            availableIds.push_back(option.toMap().value(QStringLiteral("id")).toString());
+        QVERIFY(!availableIds.contains(QStringLiteral("reui")));
+        QVERIFY(!availableIds.contains(QStringLiteral("reui-dark")));
+        QVERIFY(availableIds.contains(QStringLiteral("tinyspot")));
 
         theme.setThemeSelection(QStringLiteral("light"));
         QVERIFY(theme.light());
@@ -436,7 +465,8 @@ private slots:
         theme.setThemeSelection(QStringLiteral("reui"));
         QVERIFY(theme.light());
         QVERIFY(theme.reui());
-        QCOMPARE(theme.activeThemeName(), QStringLiteral("ReUI Light"));
+        QCOMPARE(theme.activeThemeId(), QStringLiteral("tinyspot"));
+        QCOMPARE(theme.activeThemeName(), QStringLiteral("TinySpot Light"));
         QCOMPARE(theme.background().name(), QStringLiteral("#ffffff"));
         QCOMPARE(theme.background().alpha(), 219);
         QCOMPARE(theme.frame().name(), QStringLiteral("#f5f5f5"));
@@ -453,7 +483,8 @@ private slots:
         theme.setThemeSelection(QStringLiteral("reui-dark"));
         QVERIFY(!theme.light());
         QVERIFY(theme.reui());
-        QCOMPARE(theme.activeThemeName(), QStringLiteral("ReUI Dark"));
+        QCOMPARE(theme.activeThemeId(), QStringLiteral("tinyspot"));
+        QCOMPARE(theme.activeThemeName(), QStringLiteral("TinySpot Dark"));
         QCOMPARE(theme.background().name(), QStringLiteral("#0a0a0a"));
         QCOMPARE(theme.background().alpha(), 214);
         QCOMPARE(theme.surface().name(), QStringLiteral("#171717"));

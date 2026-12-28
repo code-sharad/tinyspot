@@ -11,7 +11,7 @@
 #include <QVariantMap>
 
 struct ThemeOption {
-    QString id;          // "tinyspot", "system", "dark", "light", "reui", "reui-dark", "t3-dark", or "omarchy:<slug>"
+    QString id;          // "tinyspot", "system", "dark", "light", "t3-dark", or "omarchy:<slug>"
     QString slug;        // directory name for omarchy themes
     QString name;        // display label
     QString colorsPath;  // path to colors.toml when file-backed

@@ -1,7 +1,7 @@
 # ReUI Design System
 
 **Source:** [reui.io](https://reui.io/) — homepage, component gallery, and compiled `style-nova` CSS, inspected in Chromium at 1440×1000 on 2026-12-28.
-**Purpose:** Document the original design reference and TinySpot’s built-in **ReUI Light** and **ReUI Dark** palettes. The current launcher geometry and surface tokens follow the [Tinycast UI/UX profile](TINYCAST-UI.md).
+**Purpose:** Document the original design reference and TinySpot’s default **TinySpot Light** and **TinySpot Dark** palettes (the ReUI Light/Dark palettes). The current launcher geometry and surface tokens follow the [Tinycast UI/UX profile](TINYCAST-UI.md).
 
 Values below come from the live CSS custom properties, computed styles, and measured element boxes. The compiled site defines the same colors twice (hex fallbacks and `lab()` values); sRGB hex values are listed here.
 
@@ -422,15 +422,15 @@ centered column, gap 8–12px
 
 ### 8.1 Built-in themes
 
-`src/theme.{h,cpp}` ships ReUI Light/Dark as first-class themes alongside Follow Omarchy / Graphite Dark / Paper Light; **T3 Code Dark** (`t3-dark`) is a separate first-class dark theme documented in [T3-UI-CHECKLIST.md](T3-UI-CHECKLIST.md).
+`src/theme.{h,cpp}` exposes the ReUI Light and ReUI Dark palettes as the default **TinySpot Light** and **TinySpot Dark** variants of `themeId: "tinyspot"` (`appearanceMode` `light` / `dark`), alongside Follow Omarchy / Graphite Dark / Paper Light; **T3 Code Dark** (`t3-dark`) is a separate first-class dark theme documented in [T3-UI-CHECKLIST.md](T3-UI-CHECKLIST.md). The standalone **ReUI Light** / **ReUI Dark** picker entries were removed; saved `reui` and `reui-dark` ids migrate to TinySpot Light/Dark.
 
 | UI label | Theme id | Mode | Canvas | Primary | Border | Frame |
 | --- | --- | --- | --- | --- | --- | --- |
-| ReUI Light | `reui` | Light | `#ffffff` | `#171717` | `#e5e5e5` | `#f5f5f5` |
-| ReUI Dark | `reui-dark` | Dark | `#0a0a0a` | `#e5e5e5` | `#ffffff1a` | `#161616` |
+| TinySpot Light (ReUI Light) | `tinyspot` | Light | `#ffffff` | `#171717` | `#e5e5e5` | `#f5f5f5` |
+| TinySpot Dark (ReUI Dark) | `tinyspot` | Dark | `#0a0a0a` | `#e5e5e5` | `#ffffff1a` | `#161616` |
 | T3 Code Dark | `t3-dark` | Dark | `#0a0a0a` | `#346bf1` | `#191919` | `#000000` |
 
-All are accepted by `SettingsStore` validation and appear in **Settings → Appearance → Theme**. Every theme now renders through the same T3 Code layout/geometry profile in QML; `Theme::reui()` / `Theme::t3()` only identify the palette family. All palettes then pass through `applyGlassTokens()` (`src/theme.cpp`), which adds the shared frosted-glass alpha ladder (see [T3-UI-CHECKLIST.md](T3-UI-CHECKLIST.md)); base RGB values in the tables below are unchanged.
+These ids are accepted by `SettingsStore` validation and appear in **Settings → Appearance → Theme**. Every theme renders through the same T3 Code layout/geometry profile in QML and resolves its complete semantic `ui*` palette in `src/theme.cpp`; legacy `Theme::reui()` / `Theme::t3()` flags remain for diagnostics. All palettes then pass through `applyGlassTokens()` (`src/theme.cpp`) and the frosted/solid surface resolver; base RGB values in the tables below are unchanged.
 
 ### 8.2 Launcher theme token mapping
 
@@ -482,7 +482,7 @@ All are accepted by `SettingsStore` validation and appear in **Settings → Appe
 
 ### 8.4 What changed in the implementation
 
-> Historical note: these bullets record the original ReUI rollout (`fdedf9b`). Commit `aa6d193` later unified every palette onto the T3 Code layout/geometry profile and shared frosted-glass tokens; `reui` / `reui-dark` now identify the palette family only.
+> Historical note: these bullets record the original ReUI rollout (`fdedf9b`). Commit `aa6d193` later unified every palette onto the T3 Code layout/geometry profile and shared frosted-glass tokens; ReUI Light/Dark later became the TinySpot Light/Dark variants (`tinyspot` + `appearanceMode`) and the standalone `reui` / `reui-dark` picker entries were removed, with saved ids migrating automatically.
 
 - `src/theme.{h,cpp}` — new `reui` / `reui-dark` built-in palettes, explicit tokens, `reui` / `frame` / `ring` properties, exact sRGB values instead of derived graphite formulas.
 - `src/settings_store.{h,cpp}` — validation allowlist accepts `reui` and `reui-dark`.
@@ -522,19 +522,19 @@ Reproduce any capture:
 ```bash
 # Light main
 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
-  OMARCHY_LOOK_THEME=reui OMARCHY_LOOK_SCREENSHOT=/tmp/reui-light.png \
+  OMARCHY_LOOK_THEME=tinyspot OMARCHY_LOOK_APPEARANCE=light OMARCHY_LOOK_SCREENSHOT=/tmp/reui-light.png \
   ./build/tinyspot --sample serve
 
 # Dark, Appearance tab
 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
-  OMARCHY_LOOK_THEME=reui-dark OMARCHY_LOOK_SETTINGS=1 OMARCHY_LOOK_TAB=1 \
+  OMARCHY_LOOK_THEME=tinyspot OMARCHY_LOOK_APPEARANCE=dark OMARCHY_LOOK_SETTINGS=1 OMARCHY_LOOK_TAB=1 \
   OMARCHY_LOOK_SCREENSHOT=/tmp/reui-dark-appearance.png \
   ./build/tinyspot --sample serve
 ```
 
 ### 8.6 Using the theme
 
-Open the launcher, press `Ctrl+,`, go to **Appearance**, and select **ReUI Light** or **ReUI Dark** (or set `"themeId": "reui"` / `"reui-dark"` in `~/.config/tinyspot/settings.json`). The default is now **TinySpot** (Light/Dark/System); every theme shares the same layout/geometry while resolving its own complete semantic palette (`ui*` tokens), contrast-corrected for both **Frosted Glass** (theme-tinted compositor blur) and **Solid** surface modes. Auto corner radius follows the effective `Theme::radius` (Hyprland `decoration:rounding`); choosing `0/4/8/12/16` overrides the card radius and derives the inner radii from it.
+Open the launcher, press `Ctrl+,`, go to **Appearance**, and select **TinySpot** with **Light** or **Dark** (or set `"themeId": "tinyspot"` with `"appearanceMode": "light"` / `"dark"` in `~/.config/tinyspot/settings.json`). TinySpot Dark/Light use the ReUI Dark/Light palettes; saved legacy `reui` / `reui-dark` ids migrate automatically. Every theme shares the same layout/geometry while resolving its own complete semantic palette (`ui*` tokens), contrast-corrected for both **Frosted Glass** (theme-tinted compositor blur) and **Solid** surface modes. Auto corner radius follows the effective `Theme::radius` (Hyprland `decoration:rounding`); choosing `0/4/8/12/16` overrides the card radius and derives the inner radii from it.
 
 ---
 

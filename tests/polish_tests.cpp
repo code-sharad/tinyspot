@@ -442,6 +442,8 @@ private slots:
         QVERIFY(theme.supportsAppearance());
         QCOMPARE(theme.activeThemeName(), QStringLiteral("TinySpot Dark"));
         QVERIFY(!theme.light());
+        QCOMPARE(theme.background().name(), QStringLiteral("#0a0a0a"));
+        QCOMPARE(theme.accent(), QColor(QStringLiteral("#e5e5e5")));
         const QColor darkPanel = testOpaque(theme.uiPanelFill());
         const QColor darkAccent = theme.uiAccent();
         for (const QVariant &value : theme.availableThemes()) {
@@ -458,6 +460,8 @@ private slots:
         QVERIFY(theme.light());
         QCOMPARE(theme.activeThemeId(), QStringLiteral("tinyspot"));
         QCOMPARE(theme.activeThemeName(), QStringLiteral("TinySpot Light"));
+        QCOMPARE(theme.background().name(), QStringLiteral("#ffffff"));
+        QCOMPARE(theme.accent(), QColor(QStringLiteral("#171717")));
         QVERIFY(darkPanel != testOpaque(theme.uiPanelFill()));
         QVERIFY(darkAccent != theme.uiAccent());
 
@@ -608,6 +612,8 @@ private slots:
         QVERIFY(tinyPreview.contains(QStringLiteral("selection")));
         QVERIFY(findTile(QStringLiteral("system")) != nullptr);
         QVERIFY(findTile(QStringLiteral("dark")) != nullptr);
+        QVERIFY(findTile(QStringLiteral("reui")) == nullptr);
+        QVERIFY(findTile(QStringLiteral("reui-dark")) == nullptr);
         QVERIFY(findTile(QStringLiteral("omarchy:catppuccin-demo")) != nullptr);
         QVERIFY(findTile(QStringLiteral("omarchy:nord-demo")) != nullptr);
         auto *applyDesktop = win->findChild<QQuickItem *>(QStringLiteral("applyDesktopLink"));
