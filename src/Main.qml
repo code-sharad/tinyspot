@@ -823,7 +823,7 @@ Window {
                     Rectangle {
                         visible: backend.emojiMode && emojiGrid.contentHeight > emojiGrid.height + 2
                         anchors.right: parent.right
-                        anchors.rightMargin: 3
+                        anchors.rightMargin: root.t3 ? 5 : 3
                         y: emojiGrid.y + emojiGrid.visibleArea.yPosition * emojiGrid.height
                         width: 3
                         height: Math.max(24, emojiGrid.visibleArea.heightRatio * emojiGrid.height - 8)
@@ -927,10 +927,11 @@ Window {
                                 id: rowSurface
                                 x: 8
                                 y: rowWrap.headerHeight
-                                width: rowWrap.width - 16
+                                // 14px right inset leaves a clean gutter for the 3px scrollbar (5px from the edge).
+                                width: rowWrap.width - (root.t3 ? 22 : 16)
                                 // T3 rows leave a 4px breathing gap between adjacent hover/selected bars.
                                 height: root.rowBarHeight
-                                radius: root.t3 ? 14 : root.rowRadius
+                                radius: root.t3 ? 8 : root.rowRadius
                                 color: rowWrap.isSelected
                                        ? theme.selection
                                        : (rowHover.hovered ? theme.selectionHover : "transparent")
@@ -1099,7 +1100,7 @@ Window {
                     Rectangle {
                         visible: !backend.emojiMode && resultList.contentHeight > resultList.height + 2
                         anchors.right: parent.right
-                        anchors.rightMargin: 3
+                        anchors.rightMargin: root.t3 ? 5 : 3
                         y: resultList.visibleArea.yPosition * resultList.height + 6
                         width: 3
                         height: Math.max(24, resultList.visibleArea.heightRatio * resultList.height - 12)
@@ -1241,9 +1242,9 @@ Window {
                             Rectangle {
                                 x: 8
                                 y: 0
-                                width: actWrap.width - 16
+                                width: actWrap.width - (root.t3 ? 22 : 16)
                                 height: root.t3 ? 32 : (root.reui ? 36 : 40)
-                                radius: root.t3 ? 10 : root.rowRadius
+                                radius: root.t3 ? 8 : root.rowRadius
                                 color: actWrap.isSelected
                                        ? theme.selection
                                        : (actHover.hovered ? theme.selectionHover : "transparent")

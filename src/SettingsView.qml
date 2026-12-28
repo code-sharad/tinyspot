@@ -1729,7 +1729,7 @@ Item {
                 Rectangle {
                     visible: paneScroll.contentHeight > paneScroll.height + 2
                     anchors.right: parent.right
-                    anchors.rightMargin: 3
+                    anchors.rightMargin: settingsRoot.t3 ? 5 : 3
                     y: paneScroll.visibleArea.yPosition * paneScroll.height + 4
                     width: 3
                     height: Math.max(24, paneScroll.visibleArea.heightRatio * paneScroll.height - 8)
