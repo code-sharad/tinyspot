@@ -505,10 +505,17 @@ private slots:
         QTRY_VERIFY(backend.emojiMode());
         auto *categoryButton = win->findChild<QQuickItem *>(QStringLiteral("emojiCategoryButton"));
         QVERIFY(categoryButton != nullptr);
+        QCOMPARE(categoryButton->height(), 30.0);
+        QCOMPARE(categoryButton->property("radius").toReal(), 9.0);
+        QCOMPARE(categoryButton->property("color").value<QColor>(), theme.uiControlSurface());
+        auto *categoryGlyph = categoryButton->findChild<QQuickItem *>(QStringLiteral("emojiCategoryGlyph"));
+        QVERIFY(categoryGlyph != nullptr);
+        QCOMPARE(categoryGlyph->property("text").toString(), QStringLiteral("😊"));
         const QPointF categoryPoint = categoryButton->mapToScene(
             QPointF(categoryButton->width() / 2.0, categoryButton->height() / 2.0));
         QTest::mouseClick(win, Qt::LeftButton, Qt::NoModifier, categoryPoint.toPoint());
         QTRY_VERIFY(win->property("emojiMenuOpen").toBool());
+        QCOMPARE(categoryButton->property("color").value<QColor>(), theme.uiControlHover());
         QTRY_VERIFY(win->property("emojiMenuSelected").toInt() == 0);
         QQuickItem *categoryRow = findDelegateByIndex(win->contentItem(), QStringLiteral("emojiCategoryRow"), 1);
         QVERIFY(categoryRow != nullptr);
@@ -548,10 +555,17 @@ private slots:
         QTRY_VERIFY(backend.emojiMode());
         auto *categoryButton = win->findChild<QQuickItem *>(QStringLiteral("emojiCategoryButton"));
         QVERIFY(categoryButton != nullptr);
+        QCOMPARE(categoryButton->height(), 30.0);
+        QCOMPARE(categoryButton->property("radius").toReal(), 9.0);
+        QCOMPARE(categoryButton->property("color").value<QColor>(), theme.uiControlSurface());
+        auto *categoryGlyph = categoryButton->findChild<QQuickItem *>(QStringLiteral("emojiCategoryGlyph"));
+        QVERIFY(categoryGlyph != nullptr);
+        QCOMPARE(categoryGlyph->property("text").toString(), QStringLiteral("😊"));
         const QPointF categoryPoint = categoryButton->mapToScene(
             QPointF(categoryButton->width() / 2.0, categoryButton->height() / 2.0));
         QTest::mouseClick(win, Qt::LeftButton, Qt::NoModifier, categoryPoint.toPoint());
         QTRY_VERIFY(win->property("emojiMenuOpen").toBool());
+        QCOMPARE(categoryButton->property("color").value<QColor>(), theme.uiControlHover());
         auto *emojiMenuInput = win->findChild<QQuickItem *>(QStringLiteral("emojiMenuSearchInput"));
         QVERIFY(emojiMenuInput != nullptr);
         QTRY_VERIFY(emojiMenuInput->hasActiveFocus());

@@ -165,7 +165,7 @@ Window {
     readonly property var emojiMenuItems: {
         const out = []
         if (backend.frequentEmojis.length > 0)
-            out.push({ id: "Frequent", title: "Frequently used", glyph: "🕘" })
+            out.push({ id: "Frequent", title: "Frequently used", glyph: root.emojiCategoryGlyph("Frequent") })
         const cats = backend.emojiCategories
         for (let i = 0; i < cats.length; ++i) {
             const c = cats[i]
@@ -276,6 +276,7 @@ Window {
 
     function emojiCategoryGlyph(id) {
         switch (id) {
+        case "Frequent": return "🕘"
         case "Smileys": return "😊"
         case "Gestures": return "👋"
         case "Nature": return "🌿"
@@ -1915,12 +1916,12 @@ Window {
                     id: emojiCategoryButton
                     objectName: "emojiCategoryButton"
                     anchors.verticalCenter: parent.verticalCenter
-                    height: 28
-                    implicitWidth: emojiCategoryRow.implicitWidth + 16
-                    radius: 8
+                    height: 30
+                    implicitWidth: emojiCategoryRow.implicitWidth + 20
+                    radius: 9
                     color: emojiCategoryHover.hovered || root.emojiMenuOpen
-                           ? theme.uiRowHover
-                           : "transparent"
+                           ? theme.uiControlHover
+                           : theme.uiControlSurface
                     border.width: activeFocus ? 1 : 0
                     border.color: theme.uiAccent
                     activeFocusOnTab: true
@@ -1945,23 +1946,25 @@ Window {
                     Row {
                         id: emojiCategoryRow
                         anchors.centerIn: parent
-                        spacing: 6
+                        spacing: 7
 
-                        IconView {
+                        Text {
+                            objectName: "emojiCategoryGlyph"
                             anchors.verticalCenter: parent.verticalCenter
-                            name: "grid"
-                            color: theme.uiTextSecondary
-                            size: 13
-                            strokeWidth: 1.8
+                            text: root.emojiCategoryGlyph(backend.emojiCategory)
+                            font.family: "Noto Color Emoji"
+                            font.pixelSize: 15
+                            Accessible.ignored: true
                         }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             text: backend.emojiCategoryTitle
                             textFormat: Text.PlainText
-                            color: theme.uiTextSecondary
+                            color: theme.uiTextPrimary
                             font.family: theme.uiFontFamily
-                            font.pixelSize: 12
+                            font.pixelSize: 13
                             font.weight: Font.Medium
+                            font.letterSpacing: -0.15
                         }
                         IconView {
                             anchors.verticalCenter: parent.verticalCenter
