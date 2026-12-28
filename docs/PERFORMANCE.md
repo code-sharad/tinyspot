@@ -2,7 +2,7 @@
 
 [Project guide](../README.md) · [Roadmap](ROADMAP.md) · [Blood UI](BLOOD-WAYLAND.md)
 
-The ambition is to be among the fastest Linux launchers in everyday use. **The numbers below are proposed engineering targets. No launcher benchmark has been run yet.** The early [window probe](BLOOD-WAYLAND.md#what-we-verified) only checked layer-shell startup.
+The ambition is to be among the fastest Linux launchers in everyday use. **The targets below are proposed engineering goals.** See the [M0 toolkit benchmark and Hyprland baseline](#m0-toolkit-benchmark-and-hyprland-baseline) for measured M0 results; M1 live-mode benchmarks and everyday/large-index workloads have not been run yet.
 
 ## Initial targets
 
@@ -32,7 +32,7 @@ Use synthetic data with a fixed generation seed and a versioned expected answer 
 
 ## Measurement method
 
-- Record the revision, release build flags, Blood and renderer versions, hardware, power profile, compositor, display refresh rate, scaling, active sources and index state. Start with the Omarchy development machine and repeat on a lower-end integrated GPU.
+- Record the revision, release build flags, toolkit (`Qt`/`layer-shell-qt`), renderer backend, hardware, power profile, compositor, display refresh rate, scaling, active sources and index state. Start with the Omarchy development machine and repeat on a lower-end integrated GPU.
 - Separate a fresh process, a warm resident process and first use after login. Keep filesystem cache state documented. Report fresh index creation separately.
 - For warm runs, use 20 untimed warmups and at least 200 measured attempts per scenario. Report sample size, median, p95, p99 and failures. Keep failed attempts visible alongside timing statistics.
 - Use a monotonic clock for internal events. Measure visible response using compositor presentation feedback where available or a calibrated high-speed recording with an input marker. Label timing that ends at buffer submission as a proxy. Validate focus with an immediate typed character.
@@ -72,6 +72,8 @@ Measured on 2026-12-28 on `eDP-1` (`1920×1080@60`, `1.25×` fractional scale, l
 | Qt Quick 6.12.1 + `layer-shell-qt` 6.8.3 (215 KiB Release) | `gpu` | 45.78 ms | **0.83 ms** (828 µs) | 62.8 MiB (64,262 KiB) | — |
 
 *(Earlier archived Blood `0.0.24` 100-cycle Sway baseline: `hide` mode 0.54 ms med / 0.82 ms p95 / 36.7 MiB PSS vs `recreate` mode 63.20 ms med / 72.55 ms p95 / 32.8 MiB PSS. Source kept in `experiments/blood-m0/`.)*
+
+**Note (post-M0):** The table above reflects the M0 baseline (`215 KiB` binary, `680×492`, sample mode). Current M1 code adds live adapters, XDG icons, multi-browser bookmarks, theme picker, and Settings (`680×520`, `938 KiB` Release binary on disk), keeping `SettingsView.qml` lazy-loaded, bookmark scanning async on `QThreadPool`, and `libsqlite3` dynamically loaded via `QLibrary` to protect hidden idle PSS. Re-measure warm hidden PSS (`/proc/<pid>/smaps_rollup`) and `stats` (`frameSwapped` proxy) on live Hyprland before recording M1 numbers.
 
 **Decision:** Default to **Qt Quick + `layer-shell-qt` with `QT_QUICK_BACKEND=software`**, keeping `--backend gpu` selectable if future in-panel effects ever warrant it. Hyprland compositor layer rules can provide blur/shadows/rounding even in software mode.
 

@@ -1,32 +1,37 @@
 # Architecture
 
-[Project guide](../README.md) · [Blood UI](BLOOD-WAYLAND.md) · [Performance](PERFORMANCE.md)
+[Project guide](../README.md) · [UI stack decision](BLOOD-WAYLAND.md) · [Performance](PERFORMANCE.md)
 
-The UI decision is settled. The process model, search language and storage engine below are proposals. M0 uses an in-process fixture so that a search backend cannot hide a UI problem.
+The UI stack (**C++20 / Qt Quick + `layer-shell-qt`**, `QT_QUICK_BACKEND=software` default) and the single-process M1 architecture below are implemented. Filename indexing, ranking persistence, and external provider isolation remain future proposals.
 
 ## From keystroke to action
 
-1. A Hyprland binding sends a toggle request to the resident Blood UI. Capture the previously focused window before mapping the palette.
-2. The panel takes keyboard focus and draws the field and cached local suggestions. It can accept input while the search service starts.
-3. Each edit creates a new query generation. Search the hot app, window and project indexes first. Run filename search separately so disk work never blocks typing.
-4. Merge matching results by stable identity. Drop responses from earlier generations. After manual navigation, preserve the selected identity across updates.
-5. Enter names the selected item and action. Recheck the live target, dismiss the palette and transfer focus. On cancellation, restore the prior window when it still exists.
-6. Save a successful selection only when learning is enabled. Discard the raw query. Never learn from clipboard items or other sensitive sources.
+1. A Hyprland binding (`ALT + SPACE`) sends a `toggle` request over a user-private (`0600`) Unix socket to the resident Qt Quick daemon. The Hyprland adapter captures the previously focused window before mapping the palette.
+2. The layer-shell overlay (`680×520`) takes exclusive keyboard focus and draws the field and cached local suggestions immediately. Settings (`src/SettingsView.qml`) is lazy-loaded via `Loader { source: "qrc:/SettingsView.qml" }` only when opened.
+3. Each edit increments the query generation. The in-process backend searches apps, open windows, worktrees, system controls, and cached bookmarks (when prefix mode or global bookmark search is enabled). Background bookmark rescans run on `QThreadPool` with generation cancellation (`m_bookmarkScanGen`).
+4. Matching results are ranked deterministically with stable identities. Stale query updates are rejected via `applyQueryIfCurrent(query, generation)`. When the user manually navigates or background data refreshes, the selected identity is preserved across updates.
+5. Enter executes the selected item's primary action (or opens the `Ctrl+K` action drawer when a target is ambiguous). Live window targets are rechecked before focus; missing targets prune stale links and report a status banner without auto-relaunching. On cancellation (`Escape`), the prior window is restored when it still exists and `restoreFocusOnCancel` is enabled.
+6. No raw queries, window titles, or clipboard contents are logged.
 
 ## Component boundaries
 
 | Component | Responsibility | Failure behavior |
 | --- | --- | --- |
-| Blood UI | Wayland surface, text input, result rows, actions, themes, accessible labels | Release keyboard focus on error. Keep the stock menu usable. |
-| Search service, initially proposed in Rust | Query parsing, cancellation, ranking and bounded results | Reconnect without blocking the UI. Disable stale actions. |
-| Hyprland adapter | Window, focus, monitor and workspace events | Rebuild state after reconnect. Mark window search unavailable until refreshed. |
-| Omarchy adapter | Allowlisted desktop commands and theme data | Hide unavailable controls. Keep general search active. |
-| Local index | Filename metadata, pins, stable preferences and optional usage counts | Serve a bounded partial index during rebuild. Handle deleted files gracefully. |
-| Optional providers | Editor, terminal, browser, agent and remote integrations | Isolate crashes and timeouts. Never hold up the first local result. |
+| Qt Quick UI (`src/Main.qml`, `src/SettingsView.qml`) | Layer-shell Wayland surface, search field, result rows, `Ctrl+K` action drawer, XDG app icons, lazy-loaded Settings view | Release keyboard focus on error/dismiss. Keep `SUPER + SPACE` stock menu usable. |
+| Backend core (`src/backend.{h,cpp}`, `src/models.h`) | Query filtering, ranking, generation cancellation, stable selection, action dispatch, bookmark/settings coordination | Reject stale generations; show status banner on vanished targets without auto-relaunch. |
+| IPC server (`src/ipc.{h,cpp}`, `src/main.cpp`) | User-private (`0600`) Unix socket under `$XDG_RUNTIME_DIR` (`serve`/`toggle`/`show`/`hide`/`settings`/`refresh`/`status`/`stats`/`quit`/`register-worktree`/`link-worktree`/`unlink-worktree`) | Bound incoming messages to 4096 bytes. Reject unknown commands safely. |
+| Desktop apps adapter (`src/desktop_apps.{h,cpp}`) | Recursive XDG `.desktop` scanning, `Exec=` quote/field-code splitting, XDG icon URL resolution, window-class matching, `QProcess::startDetached` launch | First-dir-wins precedence including `Hidden`/`NoDisplay` overrides; no shell invocation. |
+| Hyprland adapter (`src/hyprland.{h,cpp}`) | Direct `.socket.sock` IPC (`j/clients`, `j/activewindow`, Lua `hl.dsp.focus` + legacy fallback) and `.socket2.sock` debounced event stream | Bounded timeouts and reconnect loop; marks window search unavailable (`"Window search unavailable"`) when disconnected. |
+| Worktree store (`src/worktree_store.{h,cpp}`) | Zero-subprocess `.git/HEAD` / `gitdir:` branch reads, `0600` atomic `worktrees.json` persistence (path/name/repo only), session-only live window links | Ignores persisted window IDs on load; prunes disappeared windows with a notice. |
+| Omarchy controls (`src/omarchy_controls.{h,cpp}`) | Explicit allowlist wrapper for `omarchy-toggle-nightlight` (`--status` JSON + async toggle) | Hide/mark unavailable on error; no shell interpolation. |
+| Bookmarks importer (`src/bookmarks.{h,cpp}`) | Auto-discovers Chromium & Gecko browsers (XDG, dotdirs, Flatpak, Snap, custom paths), deduplicates/ranks URLs, caches unchanged files, watches live changes, loads `libsqlite3` dynamically via `QLibrary` only for Gecko DBs | Enforces bounded file/JSON/entry limits, safe `http`/`https` URL validation, read-only SQLite snapshots, and per-browser error reporting; never blocks typing. |
+| Settings store (`src/settings_store.{h,cpp}`) | Atomic `0600` `settings.json` (v2 opt-out `disabledBrowsers` with v1 migration, prefix, theme, radius, display, sources, behavior, up to 20 custom bookmark paths) | Validates/clamps all fields, rejects oversized files (>256 KiB), and falls back safely on invalid theme/browser IDs. |
+| Theme engine (`src/theme.{h,cpp}`) | Live `colors.toml` watching, Hyprland `decoration:rounding`, built-in presets (`system`/`dark`/`light`), installed Omarchy theme discovery, allowlisted `omarchy-theme-set` | Falls back safely to `system` palette on missing files or invalid slugs. |
+| Optional future providers | Editor, terminal, browser, agent and remote integrations (M3/M4) | Isolate crashes and timeouts. Never hold up the first local result. |
 
-For M1, compare a single-process Blood search implementation against a small Rust service if the extra boundary offers measurable benefits. Evaluate latency, memory, recovery after a crash, packaging and maintenance. Avoid shipping two permanent implementations.
+Keep the single-process C++ core unless future benchmarks (e.g., 1M-file indexing) show a separate Rust service justifies the IPC boundary. Avoid shipping two permanent implementations.
 
-If using a service, communicate through a user-private Unix socket under `$XDG_RUNTIME_DIR`. Version messages and limit message length and result count. A query carries a generation, text, source scope and result limit. A result carries its generation, stable ID, source, title, detail, primary action and optional secondary actions. Use opaque action IDs and structured arguments. Never interpolate query text into a shell command.
+For IPC and action safety, communicate through a user-private (`0600`) Unix socket under `$XDG_RUNTIME_DIR` with bounded messages/results. Use opaque action IDs and structured arguments. Never interpolate query text into a shell command.
 
 ## Search and ranking
 
@@ -51,7 +56,7 @@ Do not persist live window IDs across logins. Before stopping a process, recheck
 
 ## Storage and privacy
 
-Use XDG configuration for settings, state for optional preferences and learning, and cache for rebuildable indexes. SQLite is a candidate for metadata. Keep active windows and session associations in memory. Index selected directories incrementally and rescan affected roots after missed filesystem events. Exclude private and generated directories by default. Avoid following symlinks outside selected roots.
+Use XDG configuration for settings (`$XDG_CONFIG_HOME/omarchy-launcher/settings.json` and `$XDG_CONFIG_HOME/omarchy-launcher/worktrees.json`, both written atomically with `0600` permissions), state for optional preferences and learning, and cache for rebuildable indexes. Keep active windows, bookmark indexes, and session worktree links in memory. Bookmark profiles are watched with `QFileSystemWatcher` and re-parsed incrementally using `(mtimeMs, size, walMtimeMs, walSize)` caching; Gecko `places.sqlite` databases are snapshotted read-only using dynamically loaded `libsqlite3`. Future file indexing should scan selected directories incrementally, exclude private/generated directories by default, and avoid following symlinks outside selected roots.
 
 Keep clipboard history disabled by default. Prefer reading an existing history provider on explicit request over collecting another copy. Explain whose data a clear action affects. Never log clipboard text, queries, tokens, file contents or sensitive titles. Clear visible private information on screen lock.
 

@@ -20,19 +20,19 @@ Work in milestone order. Advance when the exit checks pass. Dates depend on the 
 
 ## M1 — Make the first project switch useful
 
-**In progress.** Build the [Atlas demo](../README.md#the-first-demo) with running apps and two real worktrees.
+**In progress.** Core adapters, UI, real XDG app icons, and unit/offscreen tests are implemented (see [M1 changelog](phases/M1-core-and-adapters.md) and [Bookmarks, settings & icons](phases/bookmarks-settings-and-icons.md)). Live Hyprland exit verification and desktop baseline comparison remain.
 
-- [ ] Read installed application entries and track open Hyprland windows. Distinguish focus from launch and expose a separate new-window action.
-- [ ] Support explicit links between a worktree and its live editor and terminal windows. Display the branch and workspace. Start with one editor and terminal pair.
-- [ ] Add a single Omarchy control, such as night light, with readable state and an explicit toggle.
-- [ ] Exercise ranking, stable selection, instant cancellation and stale targets with repeatable fixtures.
-- [ ] Try the same tasks with current desktop tools and save a baseline.
+- [x] Read installed application entries (with real XDG icon URL resolution) and track open Hyprland windows. Distinguish focus from launch and expose a separate new-window action (`Alt+N`) and ambiguous-target chooser.
+- [x] Support explicit session-only links between a worktree and its live editor and terminal windows. Display the branch, canonical path, and workspace.
+- [x] Add a single Omarchy control (`night-light`) with readable status JSON and an explicit allowlisted toggle.
+- [x] Exercise ranking, stable selection, instant query-generation cancellation, and stale targets with repeatable unit/offscreen fixtures (`tests/m1_tests.cpp`).
+- [ ] Run live Hyprland verification across real editors/terminals, re-measure idle PSS/latency, and try the same tasks with current desktop tools to save a baseline.
 
 **Exit check** — Switch correctly in both directions between two worktrees with similar titles. Test a closed target and an ambiguous target. Open no duplicate windows or unintended applications. Complete all tasks offline.
 
 ## M2 — Ship a daily-use Omarchy alpha
 
-- [ ] Add filename search across selected roots, bounded arithmetic, opt-in clipboard search, theme preview, network controls and settings.
+- [ ] Add filename search across selected roots, bounded arithmetic, opt-in clipboard search, theme preview/cancel rollback, network controls, and full settings. *(Early slices already landed: multi-browser bookmarks with auto-discovery, live theme picker/presets + Omarchy apply, and lazy-loaded Settings view at `Ctrl+,` — see [Bookmarks, settings & icons](phases/bookmarks-settings-and-icons.md).)*
 - [ ] Add pins, resettable local ranking, source exclusions, data deletion and shortcut conflict detection.
 - [ ] Choose a license before accepting contributions. Prepare an Arch package, setup guide, diagnostics and reversible uninstall. Keep the stock menu available.
 - [ ] Run the [performance suite](PERFORMANCE.md) and the [five-person trial](VISION.md#how-to-validate-demand).

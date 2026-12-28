@@ -1,7 +1,7 @@
 # M1 — Core and adapters
 
 - **Date:** 2026-12-28
-- **Status:** In progress (core implementation built & passing offscreen verification; live Hyprland verification pending)
+- **Status:** In progress (committed as `ca9dc1e`; follow-up icons, bookmarks, themes & settings documented in [bookmarks-settings-and-icons.md](bookmarks-settings-and-icons.md); live Hyprland exit verification pending)
 - **Related docs:** [Roadmap](../ROADMAP.md#m1--make-the-first-project-switch-useful) · [Architecture](../ARCHITECTURE.md) · [Features](../FEATURES.md)
 
 ## Goal

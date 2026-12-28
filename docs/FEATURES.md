@@ -12,12 +12,16 @@ Each row has a recognizable name, one useful clue such as a branch or folder, an
 
 | Input | Behavior |
 | --- | --- |
-| Configurable shortcut | Toggle the palette. Offer Super+Space only if the user chooses to replace the Omarchy menu binding. |
-| ↑ / ↓ | Move selection while keeping typing focus in search. |
-| Enter | Perform the visible primary action on the selected identity. |
-| Ctrl+K | Show secondary actions for that item, with keyboard filtering. |
-| Escape | Close the action list first, then dismiss the palette and restore focus. |
-| Ctrl+Backspace | Delete the preceding word in the query. |
+| `Alt+Space` (configurable) | Toggle the palette. Leaves `Super+Space` (stock Omarchy menu) untouched. |
+| ↑ / ↓ or `Ctrl+N` / `Ctrl+P` | Move selection while keeping typing focus in search. |
+| Enter | Perform the visible primary action on the selected identity (or open the drawer when ambiguous). |
+| `Ctrl+K` | Show secondary actions for that item, with keyboard filtering and `Alt+<key>` action shortcuts. |
+| `Ctrl+,` | Open or close the lazy-loaded Settings view (Bookmarks, Appearance, General, Shortcuts). |
+| `Ctrl+U` | Clear the current query. |
+| `Ctrl+Backspace` | Delete the preceding word in the query. |
+| `Ctrl+V` | Paste normalized text into the query. |
+| `<prefix> <query>` (default `br`) | Enter bookmark search mode across enabled Chromium/Gecko browsers (configurable prefix). |
+| `Escape` | Close Settings or the action drawer first, then dismiss the palette and restore focus. |
 
 A late result must never steal a manually selected row. If the target disappears, explain what changed and let the user choose again. Show “No matching windows” for a completed empty window search and “Window search unavailable” when the compositor connection is down.
 
@@ -31,9 +35,10 @@ A late result must never steal a manually selected row. If the target disappears
 | M2 | `invoice pdf` | Open a matching file in a chosen directory | Reveal folder, copy path, exclude folder |
 | M2 | `12*84` | Display and copy the result | Parse bounded arithmetic locally |
 | M2 | `clip meeting` | Copy a previous text item | Opt-in history, explicit source, pause, delete or clear |
-| M2 | `theme` | Browse installed Omarchy themes | Preview and apply, cancel restores the previous theme |
+| M2 *(implemented early)* | `br qt` | Open a matching deduplicated bookmark in default browser | Auto-discovers installed Chromium & Gecko browsers (plus Flatpak/Snap and custom paths); `Alt+O` opens in source browser; opt-out toggles in Settings |
+| M2 *(partial)* | `theme` | Browse built-in presets and installed Omarchy themes | Live picker & desktop apply (`omarchy-theme-set`) in Settings; cancel-rollback preview pending |
 | M2 | `wifi` | Open network controls | Show current state if available |
-| M2 | `settings` | Configure shortcut, appearance and enabled sources | Reset ranking, exclusions and stored data |
+| M2 *(partial)* | `Ctrl+,` / `settings` | Configure bookmarks, appearance, corner radius, enabled sources, and behavior | Reset defaults and diagnostics implemented; shortcut editor, ranking reset, and data deletion pending |
 | M3 | `atlas fix-login` | Resolve repository and worktree automatically | Focus editor, attach terminal or open project folder |
 | M3 | `port 3000` | Inspect the listening process and project | Open a verified local URL, confirm before stopping a process |
 | M3 | `agent` | Find a session waiting for input | Focus it through a supported integration, omit prompt content |
