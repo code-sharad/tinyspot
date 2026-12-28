@@ -460,9 +460,11 @@ private slots:
         QVERIFY(backend.settingsOpen());
         QTRY_VERIFY(win->findChild<QQuickItem *>(QStringLiteral("settingsView")) != nullptr);
         auto *settingsView = win->findChild<QQuickItem *>(QStringLiteral("settingsView"));
-        QTRY_VERIFY(settingsView->hasActiveFocus());
+        auto *settingsSearch = win->findChild<QQuickItem *>(QStringLiteral("settingsSearchInput"));
+        QVERIFY(settingsSearch != nullptr);
+        QTRY_VERIFY(win->activeFocusItem() == settingsSearch);
 
-        // T3 keyboard convention: Tab moves focus into the Settings controls.
+        // Initial focus is visible on the Settings search field; Tab moves to the next control.
         QQuickItem *focusBeforeTab = win->activeFocusItem();
         QTest::keyClick(win, Qt::Key_Tab);
         QTRY_VERIFY(win->activeFocusItem() != nullptr);
@@ -516,7 +518,9 @@ private slots:
         backend.openSettings();
         QTRY_VERIFY(win->findChild<QQuickItem *>(QStringLiteral("settingsView")) != nullptr);
         auto *settingsView = win->findChild<QQuickItem *>(QStringLiteral("settingsView"));
-        QTRY_VERIFY(settingsView->hasActiveFocus());
+        auto *settingsSearch = win->findChild<QQuickItem *>(QStringLiteral("settingsSearchInput"));
+        QVERIFY(settingsSearch != nullptr);
+        QTRY_VERIFY(win->activeFocusItem() == settingsSearch);
 
         auto findSwitchByName = [&](const QString &name) -> QQuickItem * {
             QList<QQuickItem *> stack{settingsView};
@@ -622,22 +626,25 @@ private slots:
 
         QTRY_VERIFY(win->findChild<QQuickItem *>(QStringLiteral("settingsView")) != nullptr);
         auto *settingsView = win->findChild<QQuickItem *>(QStringLiteral("settingsView"));
-        QTRY_VERIFY(settingsView->hasActiveFocus());
+        auto *settingsSearch = win->findChild<QQuickItem *>(QStringLiteral("settingsSearchInput"));
+        QVERIFY(settingsSearch != nullptr);
+        QTRY_VERIFY(win->activeFocusItem() == settingsSearch);
 
-        // Let any queued invocations flush and confirm focus stays on Settings.
+        // Let any queued invocations flush and confirm focus stays in Settings.
         QCoreApplication::processEvents();
-        QVERIFY(settingsView->hasActiveFocus());
+        QVERIFY(win->activeFocusItem() == settingsSearch);
 
         // Calling focusSearch directly while Settings is open must be a no-op.
         QMetaObject::invokeMethod(win, "focusSearch");
         QCoreApplication::processEvents();
-        QVERIFY(settingsView->hasActiveFocus());
+        QVERIFY(win->activeFocusItem() == settingsSearch);
 
         // Closing Settings returns focus to search input.
         QTest::keyClick(win, Qt::Key_Escape);
         QVERIFY(!backend.settingsOpen());
         QTRY_VERIFY(win->activeFocusItem() != nullptr);
         QVERIFY(win->activeFocusItem() != settingsView);
+        QVERIFY(win->activeFocusItem() != settingsSearch);
 
         QCOMPARE(g_qmlWarnings, 0);
     }

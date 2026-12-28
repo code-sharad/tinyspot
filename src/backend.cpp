@@ -73,6 +73,18 @@ QString expandUserPath(const QString &raw) {
     return p;
 }
 
+QString normalizeInputText(const QString &text) {
+    QString normalized;
+    normalized.reserve(text.size());
+    for (QChar ch : text) {
+        if (ch == QLatin1Char('\n') || ch == QLatin1Char('\r') || ch == QLatin1Char('\t'))
+            normalized.append(QLatin1Char(' '));
+        else if (ch.unicode() >= 32)
+            normalized.append(ch);
+    }
+    return normalized;
+}
+
 } // namespace
 
 Backend::Backend(const QString &backendName, QObject *parent)
@@ -3249,14 +3261,7 @@ void Backend::backspaceWord() {
 }
 
 void Backend::appendNormalizedText(const QString &text) {
-    QString normalized;
-    normalized.reserve(text.size());
-    for (QChar ch : text) {
-        if (ch == QLatin1Char('\n') || ch == QLatin1Char('\r') || ch == QLatin1Char('\t'))
-            normalized.append(QLatin1Char(' '));
-        else if (ch.unicode() >= 32)
-            normalized.append(ch);
-    }
+    const QString normalized = normalizeInputText(text);
     if (normalized.isEmpty())
         return;
     if (m_actionsOpen)
@@ -3268,6 +3273,12 @@ void Backend::appendNormalizedText(const QString &text) {
 void Backend::pasteClipboard() {
     if (auto *cb = QGuiApplication::clipboard())
         appendNormalizedText(cb->text());
+}
+
+QString Backend::normalizedClipboardText() const {
+    if (auto *cb = QGuiApplication::clipboard())
+        return normalizeInputText(cb->text());
+    return {};
 }
 
 bool Backend::launchDesktopAppById(const QString &appId, QString *errorOut) {

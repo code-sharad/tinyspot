@@ -23,7 +23,7 @@ Each row has a recognizable name, one useful clue such as a branch or folder, an
 | `<prefix> <query>` (default `br`) | Enter bookmark search mode across enabled Chromium/Gecko browsers (configurable prefix). |
 | `<prefix> <query>` (default `f`) | Search the in-memory filename index across configured roots (configurable prefix); root management and rescan live in Settings → Search. |
 | `<prefix> <query>` (default `cb`, opt-in) | Browse Omarchy clipboard history; off by default, reads `$XDG_STATE_HOME/omarchy/clipboard-history.json` on demand and clears memory on hide/dismiss/lock/disable. |
-| `<prefix> <query>` (default `em`) | Open the 8-column labeled emoji grid with category tabs, search, Frequently used category, and copy/label actions. |
+| `<prefix> <query>` (default `em`) | Open the 8-column labeled emoji grid with category tabs, search, Frequently used category, and copy/label actions. `Alt+Down` opens the category picker from the keyboard. |
 | `<prefix> <query>` (default `gg`, opt-in) | Search Google with live autocomplete suggestions; Enter opens the typed query or selected suggestion in the default browser. Typing `gg ` while off shows an explicit opt-in row. |
 | `= <expr>` or math-shaped input | Evaluate bounded arithmetic, percentages, constants/functions, base conversions, and unit/temperature conversions locally; strict 3-digit grouping at top level, comma-separated function arguments. |
 | `Escape` | Clear the open menu/action search, then the main query, then go back a screen; with nothing left, close Settings or dismiss the palette and restore focus. |

@@ -317,6 +317,7 @@ public:
     Q_INVOKABLE void backspaceWord();
     Q_INVOKABLE void appendNormalizedText(const QString &text);
     Q_INVOKABLE void pasteClipboard();
+    Q_INVOKABLE QString normalizedClipboardText() const;
     Q_INVOKABLE void activate();
     Q_INVOKABLE void activateIndex(int idx);
     Q_INVOKABLE bool triggerActionShortcut(const QString &key);
