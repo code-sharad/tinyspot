@@ -670,10 +670,10 @@ Item {
                                             border.color: prefixInput.activeFocus
                                                           ? (settingsRoot.reui ? theme.ring : theme.accent)
                                                           : (settingsRoot.t3 ? theme.pillBorder : (settingsRoot.reui ? theme.border : theme.keycapBorder))
-                                            border.width: 1
+                                            border.width: settingsRoot.t3 ? 0 : 1
 
                                             FocusRing {
-                                                shown: prefixInput.activeFocus
+                                                shown: prefixInput.activeFocus && !settingsRoot.t3
                                                 baseRadius: settingsRoot.reui ? settingsRoot.controlRadius : settingsRoot.pillRadius
                                             }
 
@@ -941,10 +941,10 @@ Item {
                                             border.color: customPathInput.activeFocus
                                                           ? (settingsRoot.reui ? theme.ring : theme.accent)
                                                           : (settingsRoot.t3 ? theme.pillBorder : (settingsRoot.reui ? theme.border : theme.keycapBorder))
-                                            border.width: 1
+                                            border.width: settingsRoot.t3 ? 0 : 1
 
                                             FocusRing {
-                                                shown: customPathInput.activeFocus
+                                                shown: customPathInput.activeFocus && !settingsRoot.t3
                                                 baseRadius: settingsRoot.reui ? settingsRoot.controlRadius : settingsRoot.pillRadius
                                             }
 
@@ -1573,10 +1573,10 @@ Item {
                                             border.color: fileRootInput.activeFocus
                                                           ? (settingsRoot.reui ? theme.ring : theme.accent)
                                                           : (settingsRoot.t3 ? theme.pillBorder : (settingsRoot.reui ? theme.border : theme.keycapBorder))
-                                            border.width: 1
+                                            border.width: settingsRoot.t3 ? 0 : 1
 
                                             FocusRing {
-                                                shown: fileRootInput.activeFocus
+                                                shown: fileRootInput.activeFocus && !settingsRoot.t3
                                                 baseRadius: settingsRoot.reui ? settingsRoot.controlRadius : settingsRoot.pillRadius
                                             }
 

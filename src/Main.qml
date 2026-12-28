@@ -175,7 +175,7 @@ Window {
             Item {
                 id: header
                 Layout.fillWidth: true
-                Layout.preferredHeight: root.t3 ? 72 : 56
+                Layout.preferredHeight: root.t3 ? 60 : 56
 
                 // ReUI focus ring (3px at 50% ring color) behind the command input shell.
                 // T3 Code Dark keeps the search surface borderless.
@@ -192,10 +192,10 @@ Window {
                 }
 
                 // ReUI input/command shell: 1px hairline, 10px radius, focused border -> ring color.
-                // T3 Code Dark: #111 composer surface, 8px radius, #346bf1 focus border.
+                // T3 Code Dark has no inner box: the whole header row is the input row.
                 Rectangle {
                     id: searchBox
-                    visible: root.reui
+                    visible: root.reui && !root.t3
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.top: parent.top
@@ -214,8 +214,8 @@ Window {
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: root.t3 ? 28 : (root.reui ? 22 : 18)
-                    anchors.rightMargin: root.t3 ? 28 : (root.reui ? 20 : 16)
+                    anchors.leftMargin: root.t3 ? 20 : (root.reui ? 22 : 18)
+                    anchors.rightMargin: root.t3 ? 20 : (root.reui ? 20 : 16)
                     spacing: root.t3 ? 10 : (root.reui ? 8 : 12)
 
                     // Subtle search or active mode glyph
