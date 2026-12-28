@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "hyprland.h"
 #include "ipc.h"
 #include "theme.h"
 
@@ -6,6 +7,7 @@
 #include <QColor>
 #include <QCoreApplication>
 #include <QGuiApplication>
+#include <QImage>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickWindow>
@@ -19,7 +21,7 @@
 namespace {
 
 constexpr int kPanelWidth = 680;
-constexpr int kPanelHeight = 492;
+constexpr int kPanelHeight = 520;
 
 qint64 monotonicNs() {
     using namespace std::chrono;
@@ -28,19 +30,25 @@ qint64 monotonicNs() {
 
 void printUsage() {
     QTextStream err(stderr);
-    err << "omarchy-launcher — M0 native Wayland palette (Qt Quick + layer-shell-qt)\n\n"
+    err << "omarchy-launcher — M1 native Wayland palette (Qt Quick + layer-shell-qt)\n\n"
         << "Usage:\n"
         << "  omarchy-launcher [serve] [options]   Run the warm launcher daemon\n"
         << "  omarchy-launcher toggle [options]    Toggle visibility of running daemon\n"
         << "  omarchy-launcher show [options]      Show the palette\n"
         << "  omarchy-launcher hide [options]      Hide the palette\n"
+        << "  omarchy-launcher refresh [options]   Refresh apps, windows, and controls\n"
         << "  omarchy-launcher status [options]    Print daemon visibility and state\n"
         << "  omarchy-launcher stats [options]     Print open/key frameSwapped latency stats\n"
         << "  omarchy-launcher quit [options]      Stop the running daemon\n"
         << "  omarchy-launcher probe               Test Wayland layer-shell open/close\n\n"
+        << "Worktree IPC commands (tab-separated or space-separated args):\n"
+        << "  register-worktree <path> [name]\n"
+        << "  link-worktree <path> <editor|terminal> <0xaddr>\n"
+        << "  unlink-worktree <path> <editor|terminal>\n\n"
         << "Options:\n"
         << "  --socket PATH              Override Unix control socket path\n"
         << "  --backend software|gpu     Select Qt Quick renderer (default: software)\n"
+        << "  --sample                   Use M0 8-row sample dataset instead of live sources\n"
         << "  --start-hidden             Start daemon without mapping the panel\n"
         << "  --dismiss-on-blur          Hide panel when keyboard focus leaves\n"
         << "  --help, -h                 Show this help\n";
@@ -48,9 +56,11 @@ void printUsage() {
 
 struct Options {
     QString cmd = QStringLiteral("serve");
+    QStringList cmdArgs;
     QString socketPath = IpcServer::defaultSocketPath();
     QString backend = QStringLiteral("software");
     bool backendExplicit = false;
+    bool sampleMode = false;
     bool startHidden = false;
     bool dismissOnBlur = false;
     bool showHelp = false;
@@ -66,6 +76,8 @@ bool parseArgs(int argc, char *argv[], Options *out, QString *errOut) {
             out->startHidden = true;
         } else if (a == QStringLiteral("--dismiss-on-blur")) {
             out->dismissOnBlur = true;
+        } else if (a == QStringLiteral("--sample")) {
+            out->sampleMode = true;
         } else if (a == QStringLiteral("--socket")) {
             if (i + 1 >= argc) {
                 *errOut = QStringLiteral("--socket requires a path");
@@ -86,8 +98,21 @@ bool parseArgs(int argc, char *argv[], Options *out, QString *errOut) {
             out->backendExplicit = true;
         } else if (a == QStringLiteral("serve") || a == QStringLiteral("toggle") || a == QStringLiteral("show") ||
                    a == QStringLiteral("hide") || a == QStringLiteral("status") || a == QStringLiteral("stats") ||
-                   a == QStringLiteral("quit") || a == QStringLiteral("probe")) {
+                   a == QStringLiteral("refresh") || a == QStringLiteral("quit") || a == QStringLiteral("probe") ||
+                   a == QStringLiteral("register-worktree") || a == QStringLiteral("link-worktree") ||
+                   a == QStringLiteral("unlink-worktree")) {
             out->cmd = a;
+            // Collect positional arguments for worktree IPC subcommands.
+            if (a == QStringLiteral("register-worktree") || a == QStringLiteral("link-worktree") ||
+                a == QStringLiteral("unlink-worktree")) {
+                while (i + 1 < argc) {
+                    const QString next = QString::fromLocal8Bit(argv[i + 1]);
+                    if (next == QStringLiteral("--socket") || next == QStringLiteral("--help") || next == QStringLiteral("-h"))
+                        break;
+                    out->cmdArgs.push_back(next);
+                    ++i;
+                }
+            }
         } else {
             *errOut = QStringLiteral("unknown argument '%1'").arg(a);
             return false;
@@ -128,7 +153,10 @@ int main(int argc, char *argv[]) {
 
     // IPC client commands need no display server or Qt Quick initialization.
     if (opts.cmd != QStringLiteral("serve") && opts.cmd != QStringLiteral("probe")) {
-        return IpcServer::sendCommand(opts.socketPath, opts.cmd);
+        QString payload = opts.cmd;
+        if (!opts.cmdArgs.isEmpty())
+            payload += QLatin1Char('\t') + opts.cmdArgs.join(QLatin1Char('\t'));
+        return IpcServer::sendCommand(opts.socketPath, payload);
     }
 
     if (opts.backendExplicit) {
@@ -152,7 +180,9 @@ int main(int argc, char *argv[]) {
     std::signal(SIGTERM, [](int) { QCoreApplication::quit(); });
 
     Theme theme;
-    Backend backend(opts.backend);
+    Backend backend(opts.backend, opts.sampleMode ? Backend::Mode::Sample : Backend::Mode::Live);
+    if (!opts.sampleMode)
+        backend.hyprland()->startEventStream();
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
     engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
@@ -169,6 +199,43 @@ int main(int argc, char *argv[]) {
         return 2;
     }
     win->setColor(Qt::transparent);
+
+    const QString lookShotPath = qEnvironmentVariable("OMARCHY_LOOK_SCREENSHOT");
+    if (!lookShotPath.isEmpty()) {
+        if (const QString lookRadius = qEnvironmentVariable("OMARCHY_LOOK_RADIUS"); !lookRadius.isEmpty())
+            theme.setRadiusForPreview(lookRadius.toInt());
+        if (const QString lookQuery = qEnvironmentVariable("OMARCHY_LOOK_QUERY"); !lookQuery.isEmpty())
+            backend.setQuery(lookQuery);
+        if (const QString lookSelect = qEnvironmentVariable("OMARCHY_LOOK_SELECT"); !lookSelect.isEmpty())
+            backend.setSelectedIndex(lookSelect.toInt());
+        if (qEnvironmentVariableIntValue("OMARCHY_LOOK_ACTIONS") > 0)
+            backend.openActions();
+        if (const QString lookKeys = qEnvironmentVariable("OMARCHY_LOOK_KEYS"); !lookKeys.isEmpty()) {
+            const QStringList tokens = lookKeys.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+            for (const QString &tok : tokens) {
+                if (tok.compare(QStringLiteral("Down"), Qt::CaseInsensitive) == 0)
+                    backend.moveSelection(1);
+                else if (tok.compare(QStringLiteral("Up"), Qt::CaseInsensitive) == 0)
+                    backend.moveSelection(-1);
+                else if (tok.compare(QStringLiteral("Ctrl+K"), Qt::CaseInsensitive) == 0)
+                    backend.toggleActions();
+                else if (tok.compare(QStringLiteral("Escape"), Qt::CaseInsensitive) == 0)
+                    backend.pressEscape();
+            }
+        }
+        win->setColor(Qt::transparent);
+        win->show();
+        QTimer::singleShot(120, &app, [win, lookShotPath]() {
+            const QImage img = win->grabWindow();
+            if (!img.save(lookShotPath)) {
+                QTextStream(stderr) << "error: failed to save screenshot to " << lookShotPath << '\n';
+                QCoreApplication::exit(4);
+                return;
+            }
+            QCoreApplication::quit();
+        });
+        return app.exec();
+    }
 
     const bool isWayland = QGuiApplication::platformName().contains(QStringLiteral("wayland"), Qt::CaseInsensitive);
     const bool hasLayerShell = isWayland && configureLayerShell(win);
@@ -233,7 +300,12 @@ int main(int argc, char *argv[]) {
         });
     }
 
-    IpcServer server(opts.socketPath, [&](const QString &cmd) -> QString {
+    IpcServer server(opts.socketPath, [&](const QString &rawCmd) -> QString {
+        const QStringList parts = rawCmd.contains(QLatin1Char('\t'))
+            ? rawCmd.split(QLatin1Char('\t'), Qt::KeepEmptyParts)
+            : rawCmd.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        const QString cmd = parts.isEmpty() ? QString() : parts.constFirst();
+
         if (cmd == QStringLiteral("toggle")) {
             if (win->isVisible()) {
                 hidePanel();
@@ -250,10 +322,42 @@ int main(int argc, char *argv[]) {
             hidePanel();
             return QStringLiteral("ok hiding");
         }
+        if (cmd == QStringLiteral("refresh")) {
+            backend.reloadDesktopApps();
+            backend.refreshLiveState();
+            return QStringLiteral("ok refreshed");
+        }
+        if (cmd == QStringLiteral("register-worktree")) {
+            if (parts.size() < 2)
+                return QStringLiteral("error usage register-worktree <path> [name]");
+            const QString wtPath = parts.at(1);
+            const QString wtName = parts.size() >= 3 ? parts.at(2) : QString();
+            QString err;
+            if (!backend.registerWorktree(wtPath, wtName, &err))
+                return QStringLiteral("error %1").arg(err);
+            return QStringLiteral("ok registered");
+        }
+        if (cmd == QStringLiteral("link-worktree")) {
+            if (parts.size() < 4)
+                return QStringLiteral("error usage link-worktree <path> <editor|terminal> <0xaddr>");
+            QString err;
+            if (!backend.linkWorktreeWindow(parts.at(1), parts.at(2), parts.at(3), &err))
+                return QStringLiteral("error %1").arg(err);
+            return QStringLiteral("ok linked");
+        }
+        if (cmd == QStringLiteral("unlink-worktree")) {
+            if (parts.size() < 3)
+                return QStringLiteral("error usage unlink-worktree <path> <editor|terminal>");
+            if (!backend.unlinkWorktreeWindow(parts.at(1), parts.at(2)))
+                return QStringLiteral("error not_linked");
+            return QStringLiteral("ok unlinked");
+        }
         if (cmd == QStringLiteral("status")) {
-            return QStringLiteral("ok %1 backend=%2 query=%3")
+            return QStringLiteral("ok %1 backend=%2 mode=%3 windows=%4 query=%5")
                 .arg(win->isVisible() ? QStringLiteral("visible") : QStringLiteral("hidden"),
-                     backend.backendName())
+                     backend.backendName(),
+                     backend.liveMode() ? QStringLiteral("live") : QStringLiteral("sample"),
+                     backend.windowsAvailable() ? QStringLiteral("ok") : QStringLiteral("unavailable"))
                 .arg(backend.query().size());
         }
         if (cmd == QStringLiteral("stats")) {

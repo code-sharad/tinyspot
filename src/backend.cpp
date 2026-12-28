@@ -1,9 +1,15 @@
 #include "backend.h"
+#include "desktop_apps.h"
+#include "hyprland.h"
+#include "omarchy_controls.h"
+#include "worktree_store.h"
 
 #include <QClipboard>
-#include <QElapsedTimer>
+#include <QDir>
 #include <QGuiApplication>
-#include <QRegularExpression>
+#include <QHash>
+#include <QProcess>
+#include <QStandardPaths>
 #include <QVariantMap>
 #include <algorithm>
 #include <chrono>
@@ -15,13 +21,66 @@ qint64 monotonicNs() {
     return duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
 }
 
+QString shortAddress(const QString &addr) {
+    if (addr.size() <= 6)
+        return addr;
+    return addr.right(6);
+}
+
+QString windowSummary(const HyprlandWindow &w) {
+    QStringList parts;
+    if (w.workspaceId > 0)
+        parts.push_back(QStringLiteral("ws %1").arg(w.workspaceId));
+    if (!w.windowClass.isEmpty())
+        parts.push_back(w.windowClass);
+    if (!w.title.isEmpty())
+        parts.push_back(w.title);
+    return parts.join(QStringLiteral(" · "));
+}
+
 } // namespace
 
 Backend::Backend(const QString &backendName, QObject *parent)
+    : Backend(backendName, Mode::Sample, parent) {}
+
+Backend::Backend(const QString &backendName, Mode mode, QObject *parent)
     : QObject(parent)
-    , m_entries(sampleEntries())
+    , m_mode(mode)
+    , m_hyprland(new HyprlandAdapter(this))
+    , m_worktrees(new WorktreeStore())
+    , m_controls(new OmarchyControls(QString(), this))
     , m_backendName(backendName) {
-    recomputeFilter();
+    if (m_mode == Mode::Sample) {
+        m_entries = sampleEntries();
+        recomputeFilter(false);
+    } else {
+        connect(m_hyprland, &HyprlandAdapter::windowsChanged, this, [this]() {
+            const QStringList pruned = m_worktrees->pruneStaleLinks(m_hyprland->windows());
+            if (!pruned.isEmpty())
+                setStatusBanner(pruned.join(QStringLiteral(" · ")));
+            rebuildEntries(true);
+        });
+        connect(m_hyprland, &HyprlandAdapter::availabilityChanged, this, [this]() {
+            if (!m_hyprland->available())
+                setStatusBanner(QStringLiteral("Window search unavailable"));
+            else if (m_statusBanner == QStringLiteral("Window search unavailable"))
+                setStatusBanner({});
+            rebuildEntries(true);
+        });
+        connect(m_controls, &OmarchyControls::nightLightChanged, this, [this]() {
+            m_nightLightOn = m_controls->nightLight().enabled;
+            rebuildEntries(true);
+        });
+        m_worktrees->load();
+        reloadDesktopApps();
+        refreshLiveState();
+        rebuildEntries(false);
+    }
+}
+
+Backend::~Backend() {
+    delete m_worktrees;
+    m_worktrees = nullptr;
 }
 
 QVector<Entry> Backend::sampleEntries() {
@@ -34,12 +93,19 @@ QVector<Entry> Backend::sampleEntries() {
             QStringLiteral("workspace 4 · editor · ~/Work/atlas-fix-login"),
             QStringLiteral("Focus"),
             QStringLiteral("atlas fix login branch editor worktree ws4"),
+            {},
+            {},
+            QStringLiteral("~/Work/atlas-fix-login"),
+            4,
+            false,
+            false,
+            300,
             {
-                {QStringLiteral("focus-editor"), QStringLiteral("Focus editor window"), QStringLiteral("Switch to workspace 4"), QStringLiteral("Enter")},
-                {QStringLiteral("focus-terminal"), QStringLiteral("Focus linked terminal"), QStringLiteral("Ghostty · fix-login"), QStringLiteral("Alt+T")},
-                {QStringLiteral("open-folder"), QStringLiteral("Open worktree folder"), QStringLiteral("~/Work/atlas-fix-login"), QStringLiteral("Alt+O")},
-                {QStringLiteral("copy-path"), QStringLiteral("Copy canonical path"), QStringLiteral("/home/user/Work/atlas-fix-login"), QStringLiteral("Alt+C")},
-                {QStringLiteral("new-window"), QStringLiteral("Open new editor window"), QStringLiteral("Explicit new instance"), QStringLiteral("Alt+N")},
+                {QStringLiteral("focus-editor"), QStringLiteral("Focus editor window"), QStringLiteral("Switch to workspace 4"), QStringLiteral("Enter"), {}, {}},
+                {QStringLiteral("focus-terminal"), QStringLiteral("Focus linked terminal"), QStringLiteral("Ghostty · fix-login"), QStringLiteral("Alt+T"), {}, {}},
+                {QStringLiteral("open-folder"), QStringLiteral("Open worktree folder"), QStringLiteral("~/Work/atlas-fix-login"), QStringLiteral("Alt+O"), {}, {}},
+                {QStringLiteral("copy-path"), QStringLiteral("Copy canonical path"), QStringLiteral("/home/user/Work/atlas-fix-login"), QStringLiteral("Alt+C"), {}, {}},
+                {QStringLiteral("new-window"), QStringLiteral("Open new editor window"), QStringLiteral("Explicit new instance"), QStringLiteral("Alt+N"), {}, {}},
             },
         },
         {
@@ -50,11 +116,18 @@ QVector<Entry> Backend::sampleEntries() {
             QStringLiteral("workspace 2 · editor · ~/Work/atlas"),
             QStringLiteral("Focus"),
             QStringLiteral("atlas main branch editor worktree ws2"),
+            {},
+            {},
+            QStringLiteral("~/Work/atlas"),
+            2,
+            false,
+            false,
+            300,
             {
-                {QStringLiteral("focus-editor"), QStringLiteral("Focus editor window"), QStringLiteral("Switch to workspace 2"), QStringLiteral("Enter")},
-                {QStringLiteral("focus-terminal"), QStringLiteral("Focus linked terminal"), QStringLiteral("Ghostty · main"), QStringLiteral("Alt+T")},
-                {QStringLiteral("open-folder"), QStringLiteral("Open worktree folder"), QStringLiteral("~/Work/atlas"), QStringLiteral("Alt+O")},
-                {QStringLiteral("copy-path"), QStringLiteral("Copy canonical path"), QStringLiteral("/home/user/Work/atlas"), QStringLiteral("Alt+C")},
+                {QStringLiteral("focus-editor"), QStringLiteral("Focus editor window"), QStringLiteral("Switch to workspace 2"), QStringLiteral("Enter"), {}, {}},
+                {QStringLiteral("focus-terminal"), QStringLiteral("Focus linked terminal"), QStringLiteral("Ghostty · main"), QStringLiteral("Alt+T"), {}, {}},
+                {QStringLiteral("open-folder"), QStringLiteral("Open worktree folder"), QStringLiteral("~/Work/atlas"), QStringLiteral("Alt+O"), {}, {}},
+                {QStringLiteral("copy-path"), QStringLiteral("Copy canonical path"), QStringLiteral("/home/user/Work/atlas"), QStringLiteral("Alt+C"), {}, {}},
             },
         },
         {
@@ -65,10 +138,17 @@ QVector<Entry> Backend::sampleEntries() {
             QStringLiteral("workspace 1 · 5 tabs · localhost:3000"),
             QStringLiteral("Focus"),
             QStringLiteral("chrome browser web tabs localhost ws1"),
+            {},
+            {},
+            {},
+            1,
+            false,
+            false,
+            200,
             {
-                {QStringLiteral("focus-window"), QStringLiteral("Focus existing window"), QStringLiteral("workspace 1"), QStringLiteral("Enter")},
-                {QStringLiteral("new-window"), QStringLiteral("Open new Chrome window"), QStringLiteral("Launch fresh window"), QStringLiteral("Alt+N")},
-                {QStringLiteral("new-incognito"), QStringLiteral("Open incognito window"), QStringLiteral("Private browsing"), QStringLiteral("Alt+I")},
+                {QStringLiteral("focus-window"), QStringLiteral("Focus existing window"), QStringLiteral("workspace 1"), QStringLiteral("Enter"), {}, {}},
+                {QStringLiteral("new-window"), QStringLiteral("Open new Chrome window"), QStringLiteral("Launch fresh window"), QStringLiteral("Alt+N"), {}, {}},
+                {QStringLiteral("new-incognito"), QStringLiteral("Open incognito window"), QStringLiteral("Private browsing"), QStringLiteral("Alt+I"), {}, {}},
             },
         },
         {
@@ -79,10 +159,17 @@ QVector<Entry> Backend::sampleEntries() {
             QStringLiteral("workspace 3 · zsh · ~/Work/omarchy-launcher"),
             QStringLiteral("Focus"),
             QStringLiteral("ghostty terminal shell zsh launcher ws3"),
+            {},
+            {},
+            {},
+            3,
+            false,
+            false,
+            200,
             {
-                {QStringLiteral("focus-term"), QStringLiteral("Focus terminal"), QStringLiteral("workspace 3"), QStringLiteral("Enter")},
-                {QStringLiteral("new-term"), QStringLiteral("Open new terminal"), QStringLiteral("Same working directory"), QStringLiteral("Alt+N")},
-                {QStringLiteral("copy-cwd"), QStringLiteral("Copy working directory"), QStringLiteral("~/Work/omarchy-launcher"), QStringLiteral("Alt+C")},
+                {QStringLiteral("focus-term"), QStringLiteral("Focus terminal"), QStringLiteral("workspace 3"), QStringLiteral("Enter"), {}, {}},
+                {QStringLiteral("new-term"), QStringLiteral("Open new terminal"), QStringLiteral("Same working directory"), QStringLiteral("Alt+N"), {}, {}},
+                {QStringLiteral("copy-cwd"), QStringLiteral("Copy working directory"), QStringLiteral("~/Work/omarchy-launcher"), QStringLiteral("Alt+C"), {}, {}},
             },
         },
         {
@@ -93,10 +180,17 @@ QVector<Entry> Backend::sampleEntries() {
             QStringLiteral("currently off · warm color temperature"),
             QStringLiteral("Toggle"),
             QStringLiteral("night light sunset warm hyprsunset blue omarchy toggle"),
+            {},
+            {},
+            {},
+            0,
+            false,
+            false,
+            100,
             {
-                {QStringLiteral("toggle"), QStringLiteral("Toggle Night Light"), QStringLiteral("Switch warm tint on or off"), QStringLiteral("Enter")},
-                {QStringLiteral("enable-warm"), QStringLiteral("Enable warm preset (4200K)"), QStringLiteral("Explicit override"), QStringLiteral("Alt+W")},
-                {QStringLiteral("reset-auto"), QStringLiteral("Reset schedule"), QStringLiteral("Follow sunset schedule"), QStringLiteral("Alt+R")},
+                {QStringLiteral("toggle"), QStringLiteral("Toggle Night Light"), QStringLiteral("Switch warm tint on or off"), QStringLiteral("Enter"), {}, {}},
+                {QStringLiteral("enable-warm"), QStringLiteral("Enable warm preset (4200K)"), QStringLiteral("Explicit override"), QStringLiteral("Alt+W"), {}, {}},
+                {QStringLiteral("reset-auto"), QStringLiteral("Reset schedule"), QStringLiteral("Follow sunset schedule"), QStringLiteral("Alt+R"), {}, {}},
             },
         },
         {
@@ -107,10 +201,17 @@ QVector<Entry> Backend::sampleEntries() {
             QStringLiteral("desktop appearance · live preview"),
             QStringLiteral("Switch"),
             QStringLiteral("theme appearance colors dark light catppuccin omarchy"),
+            {},
+            {},
+            {},
+            0,
+            false,
+            false,
+            100,
             {
-                {QStringLiteral("preview"), QStringLiteral("Preview theme"), QStringLiteral("Apply temporarily"), QStringLiteral("Enter")},
-                {QStringLiteral("apply"), QStringLiteral("Apply theme"), QStringLiteral("Persist across apps"), QStringLiteral("Alt+A")},
-                {QStringLiteral("restore"), QStringLiteral("Restore previous theme"), QStringLiteral("Cancel preview"), QStringLiteral("Alt+R")},
+                {QStringLiteral("preview"), QStringLiteral("Preview theme"), QStringLiteral("Apply temporarily"), QStringLiteral("Enter"), {}, {}},
+                {QStringLiteral("apply"), QStringLiteral("Apply theme"), QStringLiteral("Persist across apps"), QStringLiteral("Alt+A"), {}, {}},
+                {QStringLiteral("restore"), QStringLiteral("Restore previous theme"), QStringLiteral("Cancel preview"), QStringLiteral("Alt+R"), {}, {}},
             },
         },
         {
@@ -121,10 +222,17 @@ QVector<Entry> Backend::sampleEntries() {
             QStringLiteral("~/Documents/Finance · modified yesterday"),
             QStringLiteral("Open"),
             QStringLiteral("invoice q4 pdf document finance yesterday file"),
+            {},
+            {},
+            {},
+            0,
+            false,
+            false,
+            50,
             {
-                {QStringLiteral("open-file"), QStringLiteral("Open PDF"), QStringLiteral("Default viewer"), QStringLiteral("Enter")},
-                {QStringLiteral("reveal"), QStringLiteral("Reveal containing folder"), QStringLiteral("~/Documents/Finance"), QStringLiteral("Alt+O")},
-                {QStringLiteral("copy-path"), QStringLiteral("Copy file path"), QStringLiteral("~/Documents/Finance/Invoice Q4.pdf"), QStringLiteral("Alt+C")},
+                {QStringLiteral("open-file"), QStringLiteral("Open PDF"), QStringLiteral("Default viewer"), QStringLiteral("Enter"), {}, {}},
+                {QStringLiteral("reveal"), QStringLiteral("Reveal containing folder"), QStringLiteral("~/Documents/Finance"), QStringLiteral("Alt+O"), {}, {}},
+                {QStringLiteral("copy-path"), QStringLiteral("Copy file path"), QStringLiteral("~/Documents/Finance/Invoice Q4.pdf"), QStringLiteral("Alt+C"), {}, {}},
             },
         },
         {
@@ -135,13 +243,552 @@ QVector<Entry> Backend::sampleEntries() {
             QStringLiteral("shortcut, appearance and enabled sources"),
             QStringLiteral("Open"),
             QStringLiteral("settings config preferences shortcut diagnostics ranking"),
+            {},
+            {},
+            {},
+            0,
+            false,
+            false,
+            40,
             {
-                {QStringLiteral("open-settings"), QStringLiteral("Open settings"), QStringLiteral("Configure palette"), QStringLiteral("Enter")},
-                {QStringLiteral("diagnostics"), QStringLiteral("Show renderer diagnostics"), QStringLiteral("Layer-shell & backend status"), QStringLiteral("Alt+D")},
-                {QStringLiteral("reset-ranking"), QStringLiteral("Reset local ranking"), QStringLiteral("Clear learned weights"), QStringLiteral("Alt+R")},
+                {QStringLiteral("open-settings"), QStringLiteral("Open settings"), QStringLiteral("Configure palette"), QStringLiteral("Enter"), {}, {}},
+                {QStringLiteral("diagnostics"), QStringLiteral("Show renderer diagnostics"), QStringLiteral("Layer-shell & backend status"), QStringLiteral("Alt+D"), {}, {}},
+                {QStringLiteral("reset-ranking"), QStringLiteral("Reset local ranking"), QStringLiteral("Clear learned weights"), QStringLiteral("Alt+R"), {}, {}},
             },
         },
     };
+}
+
+QString Backend::shortenPath(const QString &path) {
+    const QString home = QDir::homePath();
+    if (!home.isEmpty() && path.startsWith(home + QLatin1Char('/')))
+        return QStringLiteral("~") + path.mid(home.size());
+    return path;
+}
+
+QString Backend::entryIcon(const Entry &e) {
+    if (e.id == QStringLiteral("omarchy:night-light"))
+        return QStringLiteral("\U000F0594"); // nf-md-weather_night
+    if (e.id == QStringLiteral("omarchy:theme"))
+        return QStringLiteral("\U000F03D8"); // nf-md-palette
+    if (e.id == QStringLiteral("launcher:settings"))
+        return QStringLiteral("\U000F0493"); // nf-md-cog
+    if (e.kind == QStringLiteral("WORKTREE"))
+        return QStringLiteral("\U000F062C"); // nf-md-source_branch
+    if (e.kind == QStringLiteral("TERMINAL"))
+        return QStringLiteral("\U000F018D"); // nf-md-console
+    if (e.kind == QStringLiteral("WINDOW"))
+        return QStringLiteral("\U000F05AF"); // nf-md-application_outline
+    if (e.kind == QStringLiteral("APP"))
+        return QStringLiteral("\U000F003B"); // nf-md-apps
+    if (e.kind == QStringLiteral("OMARCHY"))
+        return QStringLiteral("\U000F0493"); // nf-md-cog
+    if (e.kind == QStringLiteral("FILE"))
+        return QStringLiteral("\U000F09EE"); // nf-md-file_document_outline
+    return QStringLiteral("\U000F0493");
+}
+
+QString Backend::actionIcon(const QString &actionId) {
+    if (actionId == QStringLiteral("focus-editor") || actionId == QStringLiteral("focus-window"))
+        return QStringLiteral("\U000F05AF"); // window
+    if (actionId == QStringLiteral("focus-terminal") || actionId == QStringLiteral("focus-term") ||
+        actionId == QStringLiteral("new-term"))
+        return QStringLiteral("\U000F018D"); // console
+    if (actionId == QStringLiteral("open-folder") || actionId == QStringLiteral("reveal"))
+        return QStringLiteral("\U000F024B"); // folder
+    if (actionId == QStringLiteral("copy-path") || actionId == QStringLiteral("copy-cwd"))
+        return QStringLiteral("\U000F018F"); // copy
+    if (actionId == QStringLiteral("new-window"))
+        return QStringLiteral("\U000F0415"); // plus
+    if (actionId == QStringLiteral("new-incognito"))
+        return QStringLiteral("\U000F05F9"); // incognito
+    if (actionId == QStringLiteral("link-editor") || actionId == QStringLiteral("link-terminal"))
+        return QStringLiteral("\U000F0337"); // link
+    if (actionId == QStringLiteral("unlink-editor") || actionId == QStringLiteral("unlink-terminal"))
+        return QStringLiteral("\U000F0338"); // unlink
+    if (actionId == QStringLiteral("toggle") || actionId == QStringLiteral("toggle-night-light") ||
+        actionId == QStringLiteral("enable-warm"))
+        return QStringLiteral("\U000F0594"); // night
+    if (actionId == QStringLiteral("refresh-night-light"))
+        return QStringLiteral("\U000F0450"); // refresh
+    if (actionId == QStringLiteral("reset-auto") || actionId == QStringLiteral("reset-ranking") ||
+        actionId == QStringLiteral("restore"))
+        return QStringLiteral("\U000F0453"); // restore
+    if (actionId == QStringLiteral("preview") || actionId == QStringLiteral("apply"))
+        return QStringLiteral("\U000F03D8"); // palette
+    if (actionId == QStringLiteral("open-file"))
+        return QStringLiteral("\U000F09EE"); // file-document-outline
+    if (actionId == QStringLiteral("open-settings"))
+        return QStringLiteral("\U000F0493"); // cog
+    if (actionId == QStringLiteral("diagnostics"))
+        return QStringLiteral("\U000F0438"); // pulse
+    if (actionId == QStringLiteral("launch-app"))
+        return QStringLiteral("\U000F003B"); // apps
+    return QStringLiteral("\U000F0142"); // chevron-right
+}
+
+QString Backend::kindDisplayLabel(const QString &kind) {
+    if (kind == QStringLiteral("WORKTREE"))
+        return QStringLiteral("Worktree");
+    if (kind == QStringLiteral("TERMINAL"))
+        return QStringLiteral("Terminal");
+    if (kind == QStringLiteral("WINDOW"))
+        return QStringLiteral("Window");
+    if (kind == QStringLiteral("APP"))
+        return QStringLiteral("App");
+    if (kind == QStringLiteral("OMARCHY"))
+        return QStringLiteral("System");
+    if (kind == QStringLiteral("FILE"))
+        return QStringLiteral("File");
+    if (kind == QStringLiteral("LAUNCHER"))
+        return QStringLiteral("Launcher");
+    return kind;
+}
+
+QString Backend::groupDisplayLabel(const QString &kind) {
+    if (kind == QStringLiteral("WORKTREE"))
+        return QStringLiteral("WORKTREES");
+    if (kind == QStringLiteral("WINDOW") || kind == QStringLiteral("TERMINAL"))
+        return QStringLiteral("OPEN WINDOWS");
+    if (kind == QStringLiteral("APP"))
+        return QStringLiteral("APPLICATIONS");
+    if (kind == QStringLiteral("OMARCHY"))
+        return QStringLiteral("SYSTEM");
+    return QStringLiteral("FILES & LAUNCHER");
+}
+
+void Backend::splitDisplayTitle(const Entry &e, QString *primaryOut, QString *tagOut) {
+    const QString sep = QStringLiteral(" · ");
+    const qsizetype pos = e.title.indexOf(sep);
+    if (pos > 0 && (e.kind == QStringLiteral("WORKTREE") || e.kind == QStringLiteral("TERMINAL") ||
+                    e.id == QStringLiteral("omarchy:theme"))) {
+        if (primaryOut)
+            *primaryOut = e.title.left(pos);
+        if (tagOut)
+            *tagOut = e.title.mid(pos + sep.size());
+        return;
+    }
+    if (primaryOut)
+        *primaryOut = e.title;
+    if (tagOut)
+        tagOut->clear();
+}
+
+QString Backend::compactDetail(const Entry &e) {
+    if (e.workspaceId <= 0)
+        return e.subtitle;
+    const QString wsPrefix = QStringLiteral("workspace %1 · ").arg(e.workspaceId);
+    if (e.subtitle.startsWith(wsPrefix))
+        return e.subtitle.mid(wsPrefix.size());
+    const QString runPrefix = QStringLiteral("running · workspace %1 · ").arg(e.workspaceId);
+    if (e.subtitle.startsWith(runPrefix))
+        return QStringLiteral("running · ") + e.subtitle.mid(runPrefix.size());
+    return e.subtitle;
+}
+
+void Backend::setWorktreeConfigPathForTest(const QString &path) {
+    delete m_worktrees;
+    m_worktrees = new WorktreeStore(path);
+    if (m_mode == Mode::Live)
+        rebuildEntries(false);
+}
+
+void Backend::setDesktopApps(const QVector<DesktopApp> &apps) {
+    m_apps = apps;
+    if (m_mode == Mode::Live)
+        rebuildEntries(true);
+}
+
+void Backend::reloadDesktopApps() {
+    m_apps = DesktopApps::scanDefaultDirectories();
+    if (m_mode == Mode::Live)
+        rebuildEntries(true);
+}
+
+void Backend::refreshLiveState() {
+    if (m_mode != Mode::Live)
+        return;
+    m_worktrees->refreshBranches();
+    QString hyprErr;
+    m_hyprland->refresh(&hyprErr);
+    const QStringList pruned = m_worktrees->pruneStaleLinks(m_hyprland->windows());
+    if (!pruned.isEmpty())
+        setStatusBanner(pruned.join(QStringLiteral(" · ")));
+    else if (!m_hyprland->available())
+        setStatusBanner(QStringLiteral("Window search unavailable"));
+    m_controls->refreshNightLight();
+}
+
+void Backend::rebuildEntries(bool preserveSelection) {
+    if (m_mode != Mode::Live)
+        return;
+
+    const auto &windows = m_hyprland->windows();
+    const auto &worktrees = m_worktrees->entries();
+    const NightLightState nl = m_controls->nightLight();
+    m_nightLightOn = nl.enabled;
+
+    // Count normalized window classes to flag ambiguous matches cleanly.
+    QHash<QString, int> classCounts;
+    for (const HyprlandWindow &w : windows) {
+        const QString cls = w.windowClass.trimmed().toLower();
+        if (!cls.isEmpty())
+            ++classCounts[cls];
+    }
+
+    QVector<Entry> entries;
+    entries.reserve(worktrees.size() + windows.size() + m_apps.size() + 1);
+
+    // 1. Registered worktrees with explicit session-only window links.
+    for (const WorktreeEntry &wt : worktrees) {
+        const auto edWin = wt.editorAddress.isEmpty() ? std::nullopt : m_hyprland->findWindow(wt.editorAddress);
+        const auto tmWin = wt.terminalAddress.isEmpty() ? std::nullopt : m_hyprland->findWindow(wt.terminalAddress);
+
+        const QString shortDir = shortenPath(wt.canonicalPath);
+        const QString branchLabel = wt.branch.isEmpty() ? QStringLiteral("no-branch") : wt.branch;
+        const QString title = QStringLiteral("%1 · %2").arg(wt.name, branchLabel);
+
+        QStringList subParts;
+        int primaryWs = 0;
+        QString primaryAddr;
+        QString verb = QStringLiteral("Open");
+        QVector<ItemAction> actions;
+
+        if (edWin.has_value()) {
+            primaryWs = edWin->workspaceId;
+            primaryAddr = edWin->address;
+            verb = QStringLiteral("Focus");
+            subParts.push_back(QStringLiteral("workspace %1").arg(edWin->workspaceId));
+            subParts.push_back(QStringLiteral("editor"));
+            actions.push_back({QStringLiteral("focus-editor"),
+                               QStringLiteral("Focus editor window"),
+                               QStringLiteral("workspace %1 · %2").arg(edWin->workspaceId).arg(edWin->windowClass),
+                               QStringLiteral("Enter"),
+                               edWin->address,
+                               wt.canonicalPath});
+        }
+        if (tmWin.has_value()) {
+            if (!edWin.has_value()) {
+                primaryWs = tmWin->workspaceId;
+                primaryAddr = tmWin->address;
+                verb = QStringLiteral("Focus");
+            }
+            subParts.push_back(edWin.has_value()
+                                   ? QStringLiteral("term ws %1").arg(tmWin->workspaceId)
+                                   : QStringLiteral("workspace %1 · terminal").arg(tmWin->workspaceId));
+            actions.push_back({QStringLiteral("focus-terminal"),
+                               QStringLiteral("Focus linked terminal"),
+                               QStringLiteral("workspace %1 · %2").arg(tmWin->workspaceId).arg(tmWin->title),
+                               edWin.has_value() ? QStringLiteral("Alt+T") : QStringLiteral("Enter"),
+                               tmWin->address,
+                               wt.canonicalPath});
+        }
+        if (!edWin.has_value() && !tmWin.has_value()) {
+            subParts.push_back(QStringLiteral("not linked"));
+        }
+        subParts.push_back(shortDir);
+
+        actions.push_back({QStringLiteral("open-folder"),
+                           QStringLiteral("Open worktree folder"),
+                           shortDir,
+                           QStringLiteral("Alt+O"),
+                           {},
+                           wt.canonicalPath});
+        actions.push_back({QStringLiteral("copy-path"),
+                           QStringLiteral("Copy canonical path"),
+                           wt.canonicalPath,
+                           QStringLiteral("Alt+C"),
+                           {},
+                           wt.canonicalPath});
+        if (edWin.has_value()) {
+            actions.push_back({QStringLiteral("unlink-editor"),
+                               QStringLiteral("Unlink editor window"),
+                               shortAddress(edWin->address),
+                               QStringLiteral("Alt+E"),
+                               edWin->address,
+                               wt.canonicalPath});
+        }
+        if (tmWin.has_value()) {
+            actions.push_back({QStringLiteral("unlink-terminal"),
+                               QStringLiteral("Unlink terminal window"),
+                               shortAddress(tmWin->address),
+                               QStringLiteral("Alt+X"),
+                               tmWin->address,
+                               wt.canonicalPath});
+        }
+
+        const QString kw = QStringLiteral("%1 %2 %3 %4 worktree branch ws%5")
+                               .arg(wt.name, wt.repoName, branchLabel, shortDir)
+                               .arg(primaryWs);
+
+        entries.push_back({
+            QStringLiteral("worktree:%1").arg(wt.canonicalPath),
+            QStringLiteral("WORKTREE"),
+            QStringLiteral("WT"),
+            title,
+            subParts.join(QStringLiteral(" · ")),
+            verb,
+            kw,
+            {},
+            primaryAddr,
+            wt.canonicalPath,
+            primaryWs,
+            false,
+            false,
+            (edWin.has_value() || tmWin.has_value()) ? 320 : 180,
+            actions,
+        });
+    }
+
+    // 2. Open Hyprland windows (always distinguish focus from launch/new-window).
+    for (const HyprlandWindow &w : windows) {
+        if (w.windowClass.compare(QStringLiteral("omarchy-launcher"), Qt::CaseInsensitive) == 0)
+            continue;
+
+        const DesktopApp *matchedApp = nullptr;
+        for (const DesktopApp &app : m_apps) {
+            if (DesktopApps::matchesWindowClass(app, w)) {
+                matchedApp = &app;
+                break;
+            }
+        }
+
+        const QString clsLower = w.windowClass.trimmed().toLower();
+        const bool isTerm = clsLower.contains(QStringLiteral("ghostty")) ||
+                            clsLower.contains(QStringLiteral("kitty")) ||
+                            clsLower.contains(QStringLiteral("foot")) ||
+                            clsLower.contains(QStringLiteral("alacritty")) ||
+                            clsLower.contains(QStringLiteral("wezterm"));
+        const bool ambiguous = classCounts.value(clsLower, 0) > 1;
+
+        const QString displayTitle = !w.title.isEmpty()
+            ? w.title
+            : (matchedApp ? matchedApp->name : w.windowClass);
+
+        QStringList subParts;
+        subParts.push_back(QStringLiteral("workspace %1").arg(w.workspaceId));
+        if (!w.windowClass.isEmpty())
+            subParts.push_back(w.windowClass);
+        if (ambiguous)
+            subParts.push_back(shortAddress(w.address));
+
+        QVector<ItemAction> actions;
+        actions.push_back({QStringLiteral("focus-window"),
+                           QStringLiteral("Focus existing window"),
+                           QStringLiteral("workspace %1 · %2").arg(w.workspaceId).arg(shortAddress(w.address)),
+                           QStringLiteral("Enter"),
+                           w.address,
+                           {}});
+        if (matchedApp) {
+            actions.push_back({QStringLiteral("new-window"),
+                               QStringLiteral("Open new %1 window").arg(matchedApp->name),
+                               QStringLiteral("Explicit new instance"),
+                               QStringLiteral("Alt+N"),
+                               {},
+                               {}});
+        }
+
+        // Offer explicit linking to registered worktrees.
+        if (!worktrees.isEmpty()) {
+            for (const WorktreeEntry &wt : worktrees) {
+                const QString wtLabel = wt.branch.isEmpty()
+                    ? wt.name
+                    : QStringLiteral("%1 · %2").arg(wt.name, wt.branch);
+                actions.push_back({QStringLiteral("link-editor"),
+                                   QStringLiteral("Link as editor · %1").arg(wtLabel),
+                                   shortenPath(wt.canonicalPath),
+                                   {},
+                                   w.address,
+                                   wt.canonicalPath});
+                actions.push_back({QStringLiteral("link-terminal"),
+                                   QStringLiteral("Link as terminal · %1").arg(wtLabel),
+                                   shortenPath(wt.canonicalPath),
+                                   {},
+                                   w.address,
+                                   wt.canonicalPath});
+            }
+        }
+
+        entries.push_back({
+            QStringLiteral("window:%1").arg(w.address),
+            isTerm ? QStringLiteral("TERMINAL") : QStringLiteral("WINDOW"),
+            isTerm ? QStringLiteral("TERM") : QStringLiteral("WIN"),
+            displayTitle,
+            subParts.join(QStringLiteral(" · ")),
+            QStringLiteral("Focus"),
+            QStringLiteral("%1 %2 %3 %4 ws%5")
+                .arg(w.windowClass, w.initialClass, matchedApp ? matchedApp->name : QString(), w.title)
+                .arg(w.workspaceId),
+            matchedApp ? matchedApp->id : QString(),
+            w.address,
+            {},
+            w.workspaceId,
+            false,
+            ambiguous,
+            200,
+            actions,
+        });
+    }
+
+    // 3. Installed desktop applications (focus if 1 running, choose if ambiguous, launch if none).
+    for (const DesktopApp &app : m_apps) {
+        QVector<HyprlandWindow> matches;
+        for (const HyprlandWindow &w : windows) {
+            if (DesktopApps::matchesWindowClass(app, w))
+                matches.push_back(w);
+        }
+
+        QString subtitle;
+        QString verb;
+        QString primaryAddr;
+        int primaryWs = 0;
+        bool ambiguous = false;
+        int priority = 60;
+        QVector<ItemAction> actions;
+
+        if (matches.size() == 1) {
+            const HyprlandWindow &m = matches.constFirst();
+            primaryAddr = m.address;
+            primaryWs = m.workspaceId;
+            verb = QStringLiteral("Focus");
+            priority = 130;
+            subtitle = QStringLiteral("running · workspace %1 · %2")
+                           .arg(m.workspaceId)
+                           .arg(m.title.isEmpty() ? app.id : m.title);
+            actions.push_back({QStringLiteral("focus-window"),
+                               QStringLiteral("Focus existing window"),
+                               windowSummary(m),
+                               QStringLiteral("Enter"),
+                               m.address,
+                               {}});
+            actions.push_back({QStringLiteral("new-window"),
+                               QStringLiteral("Open new %1 window").arg(app.name),
+                               QStringLiteral("Launch fresh instance"),
+                               QStringLiteral("Alt+N"),
+                               {},
+                               {}});
+        } else if (matches.size() > 1) {
+            ambiguous = true;
+            verb = QStringLiteral("Choose");
+            priority = 140;
+            subtitle = QStringLiteral("%1 open windows · choose target").arg(matches.size());
+            for (const HyprlandWindow &m : matches) {
+                actions.push_back({QStringLiteral("focus-window"),
+                                   QStringLiteral("Focus ws %1 · %2").arg(m.workspaceId).arg(m.title),
+                                   shortAddress(m.address),
+                                   {},
+                                   m.address,
+                                   {}});
+            }
+            actions.push_back({QStringLiteral("new-window"),
+                               QStringLiteral("Open new %1 window").arg(app.name),
+                               QStringLiteral("Launch fresh instance"),
+                               QStringLiteral("Alt+N"),
+                               {},
+                               {}});
+        } else {
+            verb = QStringLiteral("Launch");
+            subtitle = !app.genericName.isEmpty()
+                ? app.genericName
+                : (!app.comment.isEmpty() ? app.comment : app.id);
+            actions.push_back({QStringLiteral("launch-app"),
+                               QStringLiteral("Launch %1").arg(app.name),
+                               app.id,
+                               QStringLiteral("Enter"),
+                               {},
+                               {}});
+        }
+
+        const QString kw = QStringLiteral("%1 %2 %3 %4")
+                               .arg(app.id, app.genericName, app.comment, app.keywords.join(QLatin1Char(' ')));
+
+        entries.push_back({
+            QStringLiteral("app:%1").arg(app.id),
+            QStringLiteral("APP"),
+            QStringLiteral("APP"),
+            app.name,
+            subtitle,
+            verb,
+            kw,
+            app.id,
+            primaryAddr,
+            {},
+            primaryWs,
+            false,
+            ambiguous,
+            priority,
+            actions,
+        });
+    }
+
+    // 4. Explicit allowlisted Omarchy control: Night Light (hidden if unavailable).
+    if (nl.available) {
+        QString stateText = nl.enabled ? QStringLiteral("currently on") : QStringLiteral("currently off");
+        if (nl.temperature > 0)
+            stateText += QStringLiteral(" · %1K").arg(nl.temperature);
+        else
+            stateText += QStringLiteral(" · warm color temperature");
+
+        entries.push_back({
+            QStringLiteral("omarchy:night-light"),
+            QStringLiteral("OMARCHY"),
+            QStringLiteral("SYS"),
+            QStringLiteral("Night Light"),
+            stateText,
+            QStringLiteral("Toggle"),
+            QStringLiteral("night light sunset warm hyprsunset blue omarchy toggle"),
+            {},
+            {},
+            {},
+            0,
+            false,
+            false,
+            100,
+            {
+                {QStringLiteral("toggle-night-light"), QStringLiteral("Toggle Night Light"), stateText, QStringLiteral("Enter"), {}, {}},
+                {QStringLiteral("refresh-night-light"), QStringLiteral("Refresh status"), QStringLiteral("Query hyprsunset temperature"), QStringLiteral("Alt+R"), {}, {}},
+            },
+        });
+    }
+
+    const QString prevId = preserveSelection ? selectedEntryId() : QString();
+    m_entries = std::move(entries);
+    recomputeFilter(preserveSelection, prevId);
+}
+
+bool Backend::registerWorktree(const QString &path, const QString &name, QString *errorOut) {
+    if (!m_worktrees->upsertWorktree(path, name, {}, errorOut))
+        return false;
+    QString saveErr;
+    m_worktrees->save(&saveErr);
+    if (m_mode == Mode::Live)
+        rebuildEntries(true);
+    return true;
+}
+
+bool Backend::linkWorktreeWindow(const QString &path,
+                                 const QString &role,
+                                 const QString &windowAddress,
+                                 QString *errorOut) {
+    const QString norm = HyprlandAdapter::normalizeAddress(windowAddress);
+    if (m_mode == Mode::Live && m_hyprland->available() && !m_hyprland->findWindow(norm).has_value()) {
+        if (errorOut)
+            *errorOut = QStringLiteral("Target window closed");
+        return false;
+    }
+    if (!m_worktrees->linkWindow(path, role, norm, errorOut))
+        return false;
+    if (m_mode == Mode::Live)
+        rebuildEntries(true);
+    return true;
+}
+
+bool Backend::unlinkWorktreeWindow(const QString &path, const QString &role) {
+    if (!m_worktrees->unlinkWindow(path, role))
+        return false;
+    if (m_mode == Mode::Live)
+        rebuildEntries(true);
+    return true;
 }
 
 int Backend::scoreText(const QString &title, const QString &subtitle, const QString &keywords, const QString &queryLower) {
@@ -156,20 +803,34 @@ int Backend::scoreText(const QString &title, const QString &subtitle, const QStr
 
     int total = 0;
     for (const QString &tok : tokens) {
-        if (t == tok)
-            total += 120;
-        else if (t.startsWith(tok))
-            total += 90;
-        else if (t.contains(tok))
-            total += 60;
-        else if (sub.contains(tok))
-            total += 35;
-        else if (kw.contains(tok))
-            total += 20;
-        else
-            return 0;
+        if (t == tok) {
+            total += 180;
+        } else if (t.startsWith(tok)) {
+            total += 130;
+        } else {
+            // Check word-boundary prefix inside title before plain substring.
+            const qsizetype pos = t.indexOf(tok);
+            if (pos > 0 && !t.at(pos - 1).isLetterOrNumber())
+                total += 110;
+            else if (pos >= 0)
+                total += 75;
+            else if (sub.contains(tok))
+                total += 40;
+            else if (kw.contains(tok))
+                total += 25;
+            else
+                return 0;
+        }
     }
     return total;
+}
+
+int Backend::scoreEntry(const Entry &e, const QString &queryLower) {
+    const int base = scoreText(e.title, e.subtitle, e.keywords, queryLower);
+    if (base <= 0)
+        return 0;
+    // Live-context boost breaks close ties without overpowering a strong exact title match.
+    return base * 10 + std::clamp(e.sourcePriority, 0, 500);
 }
 
 QString Backend::popLastWord(const QString &s) {
@@ -196,8 +857,19 @@ void Backend::setQuery(const QString &q) {
     if (m_query == q)
         return;
     m_query = q;
+    ++m_queryGen;
     emit queryChanged();
-    recomputeFilter();
+    recomputeFilter(m_userMovedSelection);
+}
+
+bool Backend::applyQueryIfCurrent(const QString &q, quint64 generation) {
+    if (generation < m_queryGen)
+        return false;
+    m_query = q;
+    m_queryGen = generation;
+    emit queryChanged();
+    recomputeFilter(m_userMovedSelection);
+    return true;
 }
 
 void Backend::setActionQuery(const QString &q) {
@@ -212,6 +884,7 @@ void Backend::setSelectedIndex(int idx) {
     if (m_filtered.isEmpty())
         return;
     const int clamped = std::clamp(idx, 0, static_cast<int>(m_filtered.size()) - 1);
+    m_userMovedSelection = true;
     if (m_selected == clamped)
         return;
     m_selected = clamped;
@@ -232,13 +905,73 @@ void Backend::setActionSelectedIndex(int idx) {
 QString Backend::selectedEntryId() const {
     if (m_filtered.isEmpty() || m_selected < 0 || m_selected >= m_filtered.size())
         return {};
-    return m_entries.at(m_filtered.at(m_selected)).id;
+    const int entryIdx = m_filtered.at(m_selected);
+    if (entryIdx < 0 || entryIdx >= m_entries.size())
+        return {};
+    return m_entries.at(entryIdx).id;
 }
 
 QString Backend::selectedEntryTitle() const {
     if (m_filtered.isEmpty() || m_selected < 0 || m_selected >= m_filtered.size())
         return {};
-    return m_entries.at(m_filtered.at(m_selected)).title;
+    const int entryIdx = m_filtered.at(m_selected);
+    if (entryIdx < 0 || entryIdx >= m_entries.size())
+        return {};
+    return m_entries.at(entryIdx).title;
+}
+
+QString Backend::selectedEntryKind() const {
+    if (m_filtered.isEmpty() || m_selected < 0 || m_selected >= m_filtered.size())
+        return {};
+    const int entryIdx = m_filtered.at(m_selected);
+    if (entryIdx < 0 || entryIdx >= m_entries.size())
+        return {};
+    return m_entries.at(entryIdx).kind;
+}
+
+QString Backend::selectedEntryVerb() const {
+    if (m_filtered.isEmpty() || m_selected < 0 || m_selected >= m_filtered.size())
+        return {};
+    const int entryIdx = m_filtered.at(m_selected);
+    if (entryIdx < 0 || entryIdx >= m_entries.size())
+        return {};
+    return m_entries.at(entryIdx).verb;
+}
+
+QString Backend::selectedEntryIcon() const {
+    if (m_filtered.isEmpty() || m_selected < 0 || m_selected >= m_filtered.size())
+        return {};
+    const int entryIdx = m_filtered.at(m_selected);
+    if (entryIdx < 0 || entryIdx >= m_entries.size())
+        return {};
+    return entryIcon(m_entries.at(entryIdx));
+}
+
+QString Backend::selectedEntryWorkspace() const {
+    if (m_filtered.isEmpty() || m_selected < 0 || m_selected >= m_filtered.size())
+        return {};
+    const int entryIdx = m_filtered.at(m_selected);
+    if (entryIdx < 0 || entryIdx >= m_entries.size())
+        return {};
+    const int ws = m_entries.at(entryIdx).workspaceId;
+    return ws > 0 ? QStringLiteral("ws %1").arg(ws) : QString();
+}
+
+bool Backend::windowsAvailable() const {
+    if (m_mode == Mode::Sample)
+        return true;
+    return m_hyprland->available();
+}
+
+QString Backend::emptyMessage() const {
+    if (m_mode == Mode::Live && !m_hyprland->available())
+        return QStringLiteral("Window search unavailable");
+    const QString trimmed = m_query.trimmed();
+    if (trimmed.compare(QStringLiteral("window"), Qt::CaseInsensitive) == 0 ||
+        trimmed.compare(QStringLiteral("windows"), Qt::CaseInsensitive) == 0) {
+        return QStringLiteral("No matching windows");
+    }
+    return QStringLiteral("No matching entries for \"%1\"").arg(m_query);
 }
 
 void Backend::setLayerShell(bool on) {
@@ -253,6 +986,14 @@ void Backend::setPanelVisible(bool on) {
         return;
     m_panelVisible = on;
     emit panelVisibleChanged();
+}
+
+void Backend::setStatusBanner(const QString &msg) {
+    const QString clean = msg.simplified();
+    if (m_statusBanner == clean)
+        return;
+    m_statusBanner = clean;
+    emit statusChanged();
 }
 
 QString Backend::statsLine() const {
@@ -276,8 +1017,8 @@ QString Backend::statsLine() const {
         .arg(m_maxKeyUs);
 }
 
-void Backend::recomputeFilter() {
-    const QString prevId = selectedEntryId();
+void Backend::recomputeFilter(bool preserveSelection, const QString &prevIdOverride) {
+    const QString prevId = prevIdOverride.isEmpty() ? selectedEntryId() : prevIdOverride;
     const QString q = m_query.trimmed().toLower();
 
     struct Scored {
@@ -288,26 +1029,54 @@ void Backend::recomputeFilter() {
     matches.reserve(m_entries.size());
     for (int i = 0; i < m_entries.size(); ++i) {
         const Entry &e = m_entries.at(i);
-        const int sc = scoreText(e.title, e.subtitle, e.keywords, q);
+        const int sc = (m_mode == Mode::Sample)
+            ? scoreText(e.title, e.subtitle, e.keywords, q)
+            : scoreEntry(e, q);
         if (sc > 0)
             matches.push_back({i, sc});
     }
-    std::stable_sort(matches.begin(), matches.end(), [](const Scored &a, const Scored &b) {
-        return a.score > b.score;
+    std::stable_sort(matches.begin(), matches.end(), [this](const Scored &a, const Scored &b) {
+        if (a.score != b.score)
+            return a.score > b.score;
+        if (m_mode == Mode::Live)
+            return m_entries.at(a.index).id < m_entries.at(b.index).id;
+        return a.index < b.index;
     });
 
     m_filtered.clear();
     m_resultsVariant.clear();
+    m_filtered.reserve(matches.size());
+    m_resultsVariant.reserve(matches.size());
+    const bool groupHeaders = q.isEmpty();
+    QString prevGroup;
     for (const Scored &m : matches) {
         m_filtered.push_back(m.index);
         const Entry &e = m_entries.at(m.index);
+        QString primaryTitle;
+        QString titleTag;
+        splitDisplayTitle(e, &primaryTitle, &titleTag);
+        const QString group = groupDisplayLabel(e.kind);
+        const bool showGroup = groupHeaders && (group != prevGroup);
+        if (groupHeaders)
+            prevGroup = group;
+        const QString wsLabel = e.workspaceId > 0 ? QStringLiteral("ws %1").arg(e.workspaceId) : QString();
         m_resultsVariant.push_back(QVariantMap{
             {QStringLiteral("id"), e.id},
             {QStringLiteral("kind"), e.kind},
             {QStringLiteral("badge"), e.badge},
+            {QStringLiteral("kindLabel"), kindDisplayLabel(e.kind)},
+            {QStringLiteral("icon"), entryIcon(e)},
             {QStringLiteral("title"), e.title},
+            {QStringLiteral("primaryTitle"), primaryTitle},
+            {QStringLiteral("titleTag"), titleTag},
             {QStringLiteral("subtitle"), e.subtitle},
+            {QStringLiteral("detail"), compactDetail(e)},
+            {QStringLiteral("workspaceLabel"), wsLabel},
             {QStringLiteral("verb"), e.verb},
+            {QStringLiteral("ambiguous"), e.ambiguous},
+            {QStringLiteral("stale"), e.stale},
+            {QStringLiteral("groupLabel"), group},
+            {QStringLiteral("showGroup"), showGroup},
         });
     }
 
@@ -315,7 +1084,7 @@ void Backend::recomputeFilter() {
         m_selected = 0;
     } else {
         bool restored = false;
-        if (!prevId.isEmpty() && !q.isEmpty()) {
+        if (!prevId.isEmpty() && preserveSelection) {
             for (int pos = 0; pos < m_filtered.size(); ++pos) {
                 if (m_entries.at(m_filtered.at(pos)).id == prevId) {
                     m_selected = pos;
@@ -324,8 +1093,10 @@ void Backend::recomputeFilter() {
                 }
             }
         }
-        if (!restored && m_selected >= m_filtered.size())
-            m_selected = 0;
+        if (!restored) {
+            if (!preserveSelection || m_selected >= m_filtered.size())
+                m_selected = 0;
+        }
     }
 
     emit resultsChanged();
@@ -343,7 +1114,14 @@ void Backend::recomputeActions() {
         return;
     }
 
-    const Entry &e = m_entries.at(m_filtered.at(m_selected));
+    const int entryIdx = m_filtered.at(m_selected);
+    if (entryIdx < 0 || entryIdx >= m_entries.size()) {
+        m_actionSelected = 0;
+        emit actionsChanged();
+        return;
+    }
+
+    const Entry &e = m_entries.at(entryIdx);
     const QString q = m_actionQuery.trimmed().toLower();
     for (int i = 0; i < e.actions.size(); ++i) {
         const ItemAction &act = e.actions.at(i);
@@ -354,6 +1132,8 @@ void Backend::recomputeActions() {
                 {QStringLiteral("title"), act.title},
                 {QStringLiteral("detail"), act.detail},
                 {QStringLiteral("shortcut"), act.shortcut},
+                {QStringLiteral("icon"), actionIcon(act.id)},
+                {QStringLiteral("isPrimary"), i == 0},
             });
         }
     }
@@ -376,6 +1156,7 @@ void Backend::moveSelection(int delta) {
         const int n = static_cast<int>(m_filtered.size());
         if (n == 0)
             return;
+        m_userMovedSelection = true;
         m_selected = (m_selected + delta % n + n) % n;
         emit selectionChanged();
         recomputeActions();
@@ -412,10 +1193,12 @@ void Backend::toggleActions() {
 }
 
 void Backend::clearActiveQuery() {
-    if (m_actionsOpen)
+    if (m_actionsOpen) {
         setActionQuery({});
-    else
+    } else {
+        m_userMovedSelection = false;
         setQuery({});
+    }
 }
 
 void Backend::backspaceWord() {
@@ -447,34 +1230,212 @@ void Backend::pasteClipboard() {
         appendNormalizedText(cb->text());
 }
 
+bool Backend::launchDesktopAppById(const QString &appId, QString *errorOut) {
+    for (const DesktopApp &app : m_apps) {
+        if (app.id == appId) {
+            m_lastLaunchedAppId = app.id;
+            ++m_launchedAppCount;
+            if (m_launchDisabledForTest)
+                return true;
+            return DesktopApps::launchApp(app, errorOut);
+        }
+    }
+    if (errorOut)
+        *errorOut = QStringLiteral("Application entry not found");
+    return false;
+}
+
+void Backend::openFolder(const QString &path) {
+    if (m_launchDisabledForTest || path.isEmpty())
+        return;
+    const QString xdgOpen = QStandardPaths::findExecutable(QStringLiteral("xdg-open"));
+    if (!xdgOpen.isEmpty())
+        QProcess::startDetached(xdgOpen, {path});
+}
+
+bool Backend::executeAction(const Entry &entry, const ItemAction &action, bool isPrimary) {
+    if (m_mode == Mode::Sample) {
+        if (entry.id == QStringLiteral("omarchy:night-light") &&
+            (isPrimary || action.id == QStringLiteral("toggle"))) {
+            toggleSampleNightLight();
+        }
+        m_lastStatus = isPrimary
+            ? QStringLiteral("%1 · %2").arg(entry.verb, entry.title)
+            : QStringLiteral("%1 · %2").arg(action.title, entry.title);
+        m_lastOutcome = isPrimary
+            ? QStringLiteral("%1:primary").arg(entry.id)
+            : QStringLiteral("%1:%2").arg(entry.id, action.id);
+        closeActions();
+        emit statusChanged();
+        emit executed(m_lastOutcome);
+        return true;
+    }
+
+    // Ambiguous app primary Enter opens the action chooser instead of guessing or duplicating.
+    if (isPrimary && entry.ambiguous && entry.kind == QStringLiteral("APP")) {
+        openActions();
+        setStatusBanner(QStringLiteral("Multiple open windows — choose a target"));
+        return false;
+    }
+
+    // Window focus actions (re-validate target live; never auto-relaunch stale targets).
+    if (action.id == QStringLiteral("focus-editor") ||
+        action.id == QStringLiteral("focus-terminal") ||
+        action.id == QStringLiteral("focus-window")) {
+        const QString targetAddr = !action.targetAddress.isEmpty() ? action.targetAddress : entry.windowAddress;
+        QString err;
+        if (!m_hyprland->focusWindow(targetAddr, &err)) {
+            const QString msg = err.isEmpty() ? QStringLiteral("Target window closed") : err;
+            setStatusBanner(msg);
+            m_lastStatus = msg;
+            m_lastOutcome = QStringLiteral("stale:%1").arg(entry.id);
+            m_worktrees->pruneStaleLinks(m_hyprland->windows());
+            rebuildEntries(true);
+            emit statusChanged();
+            emit executed(m_lastOutcome);
+            return false;
+        }
+        m_hyprland->clearPreviousWindow();
+        m_lastStatus = QStringLiteral("Focused · %1").arg(entry.title);
+        m_lastOutcome = QStringLiteral("%1:%2").arg(entry.id, action.id);
+        setStatusBanner({});
+        closeActions();
+        emit statusChanged();
+        emit executed(m_lastOutcome);
+        return true;
+    }
+
+    if (action.id == QStringLiteral("new-window") || action.id == QStringLiteral("launch-app")) {
+        QString err;
+        if (!launchDesktopAppById(entry.appId, &err)) {
+            const QString msg = err.isEmpty() ? QStringLiteral("Failed to launch application") : err;
+            setStatusBanner(msg);
+            m_lastStatus = msg;
+            m_lastOutcome = QStringLiteral("error:%1").arg(entry.id);
+            emit statusChanged();
+            emit executed(m_lastOutcome);
+            return false;
+        }
+        m_hyprland->clearPreviousWindow();
+        m_lastStatus = QStringLiteral("Launched · %1").arg(entry.title);
+        m_lastOutcome = QStringLiteral("%1:%2").arg(entry.id, action.id);
+        setStatusBanner({});
+        closeActions();
+        emit statusChanged();
+        emit executed(m_lastOutcome);
+        return true;
+    }
+
+    if (action.id == QStringLiteral("copy-path")) {
+        const QString path = !action.targetPath.isEmpty() ? action.targetPath : entry.canonicalPath;
+        if (auto *cb = QGuiApplication::clipboard())
+            cb->setText(path);
+        m_lastStatus = QStringLiteral("Copied path");
+        m_lastOutcome = QStringLiteral("%1:copy-path").arg(entry.id);
+        closeActions();
+        emit statusChanged();
+        emit executed(m_lastOutcome);
+        return true;
+    }
+
+    if (action.id == QStringLiteral("open-folder")) {
+        const QString path = !action.targetPath.isEmpty() ? action.targetPath : entry.canonicalPath;
+        openFolder(path);
+        m_hyprland->clearPreviousWindow();
+        m_lastStatus = QStringLiteral("Opened folder · %1").arg(entry.title);
+        m_lastOutcome = QStringLiteral("%1:open-folder").arg(entry.id);
+        closeActions();
+        emit statusChanged();
+        emit executed(m_lastOutcome);
+        return true;
+    }
+
+    if (action.id == QStringLiteral("link-editor") || action.id == QStringLiteral("link-terminal")) {
+        const QString role = (action.id == QStringLiteral("link-editor"))
+            ? QStringLiteral("editor")
+            : QStringLiteral("terminal");
+        QString err;
+        if (!linkWorktreeWindow(action.targetPath, role, action.targetAddress, &err)) {
+            setStatusBanner(err.isEmpty() ? QStringLiteral("Link failed") : err);
+            m_lastOutcome = QStringLiteral("error:%1").arg(action.id);
+            emit statusChanged();
+            emit executed(m_lastOutcome);
+            return false;
+        }
+        m_lastStatus = QStringLiteral("Linked %1 window").arg(role);
+        m_lastOutcome = QStringLiteral("%1:%2").arg(entry.id, action.id);
+        setStatusBanner(m_lastStatus);
+        closeActions();
+        emit statusChanged();
+        emit executed(m_lastOutcome);
+        return false;
+    }
+
+    if (action.id == QStringLiteral("unlink-editor") || action.id == QStringLiteral("unlink-terminal")) {
+        const QString role = (action.id == QStringLiteral("unlink-editor"))
+            ? QStringLiteral("editor")
+            : QStringLiteral("terminal");
+        unlinkWorktreeWindow(action.targetPath, role);
+        m_lastStatus = QStringLiteral("Unlinked %1 window").arg(role);
+        m_lastOutcome = QStringLiteral("%1:%2").arg(entry.id, action.id);
+        setStatusBanner(m_lastStatus);
+        closeActions();
+        emit statusChanged();
+        emit executed(m_lastOutcome);
+        return false;
+    }
+
+    if (action.id == QStringLiteral("toggle-night-light")) {
+        m_controls->toggleNightLight();
+        m_nightLightOn = m_controls->nightLight().enabled;
+        m_lastStatus = QStringLiteral("Night Light · %1")
+                           .arg(m_nightLightOn ? QStringLiteral("on") : QStringLiteral("off"));
+        m_lastOutcome = QStringLiteral("omarchy:night-light:toggle");
+        closeActions();
+        emit statusChanged();
+        emit executed(m_lastOutcome);
+        return true;
+    }
+
+    if (action.id == QStringLiteral("refresh-night-light")) {
+        m_controls->refreshNightLight();
+        m_lastStatus = QStringLiteral("Refreshed Night Light status");
+        m_lastOutcome = QStringLiteral("omarchy:night-light:refresh");
+        closeActions();
+        emit statusChanged();
+        emit executed(m_lastOutcome);
+        return false;
+    }
+
+    // Unlinked worktree fallback when Enter pressed directly: open actions to pick/open folder.
+    if (isPrimary && entry.kind == QStringLiteral("WORKTREE") && entry.windowAddress.isEmpty()) {
+        openActions();
+        setStatusBanner(QStringLiteral("No live linked window — choose an action"));
+        return false;
+    }
+
+    return false;
+}
+
 void Backend::activate() {
     if (m_filtered.isEmpty() || m_selected < 0 || m_selected >= m_filtered.size())
         return;
-    const int eIdx = m_filtered.at(m_selected);
-    const Entry entryCopy = m_entries.at(eIdx);
+    const Entry entryCopy = m_entries.at(m_filtered.at(m_selected));
 
     if (m_actionsOpen) {
         if (m_filteredActions.isEmpty() || m_actionSelected < 0 || m_actionSelected >= m_filteredActions.size())
             return;
         const ItemAction act = entryCopy.actions.at(m_filteredActions.at(m_actionSelected));
-        m_lastStatus = QStringLiteral("%1 · %2").arg(act.title, entryCopy.title);
-        m_lastOutcome = QStringLiteral("%1:%2").arg(entryCopy.id, act.id);
-        if (entryCopy.id == QStringLiteral("omarchy:night-light") && act.id == QStringLiteral("toggle"))
-            toggleNightLight();
-        closeActions();
-        emit statusChanged();
-        emit executed(m_lastOutcome);
-        emit dismissRequested();
+        if (executeAction(entryCopy, act, false))
+            emit dismissRequested();
         return;
     }
 
-    if (entryCopy.id == QStringLiteral("omarchy:night-light"))
-        toggleNightLight();
-    m_lastStatus = QStringLiteral("%1 · %2").arg(entryCopy.verb, entryCopy.title);
-    m_lastOutcome = QStringLiteral("%1:primary").arg(entryCopy.id);
-    emit statusChanged();
-    emit executed(m_lastOutcome);
-    emit dismissRequested();
+    ItemAction primary;
+    if (!entryCopy.actions.isEmpty())
+        primary = entryCopy.actions.constFirst();
+    if (executeAction(entryCopy, primary, true))
+        emit dismissRequested();
 }
 
 void Backend::activateIndex(int idx) {
@@ -492,29 +1453,21 @@ bool Backend::triggerActionShortcut(const QString &key) {
     if (k.isEmpty())
         return false;
     const QString target = QStringLiteral("Alt+") + k;
-    const Entry &e = m_entries.at(m_filtered.at(m_selected));
+    const Entry entryCopy = m_entries.at(m_filtered.at(m_selected));
     for (int pos = 0; pos < m_filteredActions.size(); ++pos) {
-        const ItemAction &act = e.actions.at(m_filteredActions.at(pos));
+        const ItemAction &act = entryCopy.actions.at(m_filteredActions.at(pos));
         if (act.shortcut.compare(target, Qt::CaseInsensitive) == 0) {
             setActionSelectedIndex(pos);
-            activate();
+            if (executeAction(entryCopy, act, false))
+                emit dismissRequested();
             return true;
         }
     }
-    // Also allow triggering a shortcut on the selected entry even if the filter hid it.
-    for (int i = 0; i < e.actions.size(); ++i) {
-        const ItemAction &act = e.actions.at(i);
+    // Allow triggering a shortcut on the selected entry even if the filter hid it.
+    for (const ItemAction &act : entryCopy.actions) {
         if (act.shortcut.compare(target, Qt::CaseInsensitive) == 0) {
-            const QString eId = e.id;
-            const QString eTitle = e.title;
-            m_lastStatus = QStringLiteral("%1 · %2").arg(act.title, eTitle);
-            m_lastOutcome = QStringLiteral("%1:%2").arg(eId, act.id);
-            if (eId == QStringLiteral("omarchy:night-light") && act.id == QStringLiteral("toggle"))
-                toggleNightLight();
-            closeActions();
-            emit statusChanged();
-            emit executed(m_lastOutcome);
-            emit dismissRequested();
+            if (executeAction(entryCopy, act, false))
+                emit dismissRequested();
             return true;
         }
     }
@@ -526,12 +1479,14 @@ void Backend::pressEscape() {
         closeActions();
         return;
     }
+    if (m_mode == Mode::Live)
+        m_hyprland->restorePreviousWindow();
     m_lastOutcome = QStringLiteral("dismissed");
     emit statusChanged();
     emit dismissRequested();
 }
 
-void Backend::toggleNightLight() {
+void Backend::toggleSampleNightLight() {
     m_nightLightOn = !m_nightLightOn;
     for (Entry &e : m_entries) {
         if (e.id == QStringLiteral("omarchy:night-light")) {
@@ -541,19 +1496,29 @@ void Backend::toggleNightLight() {
             break;
         }
     }
-    recomputeFilter();
+    recomputeFilter(true);
 }
 
 void Backend::resetForOpen() {
     m_query.clear();
     m_actionQuery.clear();
+    ++m_queryGen;
+    m_userMovedSelection = false;
     m_actionsOpen = false;
     m_selected = 0;
     m_actionSelected = 0;
+    m_statusBanner.clear();
+    if (m_mode == Mode::Live) {
+        m_hyprland->capturePreviousWindow();
+        refreshLiveState();
+        rebuildEntries(false);
+    }
     emit queryChanged();
     emit actionQueryChanged();
     emit actionsOpenChanged();
-    recomputeFilter();
+    emit statusChanged();
+    if (m_mode == Mode::Sample)
+        recomputeFilter(false);
 }
 
 void Backend::markKeyEventStart() {

@@ -4,28 +4,30 @@ import QtQuick.Layouts
 Window {
     id: root
     width: 680
-    height: 492
+    height: 520
     visible: false
     color: "transparent"
     title: "Omarchy Launcher"
     flags: Qt.FramelessWindowHint | Qt.Window
+
+    // Soft monochrome radii matching the reference command palette,
+    // while still adapting when Hyprland sets an explicit positive rounding.
+    readonly property int cardRadius: theme.radius > 0 ? Math.min(16, theme.radius) : 12
+    readonly property int rowRadius: Math.max(0, Math.min(8, cardRadius > 0 ? cardRadius - 4 : 0))
+    readonly property int pillRadius: Math.max(0, Math.min(6, cardRadius > 0 ? cardRadius - 6 : 0))
+    readonly property int keyRadius: Math.max(0, Math.min(6, cardRadius > 0 ? cardRadius - 6 : 0))
 
     function focusSearch() {
         searchInput.forceActiveFocus()
         searchInput.cursorPosition = searchInput.text.length
     }
 
-    function badgeColor(kind) {
-        if (kind === "WORKTREE") return "#89b4fa"
-        if (kind === "WINDOW") return "#94e2d5"
-        if (kind === "TERMINAL") return "#cba6f7"
-        if (kind === "OMARCHY") return "#fab387"
-        if (kind === "FILE") return "#f5c2e7"
-        return theme.muted
-    }
-
-    function tint(hex, alpha) {
-        return Qt.rgba(Qt.color(hex).r, Qt.color(hex).g, Qt.color(hex).b, alpha)
+    function primaryVerbLabel() {
+        if (backend.actionsOpen)
+            return "run"
+        if (backend.resultCount > 0 && backend.selectedEntryVerb.length > 0)
+            return backend.selectedEntryVerb.toLowerCase()
+        return "open"
     }
 
     Shortcut {
@@ -51,44 +53,106 @@ Window {
         }
     }
 
+    // Recessed monochrome keycap used in the footer bar and action shortcuts.
+    component KeyCap: Rectangle {
+        property string label: ""
+        property bool lifted: false
+        implicitWidth: Math.max(22, capText.implicitWidth + 10)
+        implicitHeight: 22
+        radius: root.keyRadius
+        color: lifted ? theme.pill : theme.keycap
+        border.color: lifted ? theme.pillBorder : theme.keycapBorder
+        border.width: 1
+
+        Text {
+            id: capText
+            anchors.centerIn: parent
+            text: parent.label
+            textFormat: Text.PlainText
+            color: parent.lifted ? theme.foregroundBright : theme.muted
+            font.family: theme.monoFontFamily
+            font.pixelSize: 10
+            font.weight: Font.Medium
+        }
+    }
+
+    // Subtle smoked-graphite monolithic shell with delicate light-catching rim.
     Rectangle {
         id: card
         anchors.fill: parent
-        color: theme.background
+        radius: root.cardRadius
         border.color: theme.border
         border.width: 1
-        radius: Math.max(0, Math.min(14, theme.radius > 0 ? theme.radius : 12))
-        clip: true
+        gradient: Gradient {
+            GradientStop { position: 0.0; color: theme.background }
+            GradientStop { position: 1.0; color: theme.backgroundBottom }
+        }
 
         ColumnLayout {
             anchors.fill: parent
-            anchors.margins: 14
-            spacing: 10
+            anchors.margins: 1
+            spacing: 0
 
-            // Search bar
-            Rectangle {
-                id: searchBox
+            // ── Search Header (minimalist monochrome, generous breathing room) ──
+            Item {
+                id: header
                 Layout.fillWidth: true
-                Layout.preferredHeight: 46
-                color: theme.surface
-                border.color: backend.actionsOpen ? theme.accent : theme.border
-                border.width: 1
-                radius: Math.max(0, Math.min(10, card.radius > 0 ? card.radius - 2 : 8))
+                Layout.preferredHeight: 56
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: 14
-                    anchors.rightMargin: 12
-                    spacing: 10
+                    anchors.leftMargin: 18
+                    anchors.rightMargin: 16
+                    spacing: 12
 
+                    // Naked monochrome search glyph
                     Text {
-                        text: backend.actionsOpen ? "›" : "⌕"
-                        color: theme.accent
-                        font.pixelSize: 18
-                        font.bold: true
+                        visible: !backend.actionsOpen
+                        text: "\u{F0349}"
+                        textFormat: Text.PlainText
+                        color: theme.dim
+                        font.family: theme.monoFontFamily
+                        font.pixelSize: 17
                         Layout.alignment: Qt.AlignVCenter
                     }
 
+                    // Quiet monochrome breadcrumb in action mode
+                    RowLayout {
+                        visible: backend.actionsOpen
+                        Layout.alignment: Qt.AlignVCenter
+                        Layout.maximumWidth: 230
+                        spacing: 7
+
+                        Text {
+                            text: backend.selectedEntryIcon
+                            textFormat: Text.PlainText
+                            color: theme.muted
+                            font.family: theme.monoFontFamily
+                            font.pixelSize: 15
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            text: backend.selectedEntryTitle
+                            textFormat: Text.PlainText
+                            color: theme.foregroundBright
+                            font.family: theme.uiFontFamily
+                            font.pixelSize: 13
+                            font.weight: Font.Medium
+                            elide: Text.ElideRight
+                        }
+
+                        Text {
+                            text: "\u{F0142}"
+                            textFormat: Text.PlainText
+                            color: theme.dim
+                            font.family: theme.monoFontFamily
+                            font.pixelSize: 13
+                        }
+                    }
+
+                    // Commanding search input
                     Item {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
@@ -99,8 +163,10 @@ Window {
                             visible: searchInput.text.length === 0
                             text: backend.actionsOpen
                                   ? "Filter actions..."
-                                  : "Search apps, windows, worktrees, commands..."
-                            color: theme.muted
+                                  : "Type a command or search"
+                            textFormat: Text.PlainText
+                            color: theme.dim
+                            font.family: theme.uiFontFamily
                             font.pixelSize: 15
                             elide: Text.ElideRight
                         }
@@ -110,9 +176,10 @@ Window {
                             objectName: "searchInput"
                             anchors.verticalCenter: parent.verticalCenter
                             width: parent.width
-                            color: theme.foreground
-                            selectionColor: tint(theme.accent, 0.35)
-                            selectedTextColor: theme.foreground
+                            color: theme.foregroundBright
+                            selectionColor: theme.pill
+                            selectedTextColor: theme.foregroundBright
+                            font.family: theme.uiFontFamily
                             font.pixelSize: 15
                             clip: true
                             focus: true
@@ -137,6 +204,10 @@ Window {
                             Keys.onTabPressed: {
                                 backend.markKeyEventStart()
                                 backend.moveSelection(1)
+                            }
+                            Keys.onBacktabPressed: {
+                                backend.markKeyEventStart()
+                                backend.moveSelection(-1)
                             }
                             Keys.onReturnPressed: backend.activate()
                             Keys.onEnterPressed: backend.activate()
@@ -166,154 +237,458 @@ Window {
                         }
                     }
 
+                    // Subtle clickable clear glyph while typing
                     Rectangle {
-                        color: theme.selection
-                        radius: Math.max(0, Math.min(5, card.radius > 0 ? 5 : 0))
-                        implicitWidth: countLabel.implicitWidth + 14
-                        implicitHeight: countLabel.implicitHeight + 6
+                        visible: searchInput.text.length > 0
+                        Layout.alignment: Qt.AlignVCenter
+                        Layout.preferredWidth: 24
+                        Layout.preferredHeight: 24
+                        radius: root.keyRadius
+                        color: clearHover.hovered ? theme.selection : "transparent"
+
+                        HoverHandler {
+                            id: clearHover
+                            cursorShape: Qt.PointingHandCursor
+                        }
+                        TapHandler {
+                            onTapped: {
+                                backend.markKeyEventStart()
+                                backend.clearActiveQuery()
+                                root.focusSearch()
+                            }
+                        }
 
                         Text {
-                            id: countLabel
                             anchors.centerIn: parent
-                            text: backend.actionsOpen
-                                  ? "ACTIONS"
-                                  : String(backend.resultCount)
-                            color: theme.muted
-                            font.family: "monospace"
+                            text: "\u{F0156}"
+                            textFormat: Text.PlainText
+                            color: clearHover.hovered ? theme.foregroundBright : theme.muted
+                            font.family: theme.monoFontFamily
+                            font.pixelSize: 13
+                        }
+                    }
+
+                    // Lifted corner shortcut chip (mirrors ⌘/ slot in the reference)
+                    Rectangle {
+                        Layout.alignment: Qt.AlignVCenter
+                        Layout.preferredWidth: Math.max(30, headerBadgeText.implicitWidth + 12)
+                        Layout.preferredHeight: 26
+                        radius: root.keyRadius
+                        color: headerBadgeHover.hovered ? theme.pill : theme.surfaceElevated
+                        border.color: theme.pillBorder
+                        border.width: 1
+
+                        HoverHandler {
+                            id: headerBadgeHover
+                            cursorShape: (!backend.actionsOpen && backend.resultCount > 0)
+                                         ? Qt.PointingHandCursor
+                                         : Qt.ArrowCursor
+                        }
+                        TapHandler {
+                            onTapped: {
+                                if (!backend.actionsOpen && backend.resultCount > 0) {
+                                    backend.markKeyEventStart()
+                                    backend.openActions()
+                                    root.focusSearch()
+                                } else if (backend.actionsOpen) {
+                                    backend.closeActions()
+                                    root.focusSearch()
+                                }
+                            }
+                        }
+
+                        Text {
+                            id: headerBadgeText
+                            anchors.centerIn: parent
+                            text: backend.actionsOpen ? "esc" : "^K"
+                            textFormat: Text.PlainText
+                            color: headerBadgeHover.hovered ? theme.foregroundBright : theme.muted
+                            font.family: theme.monoFontFamily
                             font.pixelSize: 11
+                            font.weight: Font.Medium
                         }
                     }
                 }
             }
 
-            // Results or Contextual Actions
+            // Whisper hairline below search header
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 1
+                color: theme.borderSubtle
+            }
+
+            // ── Status / Warning Banner (muted warm tone, zero harsh box) ──
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.max(32, bannerRow.implicitHeight + 10)
+                visible: backend.statusBanner.length > 0
+                color: theme.warningSoft
+
+                RowLayout {
+                    id: bannerRow
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.leftMargin: 18
+                    anchors.rightMargin: 16
+                    spacing: 8
+
+                    Text {
+                        text: "\u{F0026}"
+                        textFormat: Text.PlainText
+                        color: theme.warning
+                        font.family: theme.monoFontFamily
+                        font.pixelSize: 13
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        text: backend.statusBanner
+                        textFormat: Text.PlainText
+                        color: theme.foreground
+                        font.family: theme.uiFontFamily
+                        font.pixelSize: 12
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                    }
+                }
+
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: 1
+                    color: theme.warningBorder
+                }
+            }
+
+            // ── Body: Clean Single-Line Monochrome Rows or Action Panel ──
             Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
 
-                ColumnLayout {
+                // Main Results View
+                Item {
                     anchors.fill: parent
-                    spacing: 4
                     visible: !backend.actionsOpen
 
                     ListView {
                         id: resultList
                         objectName: "resultList"
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
+                        anchors.fill: parent
+                        anchors.topMargin: 6
+                        anchors.bottomMargin: 6
                         clip: true
-                        spacing: 3
                         model: backend.results
                         currentIndex: backend.selectedIndex
                         boundsBehavior: Flickable.StopAtBounds
+                        highlightMoveDuration: 0
+                        highlightResizeDuration: 0
+                        visible: backend.resultCount > 0
 
-                        delegate: Rectangle {
+                        delegate: Item {
+                            id: rowWrap
                             required property int index
                             required property var modelData
                             readonly property bool isSelected: index === backend.selectedIndex
+                            readonly property bool hasGroup: modelData.showGroup === true
+                            readonly property bool showGroupRule: hasGroup && index > 0 && modelData.groupLabel === "SYSTEM"
+                            readonly property int headerHeight: hasGroup ? (index === 0 ? 22 : (showGroupRule ? 28 : 24)) : 0
 
                             width: resultList.width
-                            height: 46
-                            radius: Math.max(0, Math.min(8, card.radius > 0 ? 8 : 0))
-                            color: isSelected
-                                   ? theme.selection
-                                   : (rowHover.hovered ? tint(theme.selection, 0.5) : "transparent")
-                            border.width: isSelected ? 1 : 0
-                            border.color: tint(theme.accent, 0.45)
+                            height: headerHeight + 38
 
-                            HoverHandler { id: rowHover }
-                            TapHandler {
-                                onTapped: backend.activateIndex(index)
+                            // Whisper horizontal divider separating primary context from system/files
+                            Rectangle {
+                                visible: rowWrap.showGroupRule
+                                x: 0
+                                y: 3
+                                width: rowWrap.width
+                                height: 1
+                                color: theme.borderSubtle
                             }
 
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 10
-                                anchors.rightMargin: 12
-                                spacing: 11
+                            // Quiet section header row (matches RECENT / ACTIONS + right action link)
+                            Item {
+                                visible: rowWrap.hasGroup
+                                x: 18
+                                y: rowWrap.showGroupRule ? 10 : (rowWrap.index === 0 ? 4 : 6)
+                                width: rowWrap.width - 36
+                                height: 14
 
-                                Rectangle {
-                                    Layout.preferredWidth: 44
-                                    Layout.preferredHeight: 24
-                                    radius: Math.max(0, Math.min(5, card.radius > 0 ? 5 : 0))
-                                    color: tint(root.badgeColor(modelData.kind), 0.16)
+                                Text {
+                                    anchors.left: parent.left
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: rowWrap.modelData.groupLabel
+                                    textFormat: Text.PlainText
+                                    color: theme.dim
+                                    font.family: theme.uiFontFamily
+                                    font.pixelSize: 10
+                                    font.weight: Font.Medium
+                                    font.letterSpacing: 0.7
+                                }
 
+                                Text {
+                                    visible: rowWrap.index === 0 && backend.query.length > 0
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "Clear"
+                                    textFormat: Text.PlainText
+                                    color: clearSectionHover.hovered ? theme.foregroundBright : theme.dim
+                                    font.family: theme.uiFontFamily
+                                    font.pixelSize: 10
+                                    font.weight: Font.Medium
+
+                                    HoverHandler {
+                                        id: clearSectionHover
+                                        cursorShape: Qt.PointingHandCursor
+                                    }
+                                    TapHandler {
+                                        onTapped: {
+                                            backend.markKeyEventStart()
+                                            backend.clearActiveQuery()
+                                            root.focusSearch()
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Floating tonal row highlight (pure velvet luminance lift, no loud borders)
+                            Rectangle {
+                                id: rowSurface
+                                x: 8
+                                y: rowWrap.headerHeight
+                                width: rowWrap.width - 16
+                                height: 38
+                                radius: root.rowRadius
+                                color: rowWrap.isSelected
+                                       ? theme.selection
+                                       : (rowHover.hovered ? theme.selectionHover : "transparent")
+                                border.width: rowWrap.isSelected ? 1 : 0
+                                border.color: theme.borderSubtle
+
+                                HoverHandler {
+                                    id: rowHover
+                                    cursorShape: Qt.PointingHandCursor
+                                }
+                                TapHandler {
+                                    onTapped: backend.activateIndex(rowWrap.index)
+                                }
+
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 10
+                                    anchors.rightMargin: 10
+                                    spacing: 11
+
+                                    // Naked monochrome outline icon (no square box!)
                                     Text {
-                                        anchors.centerIn: parent
-                                        text: modelData.badge
-                                        color: root.badgeColor(modelData.kind)
+                                        Layout.preferredWidth: 18
+                                        horizontalAlignment: Text.AlignHCenter
+                                        Layout.alignment: Qt.AlignVCenter
+                                        text: rowWrap.modelData.icon
+                                        textFormat: Text.PlainText
+                                        color: rowWrap.isSelected ? theme.foregroundBright : theme.muted
+                                        font.family: theme.monoFontFamily
+                                        font.pixelSize: 15
+                                    }
+
+                                    // Primary title + calm inline context clue (single clean line)
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        Layout.alignment: Qt.AlignVCenter
+                                        spacing: 7
+
+                                        Text {
+                                            Layout.maximumWidth: 260
+                                            text: rowWrap.modelData.primaryTitle
+                                            textFormat: Text.PlainText
+                                            color: rowWrap.isSelected ? theme.foregroundBright : theme.foreground
+                                            font.family: theme.uiFontFamily
+                                            font.pixelSize: 13
+                                            font.weight: rowWrap.isSelected ? Font.Medium : Font.Normal
+                                            elide: Text.ElideRight
+                                        }
+
+                                        Text {
+                                            visible: rowWrap.modelData.titleTag.length > 0
+                                            Layout.maximumWidth: 170
+                                            text: rowWrap.modelData.titleTag
+                                            textFormat: Text.PlainText
+                                            color: rowWrap.isSelected ? theme.foreground : theme.muted
+                                            font.family: theme.monoFontFamily
+                                            font.pixelSize: 11
+                                            elide: Text.ElideMiddle
+                                        }
+
+                                        Text {
+                                            visible: rowWrap.modelData.ambiguous === true
+                                            text: "multiple"
+                                            textFormat: Text.PlainText
+                                            color: theme.warning
+                                            font.family: theme.uiFontFamily
+                                            font.pixelSize: 11
+                                        }
+
+                                        Text {
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: 0
+                                            text: rowWrap.modelData.detail
+                                            textFormat: Text.PlainText
+                                            color: theme.dim
+                                            font.family: theme.uiFontFamily
+                                            font.pixelSize: 12
+                                            elide: Text.ElideMiddle
+                                        }
+                                    }
+
+                                    // Quiet workspace label when present (always readable, zero clutter)
+                                    Text {
+                                        visible: rowWrap.modelData.workspaceLabel.length > 0
+                                        Layout.alignment: Qt.AlignVCenter
+                                        text: rowWrap.modelData.workspaceLabel
+                                        textFormat: Text.PlainText
+                                        color: rowWrap.isSelected ? theme.muted : theme.dim
+                                        font.family: theme.monoFontFamily
                                         font.pixelSize: 10
-                                        font.weight: Font.DemiBold
-                                    }
-                                }
-
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 1
-
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: modelData.title
-                                        color: theme.foreground
-                                        font.pixelSize: 14
-                                        font.weight: isSelected ? Font.DemiBold : Font.Medium
-                                        elide: Text.ElideRight
                                     }
 
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: modelData.subtitle
-                                        color: isSelected ? tint(theme.foreground, 0.72) : theme.muted
-                                        font.pixelSize: 12
-                                        elide: Text.ElideRight
+                                    // Soft rounded action pill on selected row ("Jump to..." style)
+                                    Rectangle {
+                                        visible: rowWrap.isSelected && rowWrap.modelData.verb.length > 0
+                                        Layout.alignment: Qt.AlignVCenter
+                                        radius: root.pillRadius
+                                        color: theme.pill
+                                        border.color: theme.pillBorder
+                                        border.width: 1
+                                        implicitWidth: verbLabel.implicitWidth + 16
+                                        implicitHeight: 22
+
+                                        Text {
+                                            id: verbLabel
+                                            anchors.centerIn: parent
+                                            text: rowWrap.modelData.verb === "Focus"
+                                                  ? "Jump to"
+                                                  : rowWrap.modelData.verb
+                                            textFormat: Text.PlainText
+                                            color: theme.foregroundBright
+                                            font.family: theme.uiFontFamily
+                                            font.pixelSize: 11
+                                            font.weight: Font.Medium
+                                        }
                                     }
-                                }
 
-                                Rectangle {
-                                    visible: modelData.verb.length > 0
-                                    radius: Math.max(0, Math.min(5, card.radius > 0 ? 5 : 0))
-                                    color: isSelected ? tint(theme.accent, 0.18) : "transparent"
-                                    implicitWidth: verbText.implicitWidth + 14
-                                    implicitHeight: verbText.implicitHeight + 6
-
+                                    // Whisper chevron on unselected rows
                                     Text {
-                                        id: verbText
-                                        anchors.centerIn: parent
-                                        text: modelData.verb
-                                        color: isSelected ? theme.accent : theme.muted
-                                        font.pixelSize: 11
-                                        font.weight: Font.Medium
+                                        visible: !rowWrap.isSelected
+                                        Layout.preferredWidth: 14
+                                        horizontalAlignment: Text.AlignRight
+                                        Layout.alignment: Qt.AlignVCenter
+                                        text: "\u{F0142}"
+                                        textFormat: Text.PlainText
+                                        color: theme.dim
+                                        font.family: theme.monoFontFamily
+                                        font.pixelSize: 13
                                     }
                                 }
                             }
                         }
                     }
 
-                    Text {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
+                    // Minimalist 3px scroll thumb (only when genuinely overflowing)
+                    Rectangle {
+                        visible: resultList.contentHeight > resultList.height + 2
+                        anchors.right: parent.right
+                        anchors.rightMargin: 3
+                        y: resultList.visibleArea.yPosition * resultList.height + 6
+                        width: 3
+                        height: Math.max(24, resultList.visibleArea.heightRatio * resultList.height - 12)
+                        radius: 2
+                        color: theme.dim
+                        opacity: 0.45
+                    }
+
+                    // Calm monochrome empty state
+                    ColumnLayout {
+                        anchors.centerIn: parent
+                        width: parent.width - 64
                         visible: backend.resultCount === 0
-                        text: "No matching entries for \"" + backend.query + "\""
-                        color: theme.muted
-                        font.pixelSize: 14
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
+                        spacing: 6
+
+                        Text {
+                            Layout.alignment: Qt.AlignHCenter
+                            text: backend.windowsAvailable ? "\u{F0349}" : "\u{F0026}"
+                            textFormat: Text.PlainText
+                            color: backend.windowsAvailable ? theme.dim : theme.warning
+                            font.family: theme.monoFontFamily
+                            font.pixelSize: 26
+                        }
+
+                        Text {
+                            Layout.alignment: Qt.AlignHCenter
+                            Layout.fillWidth: true
+                            horizontalAlignment: Text.AlignHCenter
+                            text: backend.emptyMessage
+                            textFormat: Text.PlainText
+                            color: theme.foreground
+                            font.family: theme.uiFontFamily
+                            font.pixelSize: 14
+                            font.weight: Font.Medium
+                            elide: Text.ElideMiddle
+                        }
+
+                        Text {
+                            Layout.alignment: Qt.AlignHCenter
+                            text: backend.windowsAvailable
+                                  ? "Try a shorter keyword or press Ctrl+U to clear"
+                                  : "Installed applications and system controls remain available"
+                            textFormat: Text.PlainText
+                            color: theme.dim
+                            font.family: theme.uiFontFamily
+                            font.pixelSize: 12
+                        }
                     }
                 }
 
+                // Contextual Action Panel (Ctrl+K) — matches main list visual calm
                 ColumnLayout {
                     anchors.fill: parent
-                    spacing: 6
+                    anchors.topMargin: 8
+                    anchors.bottomMargin: 6
+                    spacing: 4
                     visible: backend.actionsOpen
 
-                    Text {
+                    RowLayout {
                         Layout.fillWidth: true
-                        Layout.leftMargin: 8
-                        text: "ACTIONS FOR  " + backend.selectedEntryTitle
-                        color: theme.accent
-                        font.pixelSize: 11
-                        font.weight: Font.DemiBold
-                        elide: Text.ElideRight
+                        Layout.leftMargin: 18
+                        Layout.rightMargin: 18
+                        Layout.topMargin: 2
+                        Layout.bottomMargin: 2
+
+                        Text {
+                            text: "ACTIONS"
+                            textFormat: Text.PlainText
+                            color: theme.dim
+                            font.family: theme.uiFontFamily
+                            font.pixelSize: 10
+                            font.weight: Font.Medium
+                            font.letterSpacing: 0.7
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        Text {
+                            visible: backend.selectedEntryWorkspace.length > 0
+                            text: backend.selectedEntryWorkspace
+                            textFormat: Text.PlainText
+                            color: theme.dim
+                            font.family: theme.monoFontFamily
+                            font.pixelSize: 10
+                        }
                     }
 
                     ListView {
@@ -322,174 +697,261 @@ Window {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         clip: true
-                        spacing: 3
+                        spacing: 2
                         model: backend.currentActions
                         currentIndex: backend.actionSelectedIndex
                         boundsBehavior: Flickable.StopAtBounds
+                        highlightMoveDuration: 0
+                        highlightResizeDuration: 0
+                        visible: backend.actionCount > 0
 
-                        delegate: Rectangle {
+                        delegate: Item {
+                            id: actWrap
                             required property int index
                             required property var modelData
                             readonly property bool isSelected: index === backend.actionSelectedIndex
 
                             width: actionList.width
-                            height: 44
-                            radius: Math.max(0, Math.min(8, card.radius > 0 ? 8 : 0))
-                            color: isSelected
-                                   ? theme.selection
-                                   : (actHover.hovered ? tint(theme.selection, 0.5) : "transparent")
-                            border.width: isSelected ? 1 : 0
-                            border.color: tint(theme.accent, 0.65)
+                            height: 40
 
-                            HoverHandler { id: actHover }
-                            TapHandler {
-                                onTapped: backend.activateIndex(index)
-                            }
+                            Rectangle {
+                                x: 8
+                                y: 0
+                                width: actWrap.width - 16
+                                height: 40
+                                radius: root.rowRadius
+                                color: actWrap.isSelected
+                                       ? theme.selection
+                                       : (actHover.hovered ? theme.selectionHover : "transparent")
+                                border.width: actWrap.isSelected ? 1 : 0
+                                border.color: theme.borderSubtle
 
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 12
-                                anchors.rightMargin: 12
-                                spacing: 10
-
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 1
-
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: modelData.title
-                                        color: theme.foreground
-                                        font.pixelSize: 13
-                                        font.weight: isSelected ? Font.DemiBold : Font.Medium
-                                        elide: Text.ElideRight
-                                    }
-
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: modelData.detail
-                                        color: theme.muted
-                                        font.pixelSize: 11
-                                        elide: Text.ElideRight
-                                    }
+                                HoverHandler {
+                                    id: actHover
+                                    cursorShape: Qt.PointingHandCursor
+                                }
+                                TapHandler {
+                                    onTapped: backend.activateIndex(actWrap.index)
                                 }
 
-                                Rectangle {
-                                    color: tint(theme.accent, 0.16)
-                                    radius: Math.max(0, Math.min(4, card.radius > 0 ? 4 : 0))
-                                    implicitWidth: scLabel.implicitWidth + 12
-                                    implicitHeight: scLabel.implicitHeight + 4
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 10
+                                    anchors.rightMargin: 10
+                                    spacing: 11
 
+                                    // Naked monochrome outline glyph
                                     Text {
-                                        id: scLabel
-                                        anchors.centerIn: parent
-                                        text: modelData.shortcut
-                                        color: theme.accent
-                                        font.family: "monospace"
-                                        font.pixelSize: 11
+                                        Layout.preferredWidth: 18
+                                        horizontalAlignment: Text.AlignHCenter
+                                        Layout.alignment: Qt.AlignVCenter
+                                        text: actWrap.modelData.icon
+                                        textFormat: Text.PlainText
+                                        color: actWrap.isSelected ? theme.foregroundBright : theme.muted
+                                        font.family: theme.monoFontFamily
+                                        font.pixelSize: 15
+                                    }
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        Layout.alignment: Qt.AlignVCenter
+                                        spacing: 8
+
+                                        Text {
+                                            text: actWrap.modelData.title
+                                            textFormat: Text.PlainText
+                                            color: actWrap.isSelected ? theme.foregroundBright : theme.foreground
+                                            font.family: theme.uiFontFamily
+                                            font.pixelSize: 13
+                                            font.weight: actWrap.isSelected ? Font.Medium : Font.Normal
+                                            elide: Text.ElideRight
+                                        }
+
+                                        Text {
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: 0
+                                            text: actWrap.modelData.detail
+                                            textFormat: Text.PlainText
+                                            color: theme.dim
+                                            font.family: theme.uiFontFamily
+                                            font.pixelSize: 12
+                                            elide: Text.ElideMiddle
+                                        }
+                                    }
+
+                                    KeyCap {
+                                        visible: actWrap.modelData.shortcut.length > 0
+                                        label: actWrap.modelData.shortcut
+                                        lifted: actWrap.isSelected
                                     }
                                 }
                             }
                         }
                     }
 
-                    Text {
+                    // Calm action empty state
+                    ColumnLayout {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         visible: backend.actionCount === 0
-                        text: "No matching actions"
-                        color: theme.muted
-                        font.pixelSize: 13
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
+                        spacing: 4
+
+                        Item { Layout.fillHeight: true }
+
+                        Text {
+                            Layout.alignment: Qt.AlignHCenter
+                            text: "No matching actions"
+                            textFormat: Text.PlainText
+                            color: theme.foreground
+                            font.family: theme.uiFontFamily
+                            font.pixelSize: 13
+                            font.weight: Font.Medium
+                        }
+
+                        Text {
+                            Layout.alignment: Qt.AlignHCenter
+                            text: "Press esc to return to results"
+                            textFormat: Text.PlainText
+                            color: theme.dim
+                            font.family: theme.uiFontFamily
+                            font.pixelSize: 12
+                        }
+
+                        Item { Layout.fillHeight: true }
                     }
                 }
             }
 
-            // Divider
+            // Whisper hairline above footer
             Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 1
-                color: theme.border
+                color: theme.borderSubtle
             }
 
-            // Footer hints
-            RowLayout {
+            // ── Calm Monochrome Keycap Footer (inspired by reference bar) ──
+            Item {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 24
-                spacing: 12
+                Layout.preferredHeight: 42
 
                 RowLayout {
-                    spacing: 10
+                    anchors.fill: parent
+                    anchors.leftMargin: 16
+                    anchors.rightMargin: 16
+                    spacing: 14
 
+                    // ↑ ↓ navigate
                     RowLayout {
+                        visible: backend.actionsOpen ? backend.actionCount > 1 : backend.resultCount > 1
                         spacing: 5
-                        Rectangle {
-                            color: theme.surface
-                            border.color: theme.border
-                            border.width: 1
-                            radius: Math.max(0, Math.min(4, card.radius > 0 ? 4 : 0))
-                            implicitWidth: kNav.implicitWidth + 10
-                            implicitHeight: kNav.implicitHeight + 4
-                            Text { id: kNav; anchors.centerIn: parent; text: "↑↓"; color: theme.foreground; font.family: "monospace"; font.pixelSize: 11 }
+
+                        KeyCap { label: "↑" }
+                        KeyCap { label: "↓" }
+                        Text {
+                            text: "navigate"
+                            textFormat: Text.PlainText
+                            color: theme.dim
+                            font.family: theme.uiFontFamily
+                            font.pixelSize: 12
+                            leftPadding: 2
                         }
-                        Text { text: "Select"; color: theme.muted; font.pixelSize: 11 }
+                    }
+
+                    // ↵ open / focus / run
+                    RowLayout {
+                        visible: backend.actionsOpen ? backend.actionCount > 0 : backend.resultCount > 0
+                        spacing: 6
+
+                        KeyCap { label: "\u{F0311}" }
+                        Text {
+                            text: root.primaryVerbLabel()
+                            textFormat: Text.PlainText
+                            color: theme.dim
+                            font.family: theme.uiFontFamily
+                            font.pixelSize: 12
+                        }
+                    }
+
+                    // esc close / back
+                    RowLayout {
+                        spacing: 6
+
+                        KeyCap { label: "esc" }
+                        Text {
+                            text: backend.actionsOpen ? "back" : "close"
+                            textFormat: Text.PlainText
+                            color: theme.dim
+                            font.family: theme.uiFontFamily
+                            font.pixelSize: 12
+                        }
+                    }
+
+                    // ^K actions (main mode) or ← parent (action mode)
+                    RowLayout {
+                        visible: !backend.actionsOpen && backend.resultCount > 0
+                        spacing: 6
+
+                        HoverHandler {
+                            id: actionsHintHover
+                            cursorShape: Qt.PointingHandCursor
+                        }
+                        TapHandler {
+                            onTapped: {
+                                backend.markKeyEventStart()
+                                backend.openActions()
+                                root.focusSearch()
+                            }
+                        }
+
+                        KeyCap { label: "^K" }
+                        Text {
+                            text: "actions"
+                            textFormat: Text.PlainText
+                            color: actionsHintHover.hovered ? theme.foregroundBright : theme.dim
+                            font.family: theme.uiFontFamily
+                            font.pixelSize: 12
+                        }
                     }
 
                     RowLayout {
-                        spacing: 5
-                        Rectangle {
-                            color: theme.surface
-                            border.color: theme.border
-                            border.width: 1
-                            radius: Math.max(0, Math.min(4, card.radius > 0 ? 4 : 0))
-                            implicitWidth: kEnt.implicitWidth + 10
-                            implicitHeight: kEnt.implicitHeight + 4
-                            Text { id: kEnt; anchors.centerIn: parent; text: "Enter"; color: theme.foreground; font.family: "monospace"; font.pixelSize: 11 }
+                        visible: backend.actionsOpen
+                        spacing: 6
+
+                        HoverHandler {
+                            id: parentHintHover
+                            cursorShape: Qt.PointingHandCursor
                         }
-                        Text { text: backend.actionsOpen ? "Run" : "Open"; color: theme.muted; font.pixelSize: 11 }
+                        TapHandler {
+                            onTapped: {
+                                backend.closeActions()
+                                root.focusSearch()
+                            }
+                        }
+
+                        KeyCap { label: "←" }
+                        Text {
+                            text: "parent"
+                            textFormat: Text.PlainText
+                            color: parentHintHover.hovered ? theme.foregroundBright : theme.dim
+                            font.family: theme.uiFontFamily
+                            font.pixelSize: 12
+                        }
                     }
 
-                    RowLayout {
-                        spacing: 5
-                        visible: !backend.actionsOpen
-                        Rectangle {
-                            color: theme.surface
-                            border.color: theme.border
-                            border.width: 1
-                            radius: Math.max(0, Math.min(4, card.radius > 0 ? 4 : 0))
-                            implicitWidth: kAct.implicitWidth + 10
-                            implicitHeight: kAct.implicitHeight + 4
-                            Text { id: kAct; anchors.centerIn: parent; text: "Ctrl+K"; color: theme.foreground; font.family: "monospace"; font.pixelSize: 11 }
-                        }
-                        Text { text: "Actions"; color: theme.muted; font.pixelSize: 11 }
+                    Item { Layout.fillWidth: true }
+
+                    // Quiet transient status feedback on right edge
+                    Text {
+                        visible: backend.lastStatus.length > 0
+                        Layout.maximumWidth: 220
+                        text: backend.lastStatus
+                        textFormat: Text.PlainText
+                        color: theme.muted
+                        font.family: theme.uiFontFamily
+                        font.pixelSize: 11
+                        elide: Text.ElideRight
                     }
-
-                    RowLayout {
-                        spacing: 5
-                        Rectangle {
-                            color: theme.surface
-                            border.color: theme.border
-                            border.width: 1
-                            radius: Math.max(0, Math.min(4, card.radius > 0 ? 4 : 0))
-                            implicitWidth: kEsc.implicitWidth + 10
-                            implicitHeight: kEsc.implicitHeight + 4
-                            Text { id: kEsc; anchors.centerIn: parent; text: "Esc"; color: theme.foreground; font.family: "monospace"; font.pixelSize: 11 }
-                        }
-                        Text { text: backend.actionsOpen ? "Back" : "Close"; color: theme.muted; font.pixelSize: 11 }
-                    }
-                }
-
-                Item { Layout.fillWidth: true }
-
-                Text {
-                    text: backend.lastStatus.length > 0
-                          ? backend.lastStatus
-                          : ("M0 · " + backend.backendName + " · " + (backend.layerShell ? "layer-shell" : "toplevel"))
-                    color: theme.muted
-                    font.family: "monospace"
-                    font.pixelSize: 11
-                    elide: Text.ElideLeft
                 }
             }
         }

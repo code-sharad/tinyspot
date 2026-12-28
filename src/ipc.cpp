@@ -55,11 +55,23 @@ bool IpcServer::start(QString *errorOut) {
 }
 
 void IpcServer::onNewConnection() {
+    constexpr qint64 kMaxMessageBytes = 4096;
     while (QLocalSocket *sock = m_server.nextPendingConnection()) {
         connect(sock, &QLocalSocket::readyRead, sock, [this, sock]() {
-            const QByteArray data = sock->readAll();
-            const qsizetype nl = data.indexOf('\n');
-            const QByteArray line = (nl >= 0 ? data.left(nl) : data).trimmed();
+            if (sock->property("handled").toBool())
+                return;
+            QByteArray buf = sock->property("buf").toByteArray();
+            buf.append(sock->read(kMaxMessageBytes + 1 - buf.size()));
+            if (buf.size() > kMaxMessageBytes) {
+                sock->setProperty("handled", true);
+                sock->write("error message_too_large\n");
+                sock->flush();
+                sock->disconnectFromServer();
+                return;
+            }
+            const qsizetype nl = buf.indexOf('\n');
+            const QByteArray line = (nl >= 0 ? buf.left(nl) : buf).trimmed();
+            sock->setProperty("handled", true);
             const QString cmd = QString::fromUtf8(line);
             const QString reply = m_handler ? m_handler(cmd) : QStringLiteral("error no_handler");
             sock->write(reply.toUtf8());

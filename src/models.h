@@ -1,0 +1,82 @@
+#pragma once
+
+#include <QString>
+#include <QStringList>
+#include <QVector>
+
+struct ItemAction {
+    QString id;
+    QString title;
+    QString detail;
+    QString shortcut;
+    QString targetAddress;
+    QString targetPath;
+};
+
+struct Entry {
+    QString id;
+    QString kind;          // WORKTREE, WINDOW, TERMINAL, APP, OMARCHY, FILE, LAUNCHER
+    QString badge;         // WT, WIN, TERM, APP, SYS, FILE, CFG
+    QString title;
+    QString subtitle;
+    QString verb;          // Focus, Launch, Open, Toggle, Switch
+    QString keywords;
+    QString appId;         // desktop entry id if applicable
+    QString windowAddress; // normalized live Hyprland address ("0x...") if window-backed
+    QString canonicalPath; // canonical worktree directory if worktree-backed
+    int workspaceId = 0;
+    bool stale = false;
+    bool ambiguous = false;
+    int sourcePriority = 0; // higher prefers live windows/worktrees over generic launches
+    QVector<ItemAction> actions;
+};
+
+struct DesktopApp {
+    QString id;          // desktop ID without ".desktop" (e.g. "chromium" or "sub.app")
+    QString desktopFile; // absolute path to .desktop file
+    QString name;
+    QString genericName;
+    QString comment;
+    QStringList keywords;
+    QString execRaw;
+    QString program;
+    QStringList args;
+    QString icon;
+    QString wmClass;
+    QString workingPath;
+    bool terminal = false;
+};
+
+struct HyprlandWindow {
+    QString address; // normalized lowercase "0x..."
+    QString windowClass;
+    QString initialClass;
+    QString title;
+    QString initialTitle;
+    int workspaceId = 0;
+    QString workspaceName;
+    int monitorId = -1;
+    qint64 pid = 0;
+    int focusHistoryId = 0;
+    bool mapped = true;
+    bool hidden = false;
+    bool fullscreen = false;
+    bool floating = false;
+};
+
+struct WorktreeEntry {
+    QString canonicalPath; // primary key (persisted)
+    QString name;          // display label, e.g. "Atlas" (persisted)
+    QString repoName;      // optional repo label (persisted)
+    QString branch;        // live branch read from .git/HEAD (not persisted)
+    // Session-only live window links (never persisted across logins):
+    QString editorAddress;
+    QString terminalAddress;
+};
+
+struct NightLightState {
+    bool available = false;
+    bool enabled = false;
+    int temperature = 0; // 0 when unknown/null
+    QString error;
+};
