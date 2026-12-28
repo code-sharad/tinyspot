@@ -1,21 +1,31 @@
-# TinySpot
+<p align="center">
+  <img src="docs/assets/tinyspot.svg" width="96" height="96" alt="">
+</p>
 
-[![CI](https://github.com/code-sharad/tinyspot/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/code-sharad/tinyspot/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+<h1 align="center">TinySpot</h1>
 
-A keyboard-first launcher for **Omarchy and Hyprland**. Switch to an open window, find a file or jump to the editor for a specific Git branch.
+<p align="center">A native, keyboard-first launcher for Omarchy and Hyprland.</p>
 
-![TinySpot in dark mode on a blurred blue and violet desktop, showing two Atlas worktrees, open windows and system controls](docs/assets/tinyspot-dark.png)
+<p align="center">
+  <strong><a href="#build-and-run">Install</a> ·
+  <a href="#shortcuts">Shortcuts</a> ·
+  <a href="docs/FEATURES.md">Docs</a> ·
+  <a href="https://github.com/code-sharad/tinyspot/issues/new/choose">Support</a></strong>
+</p>
 
-[Build and run](#build-and-run) · [Shortcuts](#shortcuts) · [Worktrees](#link-a-worktree) · [Privacy](#privacy) · [Contributing](CONTRIBUTING.md)
+<p align="center">
+  <a href="https://github.com/code-sharad/tinyspot/actions/workflows/ci.yml"><img src="https://github.com/code-sharad/tinyspot/actions/workflows/ci.yml/badge.svg?branch=main" alt="Build status"></a>
+  <img src="https://img.shields.io/badge/Linux-Wayland-8bbcff?logo=linux&amp;logoColor=white" alt="Linux · Wayland">
+  <img src="https://img.shields.io/badge/C%2B%2B-20-a5b4fc?logo=cplusplus&amp;logoColor=white" alt="C++20">
+  <img src="https://img.shields.io/badge/Qt-6-86d4a0?logo=qt&amp;logoColor=white" alt="Qt 6">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-f7b989" alt="MIT license"></a>
+</p>
 
-## Pick up where you left off
+![TinySpot showing applications, system actions and open windows over a starry desktop](docs/assets/tinyspot-dark.png)
 
-Have two branches of the same project open? Type `atl` to see both Atlas worktrees, their branches and workspaces. Select `fix-login` and press **Enter** to focus its linked editor. Use **Ctrl+K** to reach the terminal for that same branch.
+TinySpot stays in the background until you need it. Type a few letters to focus an open window, launch an app or find a file. Press **Ctrl+K** to see what else you can do with the selected result.
 
-TinySpot runs as a resident Wayland panel built with C++20, Qt Quick and layer-shell-qt. It can also focus existing apps, open bookmarks, evaluate expressions and run selected Omarchy controls.
-
-**Early development.** Worktree links are manual and last for the session. Automatic discovery, broader desktop testing and Arch packaging are on the [roadmap](docs/ROADMAP.md).
+*The screenshot previews the new interface in development. See the [roadmap](docs/ROADMAP.md).*
 
 ## Build and run
 
@@ -40,9 +50,11 @@ Leave that process running. Click the tray icon or run the following from a seco
 ./build/tinyspot toggle
 ```
 
-For the sample results pictured above, use `./build/tinyspot serve --sample` in place of the live server. Add `--no-tray` to hide the tray icon.
+To explore with sample data, use `./build/tinyspot serve --sample` in place of the live server. Add `--no-tray` to hide the tray icon.
 
-### Bind a shortcut and start at login
+<details>
+<summary><strong>Bind Alt+Space and start at login</strong></summary>
+
 
 On Omarchy installations with Lua configuration, run `realpath build/tinyspot` and substitute its output for the example path in both files.
 
@@ -55,6 +67,8 @@ o.launch_on_start("/absolute/path/to/tinyspot/build/tinyspot serve --start-hidde
 ```
 
 This replaces any existing **Alt+Space** binding, including dictation on some setups. Choose another combination to keep it. **Super+Space** stays available for the Omarchy menu. Reload Hyprland for the binding to take effect. Autostart applies at the next login.
+
+</details>
 
 ## Shortcuts
 
@@ -90,7 +104,9 @@ Change prefixes, indexed folders and browser sources in **Settings**. Under **Ap
 
 ## Link a worktree
 
-With the live server running, register a Git checkout and list your Hyprland windows.
+Working on two branches of Atlas? Type `atl`, select `fix-login` and press **Enter** to focus its editor. Press **Ctrl+K** on the same result to switch to its terminal.
+
+First, register each checkout with the running server and find its window addresses.
 
 ```bash
 ./build/tinyspot register-worktree "$HOME/Work/atlas-fix-login" Atlas
@@ -113,11 +129,16 @@ Registrations persist across restarts. Link the windows again after restarting t
 - Google search is off by default. Enabling it also enables suggestions by default, which send partial queries in Google mode to Google as you type. You can turn suggestions off separately.
 - Settings and worktree registrations live under `~/.config/tinyspot/`. Adaptive ranking records usage in `~/.local/state/tinyspot/usage.json`. Both locations respect XDG overrides.
 
-## Diagnostics and performance
+## Troubleshooting
 
 If the shortcut does nothing, run `./build/tinyspot status` in the same session. If the server is offline, start it with `serve --start-hidden`. Use `refresh` to reload sources, `stats` for timings and `quit` to stop the server.
 
+<details>
+<summary>Memory use and rendering measurements</summary>
+
 A hidden live session with the tray enabled used **29.7 MiB PSS** on the test machine. A separate offscreen sample run measured **0.12 ms median** to Qt's `frameSwapped` signal. That timing is an internal rendering proxy and excludes compositor presentation. See the [measurements and methodology](docs/PERFORMANCE.md).
+
+</details>
 
 ## Project and community
 
