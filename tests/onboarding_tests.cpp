@@ -669,6 +669,69 @@ private slots:
         QVERIFY(!disabled.reducedMotion());
     }
 
+    void xdgAutostartFallbackUnitTests() {
+        const QString spacedExe = QStringLiteral("/opt/Tiny Spot/bin/tinyspot%2");
+        const QString entry = DesktopIntegration::desktopEntry(spacedExe);
+        QVERIFY(entry.startsWith(QStringLiteral("[Desktop Entry]\n")));
+        QVERIFY(entry.contains(QStringLiteral("Name=TinySpot\n")));
+        QVERIFY(entry.contains(QStringLiteral("Exec=\"/opt/Tiny Spot/bin/tinyspot%%2\" serve --start-hidden\n")));
+        QVERIFY(DesktopIntegration::autostartEnabledInDesktopEntry(entry));
+        QVERIFY(!DesktopIntegration::autostartEnabledInDesktopEntry(entry + QStringLiteral("Hidden=true\n")));
+        QVERIFY(!DesktopIntegration::autostartEnabledInDesktopEntry(
+            entry + QStringLiteral("X-GNOME-Autostart-enabled = false\n")));
+        QVERIFY(DesktopIntegration::autostartEnabledInDesktopEntry(
+            entry + QStringLiteral("# Hidden=true\nComment=not Hidden=true\n")));
+        QVERIFY(!DesktopIntegration::autostartEnabledInDesktopEntry(
+            QStringLiteral("[Desktop Entry]\nName=TinySpot\n")));
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        DesktopIntegration integration;
+        integration.setSkipHyprctlForTest(true);
+        integration.setConfigDirForTest(dir.path() + QStringLiteral("/hypr"));
+        const QString desktopPath = dir.path() + QStringLiteral("/autostart/tinyspot.desktop");
+
+        QVERIFY(integration.usingXdgAutostart());
+        QVERIFY(integration.autostartAvailable());
+        QVERIFY(!integration.launchAtLogin());
+
+        // Relative executable paths are rejected without creating a file.
+        integration.setBinaryPathForTest(QStringLiteral("relative/tinyspot"));
+        QVERIFY(!integration.setLaunchAtLogin(true));
+        QVERIFY(!integration.lastError().isEmpty());
+        QVERIFY(!QFileInfo::exists(desktopPath));
+        QVERIFY(!integration.launchAtLogin());
+
+        // Valid path writes an owner-only XDG desktop entry; disable removes it idempotently.
+        integration.setBinaryPathForTest(spacedExe);
+        QVERIFY(integration.setLaunchAtLogin(true));
+        QVERIFY(integration.launchAtLogin());
+        QVERIFY(QFileInfo::exists(desktopPath));
+        QCOMPARE(QString::fromUtf8(readFile(desktopPath)), entry);
+        const QFileDevice::Permissions perms = QFileInfo(desktopPath).permissions();
+        QVERIFY(!(perms & QFileDevice::ReadGroup));
+        QVERIFY(!(perms & QFileDevice::ReadOther));
+        QVERIFY(!(perms & QFileDevice::WriteGroup));
+        QVERIFY(!(perms & QFileDevice::WriteOther));
+
+        integration.refresh();
+        QVERIFY(integration.launchAtLogin());
+
+        QVERIFY(integration.setLaunchAtLogin(false));
+        QVERIFY(!integration.launchAtLogin());
+        QVERIFY(!QFileInfo::exists(desktopPath));
+        QVERIFY(integration.setLaunchAtLogin(false)); // idempotent
+
+        // When autostart.lua exists, it is the single source of truth (never creates .desktop).
+        writeFile(dir.path() + QStringLiteral("/hypr/autostart.lua"), kAutostart);
+        integration.refresh();
+        QVERIFY(!integration.usingXdgAutostart());
+        QVERIFY(integration.launchAtLogin());
+        QVERIFY(integration.setLaunchAtLogin(false));
+        QVERIFY(integration.setLaunchAtLogin(true));
+        QVERIFY(!QFileInfo::exists(desktopPath));
+    }
+
     void settingsLaunchAtLoginFlow() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
@@ -695,6 +758,7 @@ private slots:
         QVERIFY(QTest::qWaitForWindowExposed(win));
 
         QVERIFY(backend.desktopIntegration()->autostartAvailable());
+        QVERIFY(!backend.desktopIntegration()->usingXdgAutostart());
         QVERIFY(backend.desktopIntegration()->launchAtLogin());
 
         backend.openSettings();
@@ -712,11 +776,13 @@ private slots:
 
         // Single click disables launch at login and writes the opt-out marker.
         const QString autostartPath = dir.path() + QStringLiteral("/hypr/autostart.lua");
+        const QString desktopPath = dir.path() + QStringLiteral("/autostart/tinyspot.desktop");
         clickItem(win, loginRow);
         QTRY_VERIFY(!backend.desktopIntegration()->launchAtLogin());
         QTRY_VERIFY(!loginRow->property("checked").toBool());
         QVERIFY(QString::fromUtf8(readFile(autostartPath))
                     .contains(QStringLiteral("TinySpot launch at login disabled")));
+        QVERIFY(!QFileInfo::exists(desktopPath));
 
         // Keyboard Space toggles it back on once and clears the opt-out marker.
         loginRow->forceActiveFocus();
@@ -727,30 +793,46 @@ private slots:
         QVERIFY(!QString::fromUtf8(readFile(autostartPath))
                      .contains(QStringLiteral("TinySpot launch at login disabled")));
 
-        // Removing autostart.lua before refresh triggers an inline error without flipping state.
+        // Removing autostart.lua switches to the XDG .desktop fallback.
         QVERIFY(QFile::remove(autostartPath));
+        backend.desktopIntegration()->refresh();
+        QVERIFY(backend.desktopIntegration()->available());
+        QVERIFY(backend.desktopIntegration()->autostartAvailable());
+        QVERIFY(backend.desktopIntegration()->usingXdgAutostart());
+        QVERIFY(!backend.desktopIntegration()->launchAtLogin());
+        QTRY_VERIFY(loginRow->property("interactiveToggle").toBool());
+        QVERIFY(loginRow->property("description").toString().contains(QStringLiteral("tinyspot.desktop")));
+
+        // Invalid executable path surfaces an inline error without flipping state.
+        backend.desktopIntegration()->setBinaryPathForTest(QStringLiteral("relative/tinyspot"));
         clickItem(win, loginRow);
-        QTRY_VERIFY(backend.desktopIntegration()->launchAtLogin());
-        QTRY_VERIFY(loginRow->property("checked").toBool());
+        QVERIFY(!backend.desktopIntegration()->launchAtLogin());
+        QTRY_VERIFY(!loginRow->property("checked").toBool());
         auto *errorItem = findVisualItem(win, QStringLiteral("settingsLaunchAtLoginError"));
         QVERIFY(errorItem != nullptr);
         QTRY_VERIFY(errorItem->isVisible());
-        QVERIFY(errorItem->property("text").toString().contains(QStringLiteral("autostart.lua")));
+        QVERIFY(errorItem->property("text").toString().contains(QStringLiteral("executable")));
 
-        // Refreshing with only bindings.lua present marks autostart unavailable and disables toggling.
-        backend.desktopIntegration()->refresh();
-        QVERIFY(backend.desktopIntegration()->available());
-        QVERIFY(!backend.desktopIntegration()->autostartAvailable());
-        QTRY_VERIFY(!loginRow->property("interactiveToggle").toBool());
-        QVERIFY(loginRow->property("description").toString().contains(QStringLiteral("autostart.lua")));
+        // Valid path creates tinyspot.desktop and clears the inline error.
+        backend.desktopIntegration()->setBinaryPathForTest(QStringLiteral("/opt/tinyspot-test/tinyspot"));
+        clickItem(win, loginRow);
+        QTRY_VERIFY(backend.desktopIntegration()->launchAtLogin());
+        QTRY_VERIFY(loginRow->property("checked").toBool());
+        QTRY_VERIFY(!errorItem->isVisible());
+        QVERIFY(QFileInfo::exists(desktopPath));
 
-        // Restoring autostart.lua and switching back to General refreshes availability and state.
+        // Toggling off removes tinyspot.desktop.
+        clickItem(win, loginRow);
+        QTRY_VERIFY(!backend.desktopIntegration()->launchAtLogin());
+        QVERIFY(!QFileInfo::exists(desktopPath));
+
+        // Restoring autostart.lua and switching back to General returns to Lua mode.
         writeFile(autostartPath, R"(o.launch_on_start("waybar")
 )");
         settingsView->setProperty("activeTab", 0);
         QCoreApplication::processEvents();
         settingsView->setProperty("activeTab", 2);
-        QTRY_VERIFY(backend.desktopIntegration()->autostartAvailable());
+        QTRY_VERIFY(!backend.desktopIntegration()->usingXdgAutostart());
         QTRY_VERIFY(!backend.desktopIntegration()->launchAtLogin());
         QTRY_VERIFY(loginRow->property("interactiveToggle").toBool());
         QCOMPARE(g_qmlWarnings, 0);

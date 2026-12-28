@@ -4,10 +4,11 @@
 #include <QString>
 #include <QStringList>
 
-// Manages the Omarchy Lua Hyprland configuration that TinySpot-owned setup
-// touches: the TinySpot shortcut line in hypr/bindings.lua and launch-at-login
-// in hypr/autostart.lua. Only TinySpot-managed lines are edited; conflicts
-// with other bindings are reported instead of overwritten.
+// Manages per-user desktop setup owned by TinySpot: the TinySpot shortcut line
+// in hypr/bindings.lua and launch-at-login in hypr/autostart.lua (falling back
+// to $XDG_CONFIG_HOME/autostart/tinyspot.desktop when autostart.lua is absent).
+// Only TinySpot-managed lines/files are edited; conflicts with other bindings
+// are reported instead of overwritten.
 class DesktopIntegration : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString shortcut READ shortcut NOTIFY shortcutChanged)
@@ -15,6 +16,7 @@ class DesktopIntegration : public QObject {
     Q_PROPERTY(bool launchAtLogin READ launchAtLogin NOTIFY launchAtLoginChanged)
     Q_PROPERTY(bool available READ available NOTIFY availableChanged)
     Q_PROPERTY(bool autostartAvailable READ autostartAvailable NOTIFY autostartAvailableChanged)
+    Q_PROPERTY(bool usingXdgAutostart READ usingXdgAutostart NOTIFY usingXdgAutostartChanged)
     Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged)
 
 public:
@@ -25,6 +27,7 @@ public:
     bool launchAtLogin() const { return m_launchAtLogin; }
     bool available() const { return m_available; }
     bool autostartAvailable() const { return m_autostartAvailable; }
+    bool usingXdgAutostart() const { return m_usingXdgAutostart; }
     QString lastError() const { return m_lastError; }
 
     void setConfigDirForTest(const QString &dir);
@@ -45,6 +48,8 @@ public:
     static QString ownerFromBindingsLua(const QString &text, const QString &combo);
     static QString ownerFromOmarchyPrint(const QString &output, const QString &combo);
     static bool autostartEnabledInLua(const QString &text);
+    static QString desktopEntry(const QString &executablePath);
+    static bool autostartEnabledInDesktopEntry(const QString &text);
     static QString updateShortcutInLua(const QString &text,
                                        const QString &combo,
                                        const QString &binaryPath,
@@ -61,14 +66,17 @@ signals:
     void launchAtLoginChanged();
     void availableChanged();
     void autostartAvailableChanged();
+    void usingXdgAutostartChanged();
     void lastErrorChanged();
 
 private:
     QString configDir() const;
     QString bindingsPath() const;
     QString autostartPath() const;
+    QString xdgAutostartPath() const;
     QString binaryPath() const;
     bool writeFileAtomic(const QString &path, const QByteArray &data, QString *errorOut = nullptr) const;
+    bool writeXdgAutostart(bool on, QString *errorOut = nullptr) const;
     QString ownerViaOmarchy(const QString &combo) const;
     bool runHyprctl(const QStringList &args, QByteArray *out, QString *errorOut, int timeoutMs = 1500) const;
     bool hyprctlAvailable() const;
@@ -84,5 +92,6 @@ private:
     bool m_launchAtLogin = false;
     bool m_available = false;
     bool m_autostartAvailable = false;
+    bool m_usingXdgAutostart = false;
     QString m_lastError;
 };

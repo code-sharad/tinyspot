@@ -15,6 +15,51 @@
 
 namespace {
 
+QString escapePercent(const QString &arg) {
+    QString out;
+    out.reserve(arg.size());
+    for (QChar ch : arg) {
+        if (ch == QLatin1Char('%'))
+            out += QStringLiteral("%%");
+        else
+            out += ch;
+    }
+    return out;
+}
+
+bool isValidExecutablePath(const QString &path) {
+    return !path.isEmpty() && QDir::isAbsolutePath(path) &&
+           !path.contains(QLatin1Char('\n')) && !path.contains(QLatin1Char('\r'));
+}
+
+// Desktop Entry Exec= quoting: leave plain paths unquoted, quote when reserved chars appear.
+QString quoteDesktopExecArg(const QString &arg) {
+    const QString escaped = escapePercent(arg);
+    const QString reserved = QStringLiteral(" \t\n\"'\\><~|&;$*?#()`");
+    bool needsQuotes = false;
+    for (QChar ch : escaped) {
+        if (reserved.contains(ch)) {
+            needsQuotes = true;
+            break;
+        }
+    }
+    if (!needsQuotes)
+        return escaped;
+
+    QString out;
+    out.reserve(escaped.size() + 2);
+    out += QLatin1Char('"');
+    for (QChar ch : escaped) {
+        if (ch == QLatin1Char('"') || ch == QLatin1Char('`') ||
+            ch == QLatin1Char('$') || ch == QLatin1Char('\\')) {
+            out += QLatin1Char('\\');
+        }
+        out += ch;
+    }
+    out += QLatin1Char('"');
+    return out;
+}
+
 QString luaEscape(const QString &raw) {
     QString out;
     out.reserve(raw.size() + 8);
@@ -223,6 +268,18 @@ QString DesktopIntegration::autostartPath() const {
     return configDir() + QStringLiteral("/autostart.lua");
 }
 
+QString DesktopIntegration::xdgAutostartPath() const {
+    QString base;
+    if (!m_configDir.isEmpty()) {
+        const QFileInfo fi(m_configDir);
+        base = fi.fileName() == QStringLiteral("hypr") ? fi.absolutePath() : m_configDir;
+    } else {
+        const QString xdg = qEnvironmentVariable("XDG_CONFIG_HOME");
+        base = xdg.isEmpty() ? (QDir::homePath() + QStringLiteral("/.config")) : xdg;
+    }
+    return QDir::cleanPath(base + QStringLiteral("/autostart/tinyspot.desktop"));
+}
+
 QString DesktopIntegration::binaryPath() const {
     if (!m_binaryPathOverride.isEmpty())
         return m_binaryPathOverride;
@@ -242,12 +299,18 @@ void DesktopIntegration::setLastError(const QString &msg) {
 }
 
 void DesktopIntegration::refreshAvailability() {
-    const bool autostartAvail = QFileInfo::exists(autostartPath());
+    const bool hasLuaAutostart = QFileInfo::exists(autostartPath());
+    const bool usingXdg = !hasLuaAutostart;
+    if (m_usingXdgAutostart != usingXdg) {
+        m_usingXdgAutostart = usingXdg;
+        emit usingXdgAutostartChanged();
+    }
+    const bool autostartAvail = hasLuaAutostart || !xdgAutostartPath().isEmpty();
     if (m_autostartAvailable != autostartAvail) {
         m_autostartAvailable = autostartAvail;
         emit autostartAvailableChanged();
     }
-    const bool avail = QFileInfo::exists(bindingsPath()) || autostartAvail;
+    const bool avail = QFileInfo::exists(bindingsPath()) || hasLuaAutostart;
     if (m_available == avail)
         return;
     m_available = avail;
@@ -267,9 +330,15 @@ void DesktopIntegration::refresh() {
     }
 
     bool launch = false;
-    QFile autostart(autostartPath());
-    if (autostart.open(QIODevice::ReadOnly))
-        launch = autostartEnabledInLua(QString::fromUtf8(autostart.readAll()));
+    if (!m_usingXdgAutostart) {
+        QFile autostart(autostartPath());
+        if (autostart.open(QIODevice::ReadOnly))
+            launch = autostartEnabledInLua(QString::fromUtf8(autostart.readAll()));
+    } else {
+        QFile desktop(xdgAutostartPath());
+        if (desktop.open(QIODevice::ReadOnly))
+            launch = autostartEnabledInDesktopEntry(QString::fromUtf8(desktop.readAll()));
+    }
     if (launch != m_launchAtLogin) {
         m_launchAtLogin = launch;
         emit launchAtLoginChanged();
@@ -527,6 +596,46 @@ bool DesktopIntegration::autostartEnabledInLua(const QString &text) {
             return true;
     }
     return false;
+}
+
+QString DesktopIntegration::desktopEntry(const QString &executablePath) {
+    QString out;
+    out += QStringLiteral("[Desktop Entry]\n");
+    out += QStringLiteral("Type=Application\n");
+    out += QStringLiteral("Version=1.0\n");
+    out += QStringLiteral("Name=TinySpot\n");
+    out += QStringLiteral("Comment=Keyboard-first launcher and project switcher\n");
+    out += QStringLiteral("Exec=") + quoteDesktopExecArg(executablePath) + QStringLiteral(" serve --start-hidden\n");
+    out += QStringLiteral("Terminal=false\n");
+    out += QStringLiteral("NoDisplay=true\n");
+    out += QStringLiteral("X-GNOME-Autostart-enabled=true\n");
+    return out;
+}
+
+bool DesktopIntegration::autostartEnabledInDesktopEntry(const QString &text) {
+    bool hasHeader = false;
+    bool hasExec = false;
+    for (const QString &rawLine : text.split(QLatin1Char('\n'))) {
+        const QString line = rawLine.trimmed();
+        if (line.isEmpty() || line.startsWith(QLatin1Char('#')))
+            continue;
+        if (line == QLatin1String("[Desktop Entry]")) {
+            hasHeader = true;
+            continue;
+        }
+        const qsizetype eq = line.indexOf(QLatin1Char('='));
+        if (eq <= 0)
+            continue;
+        const QString key = line.left(eq).trimmed().toLower();
+        const QString val = line.mid(eq + 1).trimmed().toLower();
+        if (key == QLatin1String("hidden") && val == QLatin1String("true"))
+            return false;
+        if (key == QLatin1String("x-gnome-autostart-enabled") && val == QLatin1String("false"))
+            return false;
+        if (key == QLatin1String("exec") && !val.isEmpty())
+            hasExec = true;
+    }
+    return hasHeader && hasExec;
 }
 
 QString DesktopIntegration::updateShortcutInLua(const QString &text,
@@ -845,28 +954,92 @@ bool DesktopIntegration::applyShortcut(const QString &rawCombo) {
     return true;
 }
 
-bool DesktopIntegration::setLaunchAtLogin(bool on) {
-    QFile file(autostartPath());
-    if (!file.exists()) {
-        setLastError(QStringLiteral("Omarchy Hyprland autostart.lua was not found"));
-        return false;
+bool DesktopIntegration::writeXdgAutostart(bool on, QString *errorOut) const {
+    const QString path = xdgAutostartPath();
+    if (!on) {
+        if (!QFileInfo::exists(path))
+            return true;
+        if (!QFile::remove(path)) {
+            if (errorOut)
+                *errorOut = QStringLiteral("Could not remove autostart entry: %1").arg(path);
+            return false;
+        }
+        return true;
     }
-    if (!file.open(QIODevice::ReadOnly)) {
-        setLastError(QStringLiteral("Could not read %1").arg(autostartPath()));
-        return false;
-    }
-    const QString original = QString::fromUtf8(file.readAll());
-    file.close();
 
-    bool changed = false;
-    const QString updated = setLaunchAtLoginInLua(original, on, binaryPath(), &changed);
-    if (changed) {
+    const QString exe = binaryPath();
+    if (!isValidExecutablePath(exe)) {
+        if (errorOut)
+            *errorOut = QStringLiteral("Invalid executable path for autostart entry");
+        return false;
+    }
+
+    const QString parentDir = QFileInfo(path).absolutePath();
+    if (!parentDir.isEmpty() && !QDir().mkpath(parentDir)) {
+        if (errorOut)
+            *errorOut = QStringLiteral("Could not create autostart directory: %1").arg(parentDir);
+        return false;
+    }
+
+    const QByteArray payload = desktopEntry(exe).toUtf8();
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) {
+        if (errorOut)
+            *errorOut = QStringLiteral("Could not write autostart entry %1: %2").arg(path, file.errorString());
+        return false;
+    }
+
+    constexpr QFileDevice::Permissions ownerOnly =
+        QFileDevice::ReadOwner | QFileDevice::WriteOwner;
+    file.setPermissions(ownerOnly);
+    if (file.write(payload) != payload.size()) {
+        file.cancelWriting();
+        if (errorOut)
+            *errorOut = QStringLiteral("Could not write autostart entry %1: %2").arg(path, file.errorString());
+        return false;
+    }
+    if (!file.commit()) {
+        if (errorOut)
+            *errorOut = QStringLiteral("Could not save autostart entry %1: %2").arg(path, file.errorString());
+        return false;
+    }
+    QFile::setPermissions(path, ownerOnly);
+    return true;
+}
+
+bool DesktopIntegration::setLaunchAtLogin(bool on) {
+    const bool hasLuaAutostart = QFileInfo::exists(autostartPath());
+    if (m_usingXdgAutostart != !hasLuaAutostart) {
+        m_usingXdgAutostart = !hasLuaAutostart;
+        emit usingXdgAutostartChanged();
+    }
+
+    if (hasLuaAutostart) {
+        QFile file(autostartPath());
+        if (!file.open(QIODevice::ReadOnly)) {
+            setLastError(QStringLiteral("Could not read %1").arg(autostartPath()));
+            return false;
+        }
+        const QString original = QString::fromUtf8(file.readAll());
+        file.close();
+
+        bool changed = false;
+        const QString updated = setLaunchAtLoginInLua(original, on, binaryPath(), &changed);
+        if (changed) {
+            QString writeErr;
+            if (!writeFileAtomic(autostartPath(), updated.toUtf8(), &writeErr)) {
+                setLastError(writeErr);
+                return false;
+            }
+        }
+    } else {
         QString writeErr;
-        if (!writeFileAtomic(autostartPath(), updated.toUtf8(), &writeErr)) {
+        if (!writeXdgAutostart(on, &writeErr)) {
             setLastError(writeErr);
             return false;
         }
     }
+
     if (m_launchAtLogin != on) {
         m_launchAtLogin = on;
         emit launchAtLoginChanged();

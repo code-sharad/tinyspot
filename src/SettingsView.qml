@@ -60,7 +60,7 @@ FocusScope {
 
     function setLaunchAtLogin(next) {
         if (!backend.desktopIntegration.autostartAvailable) {
-            launchAtLoginError = "Launch at login needs Omarchy's Hyprland autostart.lua."
+            launchAtLoginError = "Launch at login is unavailable in this environment."
             return
         }
         if (!backend.desktopIntegration.setLaunchAtLogin(next)) {
@@ -2046,8 +2046,10 @@ FocusScope {
                             objectName: "settingsLaunchAtLogin"
                             title: "Launch at login"
                             description: backend.desktopIntegration.autostartAvailable
-                                         ? "Start TinySpot in the background when you sign in"
-                                         : "Needs Omarchy's Hyprland autostart.lua"
+                                         ? (backend.desktopIntegration.usingXdgAutostart
+                                            ? "Start TinySpot via XDG autostart (tinyspot.desktop) when you sign in"
+                                            : "Start TinySpot in the background when you sign in")
+                                         : "Launch at login is unavailable in this environment"
                             checked: backend.desktopIntegration.launchAtLogin
                             interactiveToggle: backend.desktopIntegration.autostartAvailable
                             opacity: backend.desktopIntegration.autostartAvailable ? 1.0 : 0.65

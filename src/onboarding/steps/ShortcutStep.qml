@@ -101,8 +101,8 @@ Item {
     }
 
     function toggleLaunchAtLogin() {
-        if (!available) {
-            loginError = "Launch at login needs Omarchy's Hyprland autostart.lua."
+        if (!backend.desktopIntegration.autostartAvailable) {
+            loginError = "Launch at login is unavailable in this environment."
             return
         }
         const next = !backend.desktopIntegration.launchAtLogin
@@ -410,7 +410,7 @@ Item {
                       ? Qt.rgba(0.65, 0.60, 1.0, 0.70)
                       : Qt.rgba(1, 1, 1, 0.10)
         activeFocusOnTab: true
-        opacity: shortcutStep.available ? 1.0 : 0.7
+        opacity: backend.desktopIntegration.autostartAvailable ? 1.0 : 0.7
 
         Accessible.role: Accessible.CheckBox
         Accessible.name: "Launch at login"
@@ -520,7 +520,7 @@ Item {
         text: shortcutStep.loginError.length > 0
               ? shortcutStep.loginError
               : (!shortcutStep.available
-                 ? "Shortcut recording and launch at login need Omarchy's Lua Hyprland config."
+                 ? "Shortcut recording needs Omarchy's Lua Hyprland config. Launch at login uses XDG autostart."
                  : "")
         textFormat: Text.PlainText
         color: Qt.rgba(1, 1, 1, 0.42)
