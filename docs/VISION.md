@@ -40,4 +40,4 @@ A proposed early signal is three of five users voluntarily keeping the shortcut 
 - **Wider Linux** — Add desktop adapters as users request them. Document which actions are available on each compositor. Preserve useful offline search even where window control is limited.
 - **Community** — Publish small example providers and a stable SDK once external authors can build against it. Consider a catalog only when maintenance and review are practical.
 
-An open-source local core is the preferred starting model. Optional paid sync, shared workflows or managed private extensions are later business experiments. Keep search, ranking and local project switching available without an account. Choose a license before inviting contributions.
+An open-source local core is the preferred starting model. Optional paid sync, shared workflows or managed private extensions are later business experiments. Keep search, ranking and local project switching available without an account. TinySpot is available under the [MIT license](../LICENSE).

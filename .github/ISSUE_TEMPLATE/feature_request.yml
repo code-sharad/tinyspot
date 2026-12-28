@@ -1,0 +1,18 @@
+name: Feature request
+description: Suggest an improvement to a desktop workflow.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: task
+    attributes:
+      label: What are you trying to do?
+      description: Describe the current steps and where you get stuck.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: How would TinySpot help?
+      description: Give an example query, shortcut or action and the result you expect.
+    validations:
+      required: true

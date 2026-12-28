@@ -1,0 +1,27 @@
+name: Bug report
+description: Describe a reproducible problem with TinySpot.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Remove personal data. Use [private reporting](https://github.com/code-sharad/tinyspot/security/advisories/new) for vulnerabilities.
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include the commit, distribution, Hyprland and Qt versions, backend and display scale.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the launch command and whether the problem occurs with --sample.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual behavior
+    validations:
+      required: true

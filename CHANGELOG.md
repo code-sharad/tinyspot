@@ -1,0 +1,12 @@
+# Changelog
+
+## Unreleased
+
+- Search installed apps and open Hyprland windows, focus an existing window or launch a new instance.
+- Register Git worktrees and link editor and terminal windows for the current session.
+- Search filenames, bookmarks and emoji, evaluate expressions and run curated Omarchy controls.
+- Optionally search clipboard history or use Google search and suggestions.
+- Adjust sources, prefixes, ranking and appearance in Settings. Toggle the panel from the tray.
+- Build and test the Qt Quick launcher on Arch Linux with GitHub Actions.
+
+See the [engineering log](docs/phases/README.md) for implementation history and verification notes.

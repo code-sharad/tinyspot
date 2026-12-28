@@ -34,7 +34,7 @@ Work in milestone order. Advance when the exit checks pass. Dates depend on the 
 
 - [ ] Add filename search across selected roots, bounded arithmetic, opt-in clipboard search, theme preview/cancel rollback, network controls, and full settings. *(Early slices landed: calculator, filename index, clipboard history, multi-browser bookmarks, emoji picker, opt-in Google search/suggestions, adaptive ranking, curated Omarchy/power commands, tray controls, live theme picker/presets + Omarchy apply, and lazy-loaded Settings with Search tab — see [Bookmarks, settings & icons](phases/bookmarks-settings-and-icons.md), [Search features & themes](phases/search-features-and-themes.md), and [Bug-fix pass & tray](phases/bug-fix-pass-and-tray.md). Remaining: theme cancel-rollback preview, network/Wi-Fi controls.)*
 - [ ] Add pins, full data deletion/export, shortcut editor and conflict detection. *(Early slices landed: resettable local ranking and per-source/browser/file-search exclusions.)*
-- [ ] Choose a license before accepting contributions. Prepare an Arch package, setup guide, diagnostics and reversible uninstall. Keep the stock menu available.
+- [ ] Prepare an Arch package, setup guide, diagnostics and reversible uninstall. Keep the stock menu available.
 - [ ] Run the [performance suite](PERFORMANCE.md) and the [five-person trial](VISION.md#how-to-validate-demand).
 
 **Exit check** — Verify a fresh install and removal on a clean test account. Test with networking disabled, a busy indexer and a failed search source. Review a week of voluntary usage with participants. If fewer than three keep the shortcut, investigate the failed tasks before expanding the feature set.

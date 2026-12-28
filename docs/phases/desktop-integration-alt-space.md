@@ -21,7 +21,7 @@ Assign `ALT + SPACE` to toggle `tinyspot` and remove `ALT + SPACE` from the unto
    - Replaced the user's existing `hl.unbind("ALT + SPACE")` with:
      ```lua
      -- Replace ALT + SPACE (stock Omarchy: toggle dictation; previously unbound) with TinySpot.
-     o.rebind("ALT + SPACE", "TinySpot", "/home/sharad/Work/tinyspot/build/tinyspot toggle")
+     o.rebind("ALT + SPACE", "TinySpot", "/absolute/path/to/tinyspot/build/tinyspot toggle")
      ```
 
 3. **`README.md` (line 18)**
@@ -35,5 +35,5 @@ Assign `ALT + SPACE` to toggle `tinyspot` and remove `ALT + SPACE` from the unto
 
 ## Open follow-up
 
-- `ALT + SPACE` invokes `toggle` against the running warm daemon, so `./build/tinyspot serve --start-hidden` must be running. Optionally add `o.launch_on_start("/home/sharad/Work/tinyspot/build/tinyspot serve --start-hidden")` to `~/.config/hypr/autostart.lua` for automatic startup at login.
+- `ALT + SPACE` invokes `toggle` against the running warm daemon, so `./build/tinyspot serve --start-hidden` must be running. Optionally add `o.launch_on_start("/absolute/path/to/tinyspot/build/tinyspot serve --start-hidden")` to `~/.config/hypr/autostart.lua` for automatic startup at login.
 - Note: `docs/ROADMAP.md` line 15 still documents the historical M0 invariant accurately (both `SUPER + SPACE` and `ALT + SPACE` were untouched during M0).

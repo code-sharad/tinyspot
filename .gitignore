@@ -2,3 +2,9 @@
 /experiments/blood-m0/tinyspot
 /.blood/
 *.log
+/cmake-build-*/
+/CMakeUserPresets.json
+/compile_commands.json
+/.cache/
+/.env
+/.env.local
