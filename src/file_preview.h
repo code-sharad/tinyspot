@@ -21,12 +21,18 @@ private:
     std::shared_ptr<PreviewImageStore> m_store;
 };
 
-// Desktop file previews for dedicated file search.
+// Shared desktop previews for dedicated file and clipboard search.
 // One worker at a time, one latest-wins pending request, bounded in-memory cache,
 // no disk cache, and no work while the panel is hidden.
 class FilePreviewService : public QObject {
     Q_OBJECT
 public:
+    enum class PreviewSource {
+        File,
+        ClipboardImage,
+        ClipboardText,
+    };
+
     static constexpr int kThumbnailMaxDimension = 384;
     static constexpr qint64 kDecodedImageCacheBytes = 2 * 1024 * 1024;
     static constexpr int kTextCacheMaxChars = 64 * 1024;
@@ -50,7 +56,17 @@ public:
     void setEnabled(bool enabled);
     void setPaneAvailable(bool available);
     void selectFile(const QString &path, const QString &name, bool isDir);
-    void clearSelection();
+    void selectClipboardImage(const QString &id,
+                              const QString &path,
+                              const QString &name,
+                              int historyIndex);
+    void selectClipboardText(const QString &id,
+                             const QString &text,
+                             const QString &name,
+                             int charCount,
+                             int historyIndex);
+    void clearSelection(const QString &context = QStringLiteral("file"),
+                        const QString &message = QString());
     void clearAll();
 
     void setDebounceMsForTest(int ms);

@@ -462,7 +462,7 @@ QString Backend::entryIconName(const Entry &e) {
     if (e.kind == QStringLiteral("CALC"))
         return QStringLiteral("calculator");
     if (e.kind == QStringLiteral("CLIP"))
-        return QStringLiteral("clipboard");
+        return e.canonicalPath.isEmpty() ? QStringLiteral("clipboard") : QStringLiteral("image");
     if (e.kind == QStringLiteral("WORKTREE"))
         return QStringLiteral("branch");
     if (e.kind == QStringLiteral("TERMINAL"))
@@ -1096,6 +1096,8 @@ void Backend::clearClipboardMemory() {
         m_clipboardLoading = false;
         emit clipboardLoadingChanged();
     }
+    if (m_preview)
+        m_preview->clearAll();
     if (!m_clipboardItems.isEmpty()) {
         for (ClipboardItem &it : m_clipboardItems)
             it.text.clear();
@@ -1435,18 +1437,47 @@ void Backend::syncPreviewSelection() {
         return;
     }
     m_preview->setEnabled(true);
-    if (!m_panelVisible || !m_fileMode) {
+    if (!m_panelVisible || (!m_fileMode && !m_clipboardMode)) {
         m_preview->clearSelection();
         return;
     }
     const Entry *entry = nullptr;
     if (!m_filtered.isEmpty() && m_selected >= 0 && m_selected < m_filtered.size())
         entry = entryAt(m_filtered.at(m_selected));
-    if (!entry || entry->kind != QLatin1String("FILE") || entry->canonicalPath.isEmpty()) {
-        m_preview->clearSelection();
+
+    if (m_fileMode) {
+        if (!entry || entry->kind != QLatin1String("FILE") || entry->canonicalPath.isEmpty()) {
+            m_preview->clearSelection(QStringLiteral("file"),
+                                      QStringLiteral("Select a file to preview"));
+            return;
+        }
+        m_preview->selectFile(entry->canonicalPath, entry->title, entry->isDirectory);
         return;
     }
-    m_preview->selectFile(entry->canonicalPath, entry->title, entry->isDirectory);
+
+    if (!entry || entry->kind != QLatin1String("CLIP") ||
+        entry->id == QLatin1String("launcher:enable-clipboard") || entry->historyIndex < 0) {
+        const bool clipboardEnabled = m_settings && m_settings->settings().clipboardEnabled;
+        QString message;
+        if (!clipboardEnabled)
+            message = QStringLiteral("Enable clipboard history to preview entries");
+        else if (m_clipboardLoading)
+            message = QStringLiteral("Loading clipboard history…");
+        else if (m_clipboardItems.isEmpty())
+            message = QStringLiteral("No clipboard entries to preview");
+        else
+            message = QStringLiteral("Select a clipboard entry to preview");
+        m_preview->clearSelection(QStringLiteral("clipboard"), message);
+        return;
+    }
+    if (!entry->canonicalPath.isEmpty()) {
+        m_preview->selectClipboardImage(entry->id, entry->canonicalPath, entry->title,
+                                        entry->historyIndex);
+    } else {
+        m_preview->selectClipboardText(entry->id, entry->rawText, entry->title,
+                                       static_cast<int>(entry->rawText.size()),
+                                       entry->historyIndex);
+    }
 }
 
 void Backend::setFilePrefix(const QString &prefix) {

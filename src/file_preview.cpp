@@ -42,6 +42,7 @@ enum class PreviewKind {
 };
 
 struct PreviewData {
+    QString cacheKey;
     QString path;
     QString name;
     PreviewKind kind = PreviewKind::None;
@@ -49,11 +50,28 @@ struct PreviewData {
     qint64 sizeBytes = -1;
     qint64 modifiedMs = 0;
     QImage image;
+    int imageWidth = 0;
+    int imageHeight = 0;
     QString text;
     bool textTruncated = false;
     bool loaded = false;
     bool cacheHit = false;
     QString message;
+    QString context = QStringLiteral("file");
+    QString sourceLine;
+    QString metricLabel;
+};
+
+struct PreviewSelection {
+    FilePreviewService::PreviewSource source = FilePreviewService::PreviewSource::File;
+    QString itemId;
+    QString key;
+    QString path;
+    QString name;
+    QString text;
+    int charCount = 0;
+    int historyIndex = -1;
+    bool isDir = false;
 };
 
 struct Classification {
@@ -311,6 +329,24 @@ QString formatModified(qint64 msecs) {
     return QDateTime::fromMSecsSinceEpoch(msecs).toString(QStringLiteral("yyyy-MM-dd HH:mm"));
 }
 
+QString formatCharCount(int count) {
+    if (count <= 0)
+        return {};
+    return QStringLiteral("%1 chars").arg(count);
+}
+
+bool sameSelection(const PreviewSelection &a, const PreviewSelection &b) {
+    return a.source == b.source &&
+           a.itemId == b.itemId &&
+           a.key == b.key &&
+           a.path == b.path &&
+           a.name == b.name &&
+           a.text == b.text &&
+           a.charCount == b.charCount &&
+           a.historyIndex == b.historyIndex &&
+           a.isDir == b.isDir;
+}
+
 bool isCancelled(const std::shared_ptr<std::atomic<quint64>> &generation,
                  const std::shared_ptr<std::atomic<bool>> &stopping,
                  quint64 expectedGen) {
@@ -395,37 +431,76 @@ QString sanitizeSnippet(const QString &text, bool *truncatedOut) {
 PreviewData buildPreviewData(const std::shared_ptr<std::atomic<quint64>> &generation,
                              const std::shared_ptr<std::atomic<bool>> &stopping,
                              quint64 expectedGen,
-                             const QString &path,
-                             const QString &name,
-                             bool isDir,
+                             const PreviewSelection &selection,
                              bool *cancelledOut) {
     *cancelledOut = false;
     PreviewData d;
-    d.path = path;
-    d.name = name;
-    const Classification cls = classify(name, isDir);
-    d.kind = cls.kind;
-    d.typeLabel = cls.typeLabel;
+    d.cacheKey = selection.key;
+    d.path = selection.path;
+    d.name = selection.name;
+    d.context = selection.source == FilePreviewService::PreviewSource::File
+        ? QStringLiteral("file")
+        : QStringLiteral("clipboard");
 
     if (isCancelled(generation, stopping, expectedGen)) {
         *cancelledOut = true;
         return d;
     }
 
-    const QFileInfo fi(path);
+    if (selection.source == FilePreviewService::PreviewSource::ClipboardText) {
+        bool snippetTruncated = false;
+        const QString snippet = sanitizeSnippet(selection.text, &snippetTruncated);
+        d.kind = PreviewKind::Text;
+        d.typeLabel = QStringLiteral("Clipboard text");
+        d.sizeBytes = -1;
+        d.modifiedMs = 0;
+        d.text = snippet;
+        d.textTruncated = snippetTruncated;
+        d.metricLabel = formatCharCount(selection.charCount);
+        d.loaded = true;
+        if (d.text.isEmpty())
+            d.message = QStringLiteral("Empty text");
+        if (isCancelled(generation, stopping, expectedGen)) {
+            *cancelledOut = true;
+            return d;
+        }
+        return d;
+    }
+
+    const bool isClipboardImage = selection.source == FilePreviewService::PreviewSource::ClipboardImage;
+    const Classification cls = classify(selection.name, selection.isDir);
+    if (isClipboardImage) {
+        d.kind = PreviewKind::Image;
+        d.typeLabel = cls.kind == PreviewKind::Image ? cls.typeLabel : QStringLiteral("Image");
+    } else {
+        d.kind = cls.kind;
+        d.typeLabel = cls.typeLabel;
+    }
+
+    const QFileInfo fi(selection.path);
     if (!fi.exists()) {
         d.kind = PreviewKind::Unavailable;
         d.loaded = true;
-        d.message = QStringLiteral("File is unavailable");
+        d.message = isClipboardImage
+            ? QStringLiteral("Clipboard image is unavailable")
+            : QStringLiteral("File is unavailable");
         return d;
     }
     if (fi.isSymLink()) {
         d.kind = PreviewKind::Unavailable;
         d.loaded = true;
-        d.message = QStringLiteral("Symbolic links are not previewed");
+        d.message = isClipboardImage
+            ? QStringLiteral("Clipboard image is unavailable")
+            : QStringLiteral("Symbolic links are not previewed");
         return d;
     }
     if (fi.isDir()) {
+        if (isClipboardImage) {
+            d.kind = PreviewKind::Unavailable;
+            d.loaded = true;
+            d.message = QStringLiteral("Clipboard image is unavailable");
+            return d;
+        }
         d.kind = PreviewKind::Folder;
         d.typeLabel = QStringLiteral("Folder");
         d.sizeBytes = -1;
@@ -436,7 +511,9 @@ PreviewData buildPreviewData(const std::shared_ptr<std::atomic<quint64>> &genera
     if (!fi.isFile()) {
         d.kind = PreviewKind::Unavailable;
         d.loaded = true;
-        d.message = QStringLiteral("Not a regular file");
+        d.message = isClipboardImage
+            ? QStringLiteral("Clipboard image is unavailable")
+            : QStringLiteral("Not a regular file");
         return d;
     }
 
@@ -460,13 +537,16 @@ PreviewData buildPreviewData(const std::shared_ptr<std::atomic<quint64>> &genera
             QImageReader::setAllocationLimit(
                 static_cast<int>(FilePreviewService::kMaxDecoderTempBytes / (1024 * 1024)));
         });
-        QImageReader reader(path);
+        QImageReader reader(selection.path);
         reader.setAutoTransform(true);
+        reader.setDecideFormatFromContent(true);
         const QSize original = reader.size();
         if (!original.isValid() || original.width() <= 0 || original.height() <= 0) {
             d.kind = PreviewKind::Unsupported;
             d.loaded = true;
-            d.message = QStringLiteral("Couldn't read image");
+            d.message = isClipboardImage
+                ? QStringLiteral("Clipboard image couldn't be read")
+                : QStringLiteral("Couldn't read image");
             return d;
         }
         const qint64 pixels = static_cast<qint64>(original.width()) * original.height();
@@ -479,6 +559,8 @@ PreviewData buildPreviewData(const std::shared_ptr<std::atomic<quint64>> &genera
             d.message = QStringLiteral("Image is too large to preview");
             return d;
         }
+        d.imageWidth = original.width();
+        d.imageHeight = original.height();
         QSize target = original;
         if (target.width() > FilePreviewService::kThumbnailMaxDimension ||
             target.height() > FilePreviewService::kThumbnailMaxDimension) {
@@ -501,7 +583,9 @@ PreviewData buildPreviewData(const std::shared_ptr<std::atomic<quint64>> &genera
         if (image.isNull()) {
             d.kind = PreviewKind::Unsupported;
             d.loaded = true;
-            d.message = QStringLiteral("Couldn't decode image");
+            d.message = isClipboardImage
+                ? QStringLiteral("Clipboard image couldn't be decoded")
+                : QStringLiteral("Couldn't decode image");
             return d;
         }
         if (image.width() > FilePreviewService::kThumbnailMaxDimension ||
@@ -519,7 +603,7 @@ PreviewData buildPreviewData(const std::shared_ptr<std::atomic<quint64>> &genera
     }
 
     if (d.kind == PreviewKind::Text) {
-        QFile file(path);
+        QFile file(selection.path);
         if (!file.open(QIODevice::ReadOnly)) {
             d.kind = PreviewKind::Unavailable;
             d.loaded = true;
@@ -560,9 +644,7 @@ PreviewData buildPreviewData(const std::shared_ptr<std::atomic<quint64>> &genera
 struct PreviewWorkerRequest {
     quint64 requestId = 0;
     quint64 expectedGen = 0;
-    QString path;
-    QString name;
-    bool isDir = false;
+    PreviewSelection selection;
     int delayMs = 0;
     std::shared_ptr<std::atomic<quint64>> generation;
     std::shared_ptr<std::atomic<bool>> stopping;
@@ -598,9 +680,7 @@ public:
             out.data = buildPreviewData(m_request.generation,
                                         m_request.stopping,
                                         m_request.expectedGen,
-                                        m_request.path,
-                                        m_request.name,
-                                        m_request.isDir,
+                                        m_request.selection,
                                         &cancelled);
             out.cancelled = cancelled;
         }
@@ -668,9 +748,7 @@ QImage FilePreviewImageProvider::requestImage(const QString &id, QSize *size, co
 
 struct FilePreviewService::Private {
     struct Pending {
-        QString path;
-        QString name;
-        bool isDir = false;
+        PreviewSelection selection;
         quint64 expectedGen = 0;
     };
 
@@ -703,9 +781,10 @@ struct FilePreviewService::Private {
     std::shared_ptr<std::atomic<bool>> stopping;
     std::shared_ptr<PreviewImageStore> imageStore;
 
-    QString selectedPath;
-    QString selectedName;
-    bool selectedIsDir = false;
+    PreviewSelection selection;
+    bool hasSelection = false;
+    QString emptyContext = QStringLiteral("file");
+    QString emptyMessage;
     bool hasActiveState = false;
     QVariantMap preview;
     quint64 activeRequestId = 0;
@@ -727,18 +806,31 @@ struct FilePreviewService::Private {
     QVariantMap toMap(const PreviewData &data, const QString &imageUrl) const {
         const bool isText = data.kind == PreviewKind::Text;
         const bool isImage = data.kind == PreviewKind::Image;
+        const QString context = data.context.isEmpty() ? QStringLiteral("file") : data.context;
+        QString sizeLabel;
+        if (!data.metricLabel.isEmpty()) {
+            sizeLabel = data.metricLabel;
+        } else if (data.sizeBytes >= 0 && data.kind != PreviewKind::Folder &&
+                   data.kind != PreviewKind::None) {
+            sizeLabel = formatSize(data.sizeBytes);
+        }
+        const QString dimensionsLabel =
+            data.imageWidth > 0 && data.imageHeight > 0
+                ? QStringLiteral("%1 × %2").arg(data.imageWidth).arg(data.imageHeight)
+                : QString();
         QVariantMap map;
         map.insert(QStringLiteral("kind"), kindString(data.kind));
+        map.insert(QStringLiteral("context"), context);
         map.insert(QStringLiteral("path"), data.path);
         map.insert(QStringLiteral("name"), data.name);
-        map.insert(QStringLiteral("displayPath"), shortenHomePath(data.path));
+        map.insert(QStringLiteral("displayPath"),
+                   data.sourceLine.isEmpty() ? shortenHomePath(data.path) : data.sourceLine);
+        map.insert(QStringLiteral("sourceLine"), data.sourceLine);
         map.insert(QStringLiteral("directory"), parentDirOf(data.path));
         map.insert(QStringLiteral("typeLabel"), data.typeLabel);
         map.insert(QStringLiteral("sizeBytes"), static_cast<qlonglong>(data.sizeBytes));
-        map.insert(QStringLiteral("sizeLabel"),
-                   data.sizeBytes >= 0 && data.kind != PreviewKind::Folder && data.kind != PreviewKind::None
-                       ? formatSize(data.sizeBytes)
-                       : QString());
+        map.insert(QStringLiteral("sizeLabel"), sizeLabel);
+        map.insert(QStringLiteral("dimensionsLabel"), dimensionsLabel);
         map.insert(QStringLiteral("modifiedMs"), static_cast<qlonglong>(data.modifiedMs));
         map.insert(QStringLiteral("modifiedLabel"), formatModified(data.modifiedMs));
         map.insert(QStringLiteral("imageUrl"), imageUrl);
@@ -749,6 +841,32 @@ struct FilePreviewService::Private {
         map.insert(QStringLiteral("message"), data.message);
         map.insert(QStringLiteral("loading"), data.kind != PreviewKind::None && !data.loaded);
         return map;
+    }
+
+    PreviewData applySelectionContext(PreviewData data, const PreviewSelection &sel) const {
+        data.cacheKey = sel.key;
+        if (sel.source == FilePreviewService::PreviewSource::File) {
+            data.context = QStringLiteral("file");
+            data.path = sel.path;
+            data.name = sel.name;
+            data.sourceLine.clear();
+            data.metricLabel.clear();
+            return data;
+        }
+        data.context = QStringLiteral("clipboard");
+        data.name = sel.name;
+        data.modifiedMs = 0;
+        data.sourceLine = QStringLiteral("Clipboard history · #%1").arg(sel.historyIndex + 1);
+        if (sel.source == FilePreviewService::PreviewSource::ClipboardImage) {
+            data.path = sel.path;
+            data.typeLabel = QStringLiteral("Clipboard image");
+            data.metricLabel.clear();
+        } else {
+            data.path.clear();
+            data.typeLabel = QStringLiteral("Clipboard text");
+            data.metricLabel = formatCharCount(sel.charCount);
+        }
+        return data;
     }
 
     void recordLatency(bool cacheHit) {
@@ -793,6 +911,8 @@ struct FilePreviewService::Private {
     void publishNone() {
         imageStore->clear();
         PreviewData none;
+        none.context = emptyContext;
+        none.message = emptyMessage;
         emitIfChanged(toMap(none, {}), false);
     }
 
@@ -804,8 +924,8 @@ struct FilePreviewService::Private {
         imageStore->clear();
     }
 
-    void removeCache(const QString &path) {
-        auto it = cache.find(path);
+    void removeCache(const QString &key) {
+        auto it = cache.find(key);
         if (it == cache.end())
             return;
         cacheImageBytes -= it->imageBytes;
@@ -814,18 +934,18 @@ struct FilePreviewService::Private {
     }
 
     void insertCache(const PreviewData &data) {
-        if (data.path.isEmpty() || !data.loaded || data.kind == PreviewKind::None ||
+        if (data.cacheKey.isEmpty() || !data.loaded || data.kind == PreviewKind::None ||
             data.kind == PreviewKind::Unavailable) {
             return;
         }
-        removeCache(data.path);
+        removeCache(data.cacheKey);
         CacheEntry entry;
         entry.data = data;
         entry.data.cacheHit = false;
         entry.lastUsed = ++useCounter;
         entry.imageBytes = data.image.isNull() ? 0 : static_cast<qint64>(data.image.sizeInBytes());
         entry.textChars = data.kind == PreviewKind::Text ? data.text.size() : 0;
-        cache.insert(data.path, entry);
+        cache.insert(data.cacheKey, entry);
         cacheImageBytes += entry.imageBytes;
         cacheTextChars += entry.textChars;
 
@@ -835,7 +955,7 @@ struct FilePreviewService::Private {
             QString victim;
             quint64 oldest = UINT64_MAX;
             for (auto it = cache.constBegin(); it != cache.constEnd(); ++it) {
-                if (it.key() == data.path)
+                if (it.key() == data.cacheKey)
                     continue;
                 if (it.value().lastUsed < oldest) {
                     oldest = it.value().lastUsed;
@@ -848,8 +968,8 @@ struct FilePreviewService::Private {
         }
     }
 
-    bool lookupCache(const QString &path, PreviewData *out) {
-        auto it = cache.find(path);
+    bool lookupCache(const QString &key, PreviewData *out) {
+        auto it = cache.find(key);
         if (it == cache.end())
             return false;
         it->lastUsed = ++useCounter;
@@ -859,7 +979,7 @@ struct FilePreviewService::Private {
     }
 
     void beginCurrentSelection() {
-        if (!workAllowed() || selectedPath.isEmpty()) {
+        if (!workAllowed() || !hasSelection || selection.key.isEmpty()) {
             cancelWork();
             publishNone();
             return;
@@ -868,20 +988,25 @@ struct FilePreviewService::Private {
         selectionStartNs = monotonicNs();
 
         PreviewData cached;
-        if (lookupCache(selectedPath, &cached)) {
-            publishLoaded(cached);
+        if (lookupCache(selection.key, &cached)) {
+            publishLoaded(applySelectionContext(cached, selection));
             return;
         }
 
-        const Classification cls = classify(selectedName, selectedIsDir);
         PreviewData immediate;
-        immediate.path = selectedPath;
-        immediate.name = selectedName;
-        immediate.kind = cls.kind;
-        immediate.typeLabel = cls.typeLabel;
+        if (selection.source == FilePreviewService::PreviewSource::ClipboardText) {
+            immediate.kind = PreviewKind::Text;
+        } else if (selection.source == FilePreviewService::PreviewSource::ClipboardImage) {
+            immediate.kind = PreviewKind::Image;
+        } else {
+            const Classification cls = classify(selection.name, selection.isDir);
+            immediate.kind = cls.kind;
+            immediate.typeLabel = cls.typeLabel;
+            if (immediate.kind == PreviewKind::Unsupported)
+                immediate.message = QStringLiteral("Preview not available for this file type");
+        }
+        immediate = applySelectionContext(immediate, selection);
         immediate.loaded = false;
-        if (immediate.kind == PreviewKind::Unsupported)
-            immediate.message = QStringLiteral("Preview not available for this file type");
         publishImmediate(immediate);
 
         debounce.start(defaultDebounceMs);
@@ -901,9 +1026,7 @@ struct FilePreviewService::Private {
         PreviewWorkerRequest workerRequest;
         workerRequest.requestId = requestId;
         workerRequest.expectedGen = request.expectedGen;
-        workerRequest.path = request.path;
-        workerRequest.name = request.name;
-        workerRequest.isDir = request.isDir;
+        workerRequest.selection = request.selection;
         workerRequest.delayMs = workerDelayMsForTest;
         workerRequest.generation = generation;
         workerRequest.stopping = stopping;
@@ -915,12 +1038,10 @@ struct FilePreviewService::Private {
     }
 
     void onDebounceTimeout() {
-        if (!workAllowed() || selectedPath.isEmpty())
+        if (!workAllowed() || !hasSelection || selection.key.isEmpty())
             return;
         Pending request;
-        request.path = selectedPath;
-        request.name = selectedName;
-        request.isDir = selectedIsDir;
+        request.selection = selection;
         request.expectedGen = generation->load(std::memory_order_relaxed);
         if (workerBusy) {
             pending = request;
@@ -940,16 +1061,45 @@ struct FilePreviewService::Private {
         const quint64 currentGen = generation->load(std::memory_order_relaxed);
         if (!result.cancelled &&
             result.expectedGen == currentGen &&
-            result.data.path == selectedPath &&
+            hasSelection &&
+            result.data.cacheKey == selection.key &&
             result.data.kind != PreviewKind::None) {
-            publishLoaded(result.data);
+            publishLoaded(applySelectionContext(result.data, selection));
             insertCache(result.data);
         }
-        if (pending && pending->expectedGen == currentGen && pending->path == selectedPath) {
+        if (pending && pending->expectedGen == currentGen &&
+            hasSelection && sameSelection(pending->selection, selection)) {
             const Pending next = *pending;
             pending.reset();
             startWorker(next);
         }
+    }
+
+    void select(const PreviewSelection &next) {
+        if (!visible || !enabled)
+            return;
+        if (hasSelection && sameSelection(next, selection)) {
+            if (workAllowed() && !hasActiveState)
+                beginCurrentSelection();
+            return;
+        }
+        selection = next;
+        hasSelection = !next.key.isEmpty();
+        emptyContext = next.source == FilePreviewService::PreviewSource::File
+            ? QStringLiteral("file")
+            : QStringLiteral("clipboard");
+        emptyMessage.clear();
+        if (!hasSelection) {
+            cancelWork();
+            publishNone();
+            return;
+        }
+        if (!workAllowed()) {
+            cancelWork();
+            publishNone();
+            return;
+        }
+        beginCurrentSelection();
     }
 };
 
@@ -985,7 +1135,7 @@ void FilePreviewService::setVisible(bool visible) {
         clearAll();
         return;
     }
-    if (d->workAllowed() && !d->selectedPath.isEmpty())
+    if (d->workAllowed() && d->hasSelection)
         d->beginCurrentSelection();
 }
 
@@ -997,7 +1147,7 @@ void FilePreviewService::setEnabled(bool enabled) {
         clearAll();
         return;
     }
-    if (d->workAllowed() && !d->selectedPath.isEmpty())
+    if (d->workAllowed() && d->hasSelection)
         d->beginCurrentSelection();
 }
 
@@ -1010,42 +1160,72 @@ void FilePreviewService::setPaneAvailable(bool available) {
         d->publishNone();
         return;
     }
-    if (d->workAllowed() && !d->selectedPath.isEmpty() && !d->hasActiveState)
+    if (d->workAllowed() && d->hasSelection && !d->hasActiveState)
         d->beginCurrentSelection();
 }
 
 void FilePreviewService::selectFile(const QString &path, const QString &name, bool isDir) {
-    if (!d || !d->visible || !d->enabled)
-        return;
-    if (path == d->selectedPath && name == d->selectedName && isDir == d->selectedIsDir) {
-        if (d->workAllowed() && !d->hasActiveState)
-            d->beginCurrentSelection();
-        return;
-    }
-    d->selectedPath = path;
-    d->selectedName = name;
-    d->selectedIsDir = isDir;
-    if (path.isEmpty()) {
-        d->cancelWork();
-        d->publishNone();
-        return;
-    }
-    if (!d->workAllowed()) {
-        d->cancelWork();
-        d->publishNone();
-        return;
-    }
-    d->beginCurrentSelection();
-}
-
-void FilePreviewService::clearSelection() {
     if (!d)
         return;
-    if (d->selectedPath.isEmpty() && !d->hasActiveState)
+    PreviewSelection selection;
+    selection.source = PreviewSource::File;
+    selection.key = path;
+    selection.path = path;
+    selection.name = name;
+    selection.isDir = isDir;
+    d->select(selection);
+}
+
+void FilePreviewService::selectClipboardImage(const QString &id,
+                                              const QString &path,
+                                              const QString &name,
+                                              int historyIndex) {
+    if (!d)
         return;
-    d->selectedPath.clear();
-    d->selectedName.clear();
-    d->selectedIsDir = false;
+    PreviewSelection selection;
+    selection.source = PreviewSource::ClipboardImage;
+    selection.itemId = id;
+    selection.path = path;
+    selection.key = path.isEmpty()
+        ? QStringLiteral("clip:image:%1").arg(id)
+        : path;
+    selection.name = name;
+    selection.historyIndex = historyIndex;
+    d->select(selection);
+}
+
+void FilePreviewService::selectClipboardText(const QString &id,
+                                             const QString &text,
+                                             const QString &name,
+                                             int charCount,
+                                             int historyIndex) {
+    if (!d)
+        return;
+    PreviewSelection selection;
+    selection.source = PreviewSource::ClipboardText;
+    selection.itemId = id;
+    selection.key = QStringLiteral("clip:text:%1")
+                        .arg(id.isEmpty() ? QString::number(historyIndex) : id);
+    selection.text = text;
+    selection.name = name;
+    selection.charCount = charCount;
+    selection.historyIndex = historyIndex;
+    d->select(selection);
+}
+
+void FilePreviewService::clearSelection(const QString &context, const QString &message) {
+    if (!d)
+        return;
+    if (!d->hasSelection && !d->hasActiveState) {
+        d->emptyContext = context;
+        d->emptyMessage = message;
+        d->publishNone();
+        return;
+    }
+    d->hasSelection = false;
+    d->selection = PreviewSelection{};
+    d->emptyContext = context;
+    d->emptyMessage = message;
     d->cancelWork();
     d->publishNone();
 }
@@ -1054,9 +1234,10 @@ void FilePreviewService::clearAll() {
     if (!d)
         return;
     d->cancelWork();
-    d->selectedPath.clear();
-    d->selectedName.clear();
-    d->selectedIsDir = false;
+    d->hasSelection = false;
+    d->selection = PreviewSelection{};
+    d->emptyContext = QStringLiteral("file");
+    d->emptyMessage.clear();
     d->cache.clear();
     d->cacheImageBytes = 0;
     d->cacheTextChars = 0;

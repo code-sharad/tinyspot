@@ -99,7 +99,7 @@ This replaces any existing **Alt+Space** binding, including dictation on some se
 | Enter | Run the selected action |
 | Ctrl+K | Show other actions for this result |
 | Ctrl+, | Open Settings |
-| Ctrl+Shift+P | Toggle file previews in file search |
+| Ctrl+Shift+P | Toggle previews in file or clipboard search |
 | Ctrl+Backspace / Ctrl+U | Delete a word / clear the query |
 | Esc | Go back or dismiss the launcher |
 
@@ -112,7 +112,7 @@ This replaces any existing **Alt+Space** binding, including dictation on some se
 | `f invoice` | Matching filenames in indexed folders |
 | `br docs` | Bookmarks in enabled browser profiles |
 | `em rocket` | An emoji to copy |
-| `cb meeting` | Omarchy clipboard history, if enabled |
+| `cb meeting` | Omarchy clipboard history, if enabled (including image/text previews) |
 | `gg wayland` | Google search, if enabled |
 
 Change prefixes, indexed folders and browser sources in **Settings**. Under **Appearance**, follow your Omarchy theme or choose a preset, adjust corner rounding and switch to compact rows. Use the footer’s **Options** button to open Settings or jump to a search mode. [Palette and Settings design](docs/TINYCAST-UI.md)
@@ -146,8 +146,8 @@ Registrations persist across restarts. Link the windows again after restarting t
 
 ## Privacy
 
-- File search indexes names in local folders. Dedicated file search can preview the selected file locally; thumbnails and text excerpts stay in bounded memory, are never logged, and clear on hide, dismiss, lock, or disable. Bookmark search reads enabled browser profiles locally. By default, bookmarks appear only in bookmark mode.
-- Clipboard search is off by default. When enabled, it reads Omarchy's existing history on demand.
+- File search indexes names in local folders. Dedicated file and clipboard search can preview the selected item locally; thumbnails and text excerpts share one bounded in-memory budget, are never logged, and clear on hide, dismiss, lock, disable, or clearing clipboard memory. Bookmark search reads enabled browser profiles locally. By default, bookmarks appear only in bookmark mode.
+- Clipboard search is off by default. When enabled, it reads Omarchy's existing history on demand; clipboard image previews use the same bounded thumbnail pipe and clipboard text is previewed from memory only, never written to a temp file.
 - Google search is off by default. Enabling it also enables suggestions by default, which send partial queries in Google mode to Google as you type. You can turn suggestions off separately.
 - Settings and worktree registrations live under `~/.config/tinyspot/`. Adaptive ranking records usage in `~/.local/state/tinyspot/usage.json`. Both locations respect XDG overrides.
 
@@ -158,7 +158,7 @@ If the shortcut does nothing, run `./build/tinyspot status` in the same session.
 <details>
 <summary>Memory use and rendering measurements</summary>
 
-An earlier hidden live session with the tray enabled used **29.7 MiB PSS**; the file-preview follow-up measured **27.8 MiB fresh hidden** in same-session before/after pairs (at a **~0.55 MiB** PSS increase, well under the 40 MiB target). A separate offscreen sample run measured **0.12 ms median** to Qt's `frameSwapped` signal. That timing is an internal rendering proxy and excludes compositor presentation. See the [measurements and methodology](docs/PERFORMANCE.md).
+An earlier hidden live session with the tray enabled used **29.7 MiB PSS**; preview follow-up same-session comparisons stayed under the **40 MiB** target with no private-memory regression (file previews added ~0.55 MiB PSS fresh; clipboard previews added none in private working set). A separate offscreen sample run measured **0.12 ms median** to Qt's `frameSwapped` signal. That timing is an internal rendering proxy and excludes compositor presentation. See the [measurements and methodology](docs/PERFORMANCE.md).
 
 </details>
 

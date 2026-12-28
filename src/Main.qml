@@ -19,7 +19,9 @@ Window {
                                             || !root.screen || root.screen.width <= 0
                                             || root.screen.width >= root.expandedWidth + 24
     readonly property bool filePreviewMode: backend.fileMode && backend.fileSearchEnabled
-    readonly property bool previewRequested: root.filePreviewMode && backend.filePreviewEnabled
+    readonly property bool clipboardPreviewMode: backend.clipboardMode && backend.clipboardEnabled
+    readonly property bool previewRequested: (root.filePreviewMode || root.clipboardPreviewMode)
+                                             && backend.filePreviewEnabled
                                              && !backend.settingsOpen
     readonly property bool previewPaneVisible: root.previewRequested && root.previewPaneFits
     readonly property bool emojiGridMode: backend.emojiMode && backend.emojiEnabled
@@ -1588,7 +1590,7 @@ Window {
         }
     }
 
-    // ── File preview pane (lazy, dedicated file search only) ──────────────
+    // ── Preview pane (lazy, dedicated file or clipboard search only) ──────
 
     Loader {
         id: previewLoader
@@ -1811,11 +1813,11 @@ Window {
                 }
             }
 
-            // Preview on/off control in dedicated file search.
+            // Preview on/off control in dedicated file and clipboard search.
             Item {
                 id: previewToggleBar
                 objectName: "previewToggleBar"
-                visible: root.filePreviewMode
+                visible: root.filePreviewMode || root.clipboardPreviewMode
                 Layout.preferredWidth: visible ? previewToggleButton.implicitWidth : 0
                 Layout.preferredHeight: root.headerHeight
 
@@ -1829,8 +1831,8 @@ Window {
                     color: previewToggleHover.hovered ? theme.tinyHover : "transparent"
 
                     Accessible.role: Accessible.Button
-                    Accessible.name: backend.filePreviewEnabled ? "Hide file previews" : "Show file previews"
-                    Accessible.description: "Toggle the file preview pane (Ctrl+Shift+P)"
+                    Accessible.name: backend.filePreviewEnabled ? "Hide previews" : "Show previews"
+                    Accessible.description: "Toggle the preview pane (Ctrl+Shift+P)"
                     Accessible.onPressAction: backend.toggleFilePreview()
 
                     HoverHandler {

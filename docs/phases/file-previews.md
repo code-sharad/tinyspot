@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-28
 - **Status:** Implemented (V1); live full focus matrix and V1.1 formats pending
-- **Related docs:** [Interaction design](../INTERACTION-DESIGN.md#file-previews) · [Architecture](../ARCHITECTURE.md) · [Performance](../PERFORMANCE.md#file-preview-measurements-2026-12-28) · [Tinycast UI](../TINYCAST-UI.md)
+- **Related docs:** [Interaction design](../INTERACTION-DESIGN.md#file-and-clipboard-previews) · [Architecture](../ARCHITECTURE.md) · [Performance](../PERFORMANCE.md#file-preview-measurements-2026-12-28) · [Tinycast UI](../TINYCAST-UI.md)
 
 ## What landed
 
@@ -20,7 +20,7 @@
 
 ## Verification (2026-12-28)
 
-- `./bin/test`: **6/6 suites pass**, zero compiler warnings (Release, `-Wall -Wextra -Wpedantic`).
+- `./bin/test`: **7/7 suites pass**, zero compiler warnings (Release, `-Wall -Wextra -Wpedantic`).
 - `qmllint --unqualified disable src/Main.qml src/SettingsView.qml src/PreviewPane.qml`: clean.
 - Preview latency benchmark (offscreen software, 1920×1080 JPEG fixtures): image preview p50 78.2 ms / p95 **81.2 ms** / max 81.4 ms; cached preview p50/p95 **3 µs** / max 17 µs. See [Performance](../PERFORMANCE.md#file-preview-measurements-2026-12-28) for full conditions and regression comparisons.
 - Live Hyprland isolated check: layer mapped at `750×475`; typing `f ` expanded to `1000×475` (`x 268 → 393` back), previews executed (`previews=2`, `preview_p95_us=81228`), second `Escape` returned to `750×475`, `hide` unmapped the layer, log clean.

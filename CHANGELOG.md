@@ -3,7 +3,8 @@
 ## Unreleased
 
 - Search installed apps and open Hyprland windows, focus an existing window or launch a new instance.
-- Preview the selected file in dedicated file search: bounded image/text/folder states, one background worker, 2 MiB decoded cache, 70 ms debounce, no disk cache or watcher, compact outside file mode, `Ctrl+Shift+P` toggle.
+- Preview the selected file in dedicated file search: bounded image/text/folder states, one background worker, 2 MiB decoded cache, 70 ms debounce, no disk cache or watcher, compact outside dedicated search, `Ctrl+Shift+P` toggle.
+- Preview clipboard entries in dedicated clipboard search: selected images show bounded thumbnails through the same worker/cache and clipboard text shows a bounded in-memory excerpt; disabled clipboard mode stays compact with its off row, and clipboard previews clear with clipboard memory, lock, hide, dismiss, disable, or leaving the mode.
 - Register Git worktrees and link editor and terminal windows for the current session.
 - Search filenames, bookmarks and emoji, evaluate expressions and run curated Omarchy controls.
 - Optionally search clipboard history or use Google search and suggestions.
