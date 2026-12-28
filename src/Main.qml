@@ -214,8 +214,8 @@ Window {
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: root.t3 ? 20 : (root.reui ? 22 : 18)
-                    anchors.rightMargin: root.t3 ? 20 : (root.reui ? 20 : 16)
+                    anchors.leftMargin: root.t3 ? 24 : (root.reui ? 22 : 18)
+                    anchors.rightMargin: root.t3 ? 24 : (root.reui ? 20 : 16)
                     spacing: root.t3 ? 10 : (root.reui ? 8 : 12)
 
                     // Subtle search or active mode glyph
@@ -689,8 +689,8 @@ Window {
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.top: emojiCategoryBar.bottom
-                        anchors.leftMargin: root.t3 ? 20 : 18
-                        anchors.rightMargin: root.t3 ? 20 : 18
+                        anchors.leftMargin: root.t3 ? 24 : 18
+                        anchors.rightMargin: root.t3 ? 24 : 18
                         height: 28
 
                         Text {
@@ -854,12 +854,12 @@ Window {
                             width: resultList.width
                             height: headerHeight + root.rowHeight
 
-                            // Inset hairline between sections, aligned to the content gutter (20px).
+                            // Inset hairline between sections, aligned to the 24px content gutter.
                             Rectangle {
                                 visible: rowWrap.hasGroup && !rowWrap.isFirstGroup
-                                x: 20
+                                x: 24
                                 y: 4
-                                width: rowWrap.width - 40
+                                width: rowWrap.width - 48
                                 height: 1
                                 color: root.t3 ? theme.border : theme.borderSubtle
                             }
@@ -867,9 +867,9 @@ Window {
                             // Quiet section header row (matches the content gutter + right Clear link)
                             Item {
                                 visible: rowWrap.hasGroup
-                                x: 20
+                                x: 24
                                 y: rowWrap.isFirstGroup ? 4 : 18
-                                width: rowWrap.width - 40
+                                width: rowWrap.width - 48
                                 height: 16
 
                                 Text {
@@ -923,7 +923,8 @@ Window {
                                 x: 8
                                 y: rowWrap.headerHeight
                                 width: rowWrap.width - 16
-                                height: root.rowHeight
+                                // T3 rows leave a 4px breathing gap between adjacent hover/selected bars.
+                                height: root.t3 ? root.rowHeight - 4 : root.rowHeight
                                 radius: root.rowRadius
                                 color: rowWrap.isSelected
                                        ? theme.selection
@@ -948,8 +949,8 @@ Window {
 
                                 RowLayout {
                                     anchors.fill: parent
-                                    anchors.leftMargin: root.t3 ? 12 : (root.reui ? 8 : 10)
-                                    anchors.rightMargin: root.t3 ? 12 : (root.reui ? 8 : 10)
+                                    anchors.leftMargin: root.t3 ? 16 : (root.reui ? 8 : 10)
+                                    anchors.rightMargin: root.t3 ? 16 : (root.reui ? 8 : 10)
                                     spacing: root.t3 ? 10 : (root.reui ? 8 : 11)
 
                                     // Real app icon when resolved, else crisp monochrome glyph
@@ -1180,8 +1181,8 @@ Window {
 
                     RowLayout {
                         Layout.fillWidth: true
-                        Layout.leftMargin: root.t3 ? 20 : (root.reui ? 16 : 18)
-                        Layout.rightMargin: root.t3 ? 20 : (root.reui ? 16 : 18)
+                        Layout.leftMargin: root.t3 ? 24 : (root.reui ? 16 : 18)
+                        Layout.rightMargin: root.t3 ? 24 : (root.reui ? 16 : 18)
                         Layout.topMargin: root.reui ? 4 : 2
                         Layout.bottomMargin: root.reui ? 4 : 2
 
@@ -1214,7 +1215,7 @@ Window {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         clip: true
-                        spacing: 2
+                        spacing: root.t3 ? 0 : 2
                         model: backend.currentActions
                         currentIndex: backend.actionSelectedIndex
                         boundsBehavior: Flickable.StopAtBounds
@@ -1229,13 +1230,13 @@ Window {
                             readonly property bool isSelected: index === backend.actionSelectedIndex
 
                             width: actionList.width
-                            height: root.reui ? 36 : 40
+                            height: root.t3 ? 36 : (root.reui ? 36 : 40)
 
                             Rectangle {
                                 x: 8
                                 y: 0
                                 width: actWrap.width - 16
-                                height: root.reui ? 36 : 40
+                                height: root.t3 ? 32 : (root.reui ? 36 : 40)
                                 radius: root.rowRadius
                                 color: actWrap.isSelected
                                        ? theme.selection
@@ -1260,8 +1261,8 @@ Window {
 
                                 RowLayout {
                                     anchors.fill: parent
-                                    anchors.leftMargin: root.t3 ? 12 : (root.reui ? 8 : 10)
-                                    anchors.rightMargin: root.t3 ? 12 : (root.reui ? 8 : 10)
+                                    anchors.leftMargin: root.t3 ? 16 : (root.reui ? 8 : 10)
+                                    anchors.rightMargin: root.t3 ? 16 : (root.reui ? 8 : 10)
                                     spacing: root.t3 ? 10 : (root.reui ? 8 : 11)
 
                                     // Naked monochrome outline glyph
@@ -1370,8 +1371,8 @@ Window {
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: root.t3 ? 20 : (root.reui ? 12 : 16)
-                    anchors.rightMargin: root.t3 ? 20 : (root.reui ? 12 : 16)
+                    anchors.leftMargin: root.t3 ? 24 : (root.reui ? 12 : 16)
+                    anchors.rightMargin: root.t3 ? 24 : (root.reui ? 12 : 16)
                     spacing: 11
 
                     Rectangle {
@@ -1431,8 +1432,8 @@ Window {
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: root.t3 ? 20 : (root.reui ? 12 : 16)
-                    anchors.rightMargin: root.t3 ? 20 : (root.reui ? 12 : 16)
+                    anchors.leftMargin: root.t3 ? 24 : (root.reui ? 12 : 16)
+                    anchors.rightMargin: root.t3 ? 24 : (root.reui ? 12 : 16)
                     spacing: root.t3 ? 12 : (root.reui ? 12 : 14)
 
                     // ↑ ↓ navigate

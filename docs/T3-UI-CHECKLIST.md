@@ -85,8 +85,8 @@ Profile behavior (`theme.t3`, implemented in `Main.qml` and `SettingsView.qml`):
 
 - Single clean `#0a0a0a` window surface with a 1px `#191919` border and 12px window radius (the ReUI double-hairline frame is skipped).
 - Search is a single full-row input: the 60px header row itself is the field with 20px horizontal padding, a 17px search icon, 15px text, and no inner box, background panel, border, or focus ring. Settings text fields use borderless `#1e1e1e` fills in T3 Code Dark.
-- Result rows: 36px tall, 6px radius, 13px medium titles, `#818181` metadata, a white-10% selected overlay and white-5.5% hover overlay so rows stay legible on the blurred glass; selected action pill is T3 blue with white text.
-- Category sections use consistent spacing: 12px below the header hairline, 26px for the first section label, then 40px section headers with an inset hairline aligned to the 20px content gutter before every later section.
+- Result rows: 36px slot with a 32px bar and 4px gap between bars, 6px radius, 24px content gutter, 13px medium titles, `#818181` metadata, a white-10% selected overlay and white-5.5% hover overlay so rows stay legible on the blurred glass; selected action pill is T3 blue with white text, inset 16px from the bar edge.
+- Category sections use consistent spacing: 12px below the header hairline, 26px for the first section label, then 40px section headers with an inset hairline aligned to the 24px content gutter before every later section.
 - Navigation labels are sentence case, 12px medium, no wide tracking.
 - Settings sidebar is true black (`#000000`) with a `#191919` divider; cards are `#111111` with `#191919` hairlines; inputs are `#1e1e1e` with focus ring; checked switches and active chips use `#346bf1`.
 - Selected theme tiles use the blue-tinted `#121b34` fill plus a `#346bf1` check mark.
