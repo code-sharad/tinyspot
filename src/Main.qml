@@ -234,8 +234,12 @@ Window {
     readonly property bool actionsFrosted: theme.surfaceMode !== "solid"
     readonly property color actionSheetFill: actionsFrosted
                                              ? Qt.alpha(theme.uiPopoverBackground,
-                                                        theme.light ? 0.36 : 0.28)
+                                                        theme.light ? 0.28 : 0.24)
                                              : Qt.alpha(theme.uiPopoverBackground, 1)
+    readonly property color actionPanelFill: actionsFrosted
+                                             ? Qt.alpha(theme.uiPanelFill,
+                                                        theme.light ? 0.54 : 0.50)
+                                             : theme.uiPanelFill
     readonly property int actionRowHeight: 46
     readonly property int actionRowGap: 2
     readonly property int actionPaddingY: 8
@@ -256,7 +260,7 @@ Window {
     }
     readonly property int actionMenuHeaderHeight: 0
     readonly property int actionMenuHeight: {
-        const maxAvail = Math.max(120, root.height - root.headerExtent - root.footerReservedHeight - 54)
+        const maxAvail = Math.max(120, root.height - root.headerExtent - 54)
         return Math.min(maxAvail, actionMenuListBody + actionPaddingY * 2 + 1 + actionHintBarHeight)
     }
 
@@ -1099,7 +1103,7 @@ Window {
         anchors.fill: parent
         visible: !backend.onboardingOpen && !backend.settingsOpen
         radius: root.panelRadius
-        fillColor: theme.uiPanelFill
+        fillColor: backend.actionsOpen ? root.actionPanelFill : theme.uiPanelFill
         strokeColor: theme.uiPanelStroke
         strokeWidth: 1
     }
@@ -1114,8 +1118,7 @@ Window {
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.topMargin: backend.actionsOpen && !backend.settingsOpen && !backend.onboardingOpen
-                           ? Math.min(root.height - root.footerReservedHeight,
-                                      root.headerExtent + root.actionMenuHeight)
+                           ? Math.min(root.height, root.headerExtent + root.actionMenuHeight)
                            : 0
         anchors.bottom: parent.bottom
         clip: true
@@ -2284,6 +2287,7 @@ Window {
         anchors.bottom: parent.bottom
         height: root.footerStripHeight
         visible: backend.showFooterStrip && !backend.settingsOpen && !backend.onboardingOpen
+                 && !backend.actionsOpen
         z: 20
 
         // Match the panel's superellipse bottom corners instead of overlaying a
@@ -2479,22 +2483,20 @@ Window {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
-            anchors.topMargin: Math.min(root.height - root.footerReservedHeight,
-                                        root.headerExtent + root.actionMenuHeight)
+            anchors.topMargin: Math.min(root.height, root.headerExtent + root.actionMenuHeight)
             anchors.bottom: parent.bottom
-            anchors.bottomMargin: root.footerReservedHeight
 
             Shape {
                 anchors.fill: parent
 
                 ShapePath {
-                    fillColor: theme.light ? Qt.rgba(0, 0, 0, 0.16) : Qt.rgba(0, 0, 0, 0.44)
+                    fillColor: theme.light ? Qt.rgba(0, 0, 0, 0.10) : Qt.rgba(0, 0, 0, 0.28)
                     strokeColor: "transparent"
                     strokeWidth: 0
                     PathSvg {
                         path: Icons.smoothBottomPath(
                                   actionScrim.width, actionScrim.height,
-                                  backend.showFooterStrip ? 0 : root.panelRadius, 1)
+                                  root.panelRadius, 1)
                     }
                 }
             }
