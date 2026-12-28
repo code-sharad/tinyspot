@@ -55,6 +55,7 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantList bookmarkSources READ bookmarkSources NOTIFY bookmarksChanged)
     Q_PROPERTY(QStringList customBookmarkPaths READ customBookmarkPaths NOTIFY settingsChanged)
     Q_PROPERTY(QString prefixError READ prefixError NOTIFY prefixErrorChanged)
+    Q_PROPERTY(QString settingsSaveError READ settingsSaveError NOTIFY settingsSaveErrorChanged)
     Q_PROPERTY(QString settingsConfigPath READ settingsConfigPath CONSTANT)
 
     Q_PROPERTY(bool calculatorEnabled READ calculatorEnabled WRITE setCalculatorEnabled NOTIFY settingsChanged)
@@ -65,6 +66,7 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantMap preview READ preview NOTIFY previewChanged)
     Q_PROPERTY(bool clipboardEnabled READ clipboardEnabled WRITE setClipboardEnabled NOTIFY settingsChanged)
     Q_PROPERTY(QString clipboardPrefix READ clipboardPrefix WRITE setClipboardPrefix NOTIFY settingsChanged)
+    Q_PROPERTY(bool clipboardLoading READ clipboardLoading NOTIFY clipboardLoadingChanged)
     Q_PROPERTY(bool emojiEnabled READ emojiEnabled WRITE setEmojiEnabled NOTIFY settingsChanged)
     Q_PROPERTY(QString emojiPrefix READ emojiPrefix WRITE setEmojiPrefix NOTIFY settingsChanged)
     Q_PROPERTY(bool googleSearchEnabled READ googleSearchEnabled WRITE setGoogleSearchEnabled NOTIFY settingsChanged)
@@ -159,6 +161,7 @@ public:
     QVariantList bookmarkSources() const { return m_bookmarkSourcesVariant; }
     QStringList customBookmarkPaths() const { return m_settings->settings().customBookmarkPaths; }
     QString prefixError() const { return m_prefixError; }
+    QString settingsSaveError() const { return m_settingsSaveError; }
     QString settingsConfigPath() const;
 
     bool calculatorEnabled() const { return m_settings->settings().calculatorEnabled; }
@@ -174,6 +177,7 @@ public:
     bool includeFilesInGlobalSearch() const { return m_settings->settings().includeFilesInGlobalSearch; }
     void setIncludeFilesInGlobalSearch(bool on);
     bool clipboardEnabled() const { return m_settings->settings().clipboardEnabled; }
+    bool clipboardLoading() const { return m_clipboardLoading; }
     void setClipboardEnabled(bool on);
     QString clipboardPrefix() const { return m_settings->settings().clipboardPrefix; }
     void setClipboardPrefix(const QString &prefix);
@@ -332,6 +336,7 @@ public:
     Q_INVOKABLE void backspaceWord();
     Q_INVOKABLE void appendNormalizedText(const QString &text);
     Q_INVOKABLE void pasteClipboard();
+    Q_INVOKABLE QString normalizedClipboardText() const;
     Q_INVOKABLE void activate();
     Q_INVOKABLE void activateIndex(int idx);
     Q_INVOKABLE bool triggerActionShortcut(const QString &key);
@@ -349,6 +354,8 @@ signals:
     void settingsOpenChanged();
     void settingsChanged();
     void prefixErrorChanged();
+    void settingsSaveErrorChanged();
+    void clipboardLoadingChanged();
     void bookmarksChanged();
     void filesChanged();
     void usageChanged();
@@ -404,13 +411,16 @@ private:
     Entry makeClipboardEntry(const ClipboardItem &item) const;
     void applyFileIndexResult(FileIndexSnapshot snap, quint64 gen);
     void ensureClipboardLoaded();
+    void applyClipboardLoadResult(QVector<ClipboardItem> items, const QString &error, quint64 gen);
     void clearClipboardMemory();
     void recordUsageIfEligible(const Entry &entry);
-    void saveAndNotifySettings(bool rebuild = false, bool rescan = false);
+    void setSettingsSaveError(const QString &error);
+    bool persistSettings();
+    bool saveAndNotifySettings(bool rebuild = false, bool rescan = false);
     void toggleSampleNightLight();
     bool executeAction(const Entry &entry, const ItemAction &action, bool isPrimary);
     bool launchDesktopAppById(const QString &appId, QString *errorOut);
-    void openFolder(const QString &path);
+    bool openFolder(const QString &path, QString *errorOut = nullptr);
     void setStatusBanner(const QString &msg);
     void pollLockState();
 
@@ -447,6 +457,8 @@ private:
     QString m_clipboardPathOverride;
     QVector<ClipboardItem> m_clipboardItems;
     bool m_clipboardLoaded = false;
+    bool m_clipboardLoading = false;
+    quint64 m_clipboardLoadGen = 0;
     bool m_clipboardMode = false;
     bool m_emojiMode = false;
     bool m_emojiSearchActive = false;
@@ -478,6 +490,7 @@ private:
     int m_actionSelected = 0;
     QString m_lastStatus;
     QString m_prefixError;
+    QString m_settingsSaveError;
     QString m_lastOutcome;
     QString m_statusBanner;
     bool m_nightLightOn = false;

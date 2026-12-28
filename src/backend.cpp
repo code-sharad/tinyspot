@@ -74,6 +74,18 @@ QString expandUserPath(const QString &raw) {
     return p;
 }
 
+QString normalizeInputText(const QString &text) {
+    QString normalized;
+    normalized.reserve(text.size());
+    for (QChar ch : text) {
+        if (ch == QLatin1Char('\n') || ch == QLatin1Char('\r') || ch == QLatin1Char('\t'))
+            normalized.append(QLatin1Char(' '));
+        else if (ch.unicode() >= 32)
+            normalized.append(ch);
+    }
+    return normalized;
+}
+
 } // namespace
 
 Backend::Backend(const QString &backendName, QObject *parent)
@@ -954,7 +966,7 @@ bool Backend::extractPrefixQueryPreserveCase(const QString &rawQuery,
 }
 
 bool Backend::extractBookmarkQuery(const QString &rawQuery, QString *subQueryOut) const {
-    if (!m_settings || !m_settings->settings().bookmarksEnabled)
+    if (!m_settings)
         return false;
     const QString prefix = LauncherSettings::normalizeBookmarkPrefix(m_settings->settings().bookmarkPrefix);
     return extractPrefixQuery(rawQuery, prefix, subQueryOut);
@@ -1041,19 +1053,49 @@ void Backend::applyFileIndexResult(FileIndexSnapshot snap, quint64 gen) {
 }
 
 void Backend::ensureClipboardLoaded() {
-    if (m_clipboardLoaded)
+    if (m_clipboardLoaded || m_clipboardLoading)
         return;
-    m_clipboardLoaded = true;
-    m_clipboardItems.clear();
     if (!m_settings || !m_settings->settings().clipboardEnabled)
         return;
-    QString err;
-    m_clipboardItems = ClipboardHistory::loadFromFile(m_clipboardPathOverride, &err);
-    if (!err.isEmpty() && m_clipboardItems.isEmpty())
-        setStatusBanner(err);
+    m_clipboardItems.clear();
+    m_clipboardLoading = true;
+    emit clipboardLoadingChanged();
+    const quint64 gen = ++m_clipboardLoadGen;
+    const QString path = m_clipboardPathOverride;
+    QPointer<Backend> self(this);
+    QThreadPool::globalInstance()->start([self, path, gen]() {
+        QString err;
+        QVector<ClipboardItem> items = ClipboardHistory::loadFromFile(path, &err);
+        QMetaObject::invokeMethod(QCoreApplication::instance(), [self, items = std::move(items), err, gen]() {
+            if (!self)
+                return;
+            self->applyClipboardLoadResult(std::move(items), err, gen);
+        }, Qt::QueuedConnection);
+    });
+}
+
+void Backend::applyClipboardLoadResult(QVector<ClipboardItem> items, const QString &error, quint64 gen) {
+    if (gen != m_clipboardLoadGen)
+        return;
+    if (m_clipboardLoading) {
+        m_clipboardLoading = false;
+        emit clipboardLoadingChanged();
+    }
+    if (!m_clipboardMode || !m_settings || !m_settings->settings().clipboardEnabled)
+        return;
+    m_clipboardLoaded = true;
+    m_clipboardItems = std::move(items);
+    if (!error.isEmpty() && m_clipboardItems.isEmpty())
+        setStatusBanner(error);
+    recomputeFilter(true);
 }
 
 void Backend::clearClipboardMemory() {
+    ++m_clipboardLoadGen;
+    if (m_clipboardLoading) {
+        m_clipboardLoading = false;
+        emit clipboardLoadingChanged();
+    }
     if (!m_clipboardItems.isEmpty()) {
         for (ClipboardItem &it : m_clipboardItems)
             it.text.clear();
@@ -1099,12 +1141,32 @@ void Backend::recordUsageIfEligible(const Entry &entry) {
     emit usageChanged();
 }
 
-void Backend::saveAndNotifySettings(bool rebuild, bool rescan) {
-    if (m_mode == Mode::Live && m_settings) {
-        QString saveErr;
-        if (!m_settings->save(&saveErr))
-            setStatusBanner(saveErr.isEmpty() ? QStringLiteral("Failed to save settings") : saveErr);
+void Backend::setSettingsSaveError(const QString &error) {
+    if (m_settingsSaveError == error)
+        return;
+    m_settingsSaveError = error;
+    emit settingsSaveErrorChanged();
+}
+
+bool Backend::persistSettings() {
+    if (m_mode != Mode::Live || !m_settings)
+        return true;
+    QString saveErr;
+    if (!m_settings->save(&saveErr)) {
+        const QString msg = saveErr.isEmpty() ? QStringLiteral("Failed to save settings") : saveErr;
+        setSettingsSaveError(msg);
+        setStatusBanner(msg);
+        return false;
     }
+    const QString previous = m_settingsSaveError;
+    setSettingsSaveError({});
+    if (!previous.isEmpty() && m_statusBanner == previous)
+        setStatusBanner({});
+    return true;
+}
+
+bool Backend::saveAndNotifySettings(bool rebuild, bool rescan) {
+    const bool saved = persistSettings();
     if (rescan && m_mode == Mode::Live)
         rescanBookmarks();
     if (rebuild) {
@@ -1116,17 +1178,14 @@ void Backend::saveAndNotifySettings(bool rebuild, bool rescan) {
     emit settingsChanged();
     if (m_mode == Mode::Sample)
         recomputeFilter(true);
+    return saved;
 }
 
 void Backend::setBookmarksEnabled(bool on) {
     if (!m_settings || m_settings->settings().bookmarksEnabled == on)
         return;
     m_settings->settings().bookmarksEnabled = on;
-    if (m_mode == Mode::Live) {
-        QString saveErr;
-        if (!m_settings->save(&saveErr))
-            setStatusBanner(saveErr.isEmpty() ? QStringLiteral("Failed to save settings") : saveErr);
-    }
+    persistSettings();
     if (!on) {
         rebuildMergedBookmarksFromMemory();
         emit settingsChanged();
@@ -1176,11 +1235,7 @@ void Backend::setThemeId(const QString &id) {
     copy.themeId = id;
     m_settings->setSettings(copy);
     const QString effective = m_settings->settings().themeId;
-    if (m_mode == Mode::Live) {
-        QString saveErr;
-        if (!m_settings->save(&saveErr))
-            setStatusBanner(saveErr.isEmpty() ? QStringLiteral("Failed to save settings") : saveErr);
-    }
+    persistSettings();
     emit settingsChanged();
     emit themeSettingChanged(effective);
 }
@@ -1192,11 +1247,7 @@ void Backend::setCornerRadiusOverride(int r) {
     if (m_settings->settings().cornerRadiusOverride == norm)
         return;
     m_settings->settings().cornerRadiusOverride = norm;
-    if (m_mode == Mode::Live) {
-        QString saveErr;
-        if (!m_settings->save(&saveErr))
-            setStatusBanner(saveErr.isEmpty() ? QStringLiteral("Failed to save settings") : saveErr);
-    }
+    persistSettings();
     emit settingsChanged();
     emit cornerRadiusSettingChanged(norm);
 }
@@ -1265,11 +1316,7 @@ void Backend::setCloseOnBlur(bool on) {
     if (!m_settings || m_settings->settings().closeOnBlur == on)
         return;
     m_settings->settings().closeOnBlur = on;
-    if (m_mode == Mode::Live) {
-        QString saveErr;
-        if (!m_settings->save(&saveErr))
-            setStatusBanner(saveErr.isEmpty() ? QStringLiteral("Failed to save settings") : saveErr);
-    }
+    persistSettings();
     emit settingsChanged();
     emit closeOnBlurChanged(on);
 }
@@ -1300,11 +1347,7 @@ void Backend::setFileSearchEnabled(bool on) {
     if (!m_settings || m_settings->settings().fileSearchEnabled == on)
         return;
     m_settings->settings().fileSearchEnabled = on;
-    if (m_mode == Mode::Live) {
-        QString saveErr;
-        if (!m_settings->save(&saveErr))
-            setStatusBanner(saveErr.isEmpty() ? QStringLiteral("Failed to save settings") : saveErr);
-    }
+    persistSettings();
     emit settingsChanged();
     if (!on) {
         m_fileScanGen->fetch_add(1, std::memory_order_relaxed);
@@ -1551,12 +1594,25 @@ bool Backend::addFileSearchRoot(const QString &path) {
         : FileIndex::defaultRoots();
     if (list.contains(canon) || list.size() >= 10)
         return false;
+    const QStringList oldRoots = m_settings->settings().fileSearchRoots;
+    const bool oldConfigured = m_settings->settings().fileSearchRootsConfigured;
     list.push_back(canon);
     m_settings->settings().fileSearchRoots = list;
     m_settings->settings().fileSearchRootsConfigured = true;
-    saveAndNotifySettings(false, false);
-    if (m_mode == Mode::Live)
-        rescanFiles();
+    if (m_mode == Mode::Live && !persistSettings()) {
+        m_settings->settings().fileSearchRoots = oldRoots;
+        m_settings->settings().fileSearchRootsConfigured = oldConfigured;
+        emit settingsChanged();
+        return false;
+    }
+    if (m_mode == Mode::Sample) {
+        emit settingsChanged();
+        emit filesChanged();
+        recomputeFilter(true);
+        return true;
+    }
+    emit settingsChanged();
+    rescanFiles();
     emit filesChanged();
     return true;
 }
@@ -1799,9 +1855,7 @@ void Backend::setBrowserEnabled(const QString &browserId, bool enabled) {
         return;
     }
 
-    QString saveErr;
-    if (!m_settings->save(&saveErr))
-        setStatusBanner(saveErr.isEmpty() ? QStringLiteral("Failed to save settings") : saveErr);
+    persistSettings();
     emit settingsChanged();
 
     // Instant in-memory filter when disabling or when already cached!
@@ -1845,9 +1899,21 @@ bool Backend::addCustomBookmarkPath(const QString &path) {
     QStringList list = m_settings->settings().customBookmarkPaths;
     if (list.contains(p) || list.size() >= 20)
         return false;
+    const QStringList oldList = m_settings->settings().customBookmarkPaths;
     list.push_back(p);
     m_settings->settings().customBookmarkPaths = list;
-    saveAndNotifySettings(false, true);
+    if (m_mode == Mode::Live && !persistSettings()) {
+        m_settings->settings().customBookmarkPaths = oldList;
+        emit settingsChanged();
+        return false;
+    }
+    if (m_mode == Mode::Sample) {
+        emit settingsChanged();
+        recomputeFilter(true);
+        return true;
+    }
+    emit settingsChanged();
+    rescanBookmarks();
     return true;
 }
 
@@ -1938,9 +2004,7 @@ void Backend::resetSettings() {
     m_googleSuggestionsQuery.clear();
     m_googleSuggestions.clear();
     if (m_mode == Mode::Live) {
-        QString saveErr;
-        if (!m_settings->save(&saveErr))
-            setStatusBanner(saveErr.isEmpty() ? QStringLiteral("Failed to save settings") : saveErr);
+        persistSettings();
         m_rawBookmarksByBrowser.clear();
         m_bookmarkCache.clear();
         rescanBookmarks();
@@ -2706,6 +2770,8 @@ QString Backend::emptyMessage() const {
     if (m_clipboardMode) {
         if (!m_settings || !m_settings->settings().clipboardEnabled)
             return QStringLiteral("Clipboard history is turned off");
+        if (m_clipboardLoading)
+            return QStringLiteral("Loading clipboard history…");
         return QStringLiteral("No matching clipboard entries");
     }
     if (m_emojiMode)
@@ -2834,13 +2900,13 @@ void Backend::recomputeFilter(bool preserveSelection,
         : QStringLiteral("gg");
 
     const bool bmMode = (m_mode == Mode::Live) && extractBookmarkQuery(m_query, &bookmarkSubQuery);
-    const bool fMode = !bmMode && m_settings && m_settings->settings().fileSearchEnabled &&
+    const bool fMode = !bmMode && m_settings &&
                        (m_mode == Mode::Live || m_fileIndex.count() > 0) &&
                        extractPrefixQuery(m_query, fPrefix, &fileSubQuery);
     const bool cbMode = !bmMode && !fMode && m_settings &&
                         (m_mode == Mode::Live || !m_clipboardPathOverride.isEmpty()) &&
                         extractPrefixQuery(m_query, cbPrefix, &clipSubQuery);
-    const bool emMode = !bmMode && !fMode && !cbMode && (!m_settings || m_settings->settings().emojiEnabled) &&
+    const bool emMode = !bmMode && !fMode && !cbMode &&
                         extractPrefixQuery(m_query, emPrefix, &emojiSubQuery);
     const bool gmMode = !bmMode && !fMode && !cbMode && !emMode && m_settings &&
                         extractPrefixQueryPreserveCase(m_query, gPrefix, &googleSubQuery);
@@ -2896,23 +2962,60 @@ void Backend::recomputeFilter(bool preserveSelection,
     const int baseCount = static_cast<int>(m_entries.size());
     const int transBase = baseCount + static_cast<int>(m_bookmarkEntries.size());
 
+    auto addDisabledSourceRow = [&](const QString &id, const QString &kind, const QString &badge,
+                                    const QString &title, const QString &subtitle,
+                                    const QString &glyph) {
+        Entry prompt;
+        prompt.id = id;
+        prompt.kind = kind;
+        prompt.badge = badge;
+        prompt.title = title;
+        prompt.subtitle = subtitle;
+        prompt.verb = QStringLiteral("Settings");
+        prompt.iconGlyph = glyph;
+        prompt.sourcePriority = 500;
+        prompt.actions = {
+            {QStringLiteral("open-settings"), QStringLiteral("Open Settings"),
+             subtitle, QStringLiteral("Enter"), {}, {}},
+        };
+        const int idx = static_cast<int>(m_transientEntries.size());
+        m_transientEntries.push_back(std::move(prompt));
+        matches.push_back({transBase + idx, 5000});
+    };
+
     if (bmMode) {
-        matches.reserve(m_bookmarkEntries.size());
-        for (int i = 0; i < m_bookmarkEntries.size(); ++i) {
-            const Entry &e = m_bookmarkEntries.at(i);
-            const int sc = bookmarkSubQuery.isEmpty()
-                ? (1000 - std::min(i, 999))
-                : scoreEntry(e, bookmarkSubQuery);
-            if (sc > 0)
-                matches.push_back({baseCount + i, sc});
+        if (!m_settings || !m_settings->settings().bookmarksEnabled) {
+            addDisabledSourceRow(QStringLiteral("launcher:disabled-bookmarks"),
+                                 QStringLiteral("BOOKMARK"), QStringLiteral("BM"),
+                                 QStringLiteral("Bookmark search is off"),
+                                 QStringLiteral("Enable browser bookmarks in Settings"),
+                                 QStringLiteral("\U000F00C0"));
+        } else {
+            matches.reserve(m_bookmarkEntries.size());
+            for (int i = 0; i < m_bookmarkEntries.size(); ++i) {
+                const Entry &e = m_bookmarkEntries.at(i);
+                const int sc = bookmarkSubQuery.isEmpty()
+                    ? (1000 - std::min(i, 999))
+                    : scoreEntry(e, bookmarkSubQuery);
+                if (sc > 0)
+                    matches.push_back({baseCount + i, sc});
+            }
         }
     } else if (fMode) {
-        const QVector<FileHit> hits = FileIndex::search(m_fileIndex, fileSubQuery, 60);
-        m_transientEntries.reserve(hits.size());
-        matches.reserve(hits.size());
-        for (int i = 0; i < hits.size(); ++i) {
-            m_transientEntries.push_back(makeFileEntry(hits.at(i)));
-            matches.push_back({transBase + i, 1000 + hits.at(i).score});
+        if (!m_settings || !m_settings->settings().fileSearchEnabled) {
+            addDisabledSourceRow(QStringLiteral("launcher:disabled-files"),
+                                 QStringLiteral("FILE"), QStringLiteral("FILE"),
+                                 QStringLiteral("File search is off"),
+                                 QStringLiteral("Enable file search and indexed folders in Settings"),
+                                 QStringLiteral("\U000F09EE"));
+        } else {
+            const QVector<FileHit> hits = FileIndex::search(m_fileIndex, fileSubQuery, 60);
+            m_transientEntries.reserve(hits.size());
+            matches.reserve(hits.size());
+            for (int i = 0; i < hits.size(); ++i) {
+                m_transientEntries.push_back(makeFileEntry(hits.at(i)));
+                matches.push_back({transBase + i, 1000 + hits.at(i).score});
+            }
         }
     } else if (cbMode) {
         if (!m_settings || !m_settings->settings().clipboardEnabled) {
@@ -2944,64 +3047,72 @@ void Backend::recomputeFilter(bool preserveSelection,
             }
         }
     } else if (emMode) {
-        const auto &catalog = EmojiCatalog::all();
-        const bool boostUsage = m_usage && (!m_settings || m_settings->settings().adaptiveRankingEnabled);
-        const bool browsing = emojiSubQuery.isEmpty();
-        QVector<int> hits;
+        if (!m_settings || !m_settings->settings().emojiEnabled) {
+            addDisabledSourceRow(QStringLiteral("launcher:disabled-emoji"),
+                                 QStringLiteral("EMOJI"), QStringLiteral("EM"),
+                                 QStringLiteral("Emoji picker is off"),
+                                 QStringLiteral("Enable the emoji picker in Settings"),
+                                 QString());
+        } else {
+            const auto &catalog = EmojiCatalog::all();
+            const bool boostUsage = m_usage && (!m_settings || m_settings->settings().adaptiveRankingEnabled);
+            const bool browsing = emojiSubQuery.isEmpty();
+            QVector<int> hits;
 
-        if (browsing && m_emojiCategory == QLatin1String("Frequent")) {
-            const QVariantList freq = frequentEmojis();
-            if (freq.isEmpty()) {
-                m_emojiCategory = QStringLiteral("Smileys");
-            } else {
-                hits.reserve(freq.size());
-                for (const QVariant &v : freq) {
-                    const QString favId = v.toMap().value(QStringLiteral("id")).toString();
-                    for (int i = 0; i < catalog.size(); ++i) {
-                        if (EmojiCatalog::stableId(catalog.at(i).emoji) == favId) {
-                            hits.push_back(i);
-                            break;
+            if (browsing && m_emojiCategory == QLatin1String("Frequent")) {
+                const QVariantList freq = frequentEmojis();
+                if (freq.isEmpty()) {
+                    m_emojiCategory = QStringLiteral("Smileys");
+                } else {
+                    hits.reserve(freq.size());
+                    for (const QVariant &v : freq) {
+                        const QString favId = v.toMap().value(QStringLiteral("id")).toString();
+                        for (int i = 0; i < catalog.size(); ++i) {
+                            if (EmojiCatalog::stableId(catalog.at(i).emoji) == favId) {
+                                hits.push_back(i);
+                                break;
+                            }
                         }
                     }
                 }
             }
-        }
-        if (!(browsing && m_emojiCategory == QLatin1String("Frequent"))) {
-            const QString category = browsing ? m_emojiCategory : QString();
-            hits = EmojiCatalog::search(emojiSubQuery, 200, category);
-        }
-        m_transientEntries.reserve(hits.size());
-        matches.reserve(hits.size());
+            if (!(browsing && m_emojiCategory == QLatin1String("Frequent"))) {
+                const QString category = browsing ? m_emojiCategory : QString();
+                hits = EmojiCatalog::search(emojiSubQuery, 200, category);
+            }
+            m_transientEntries.reserve(hits.size());
+            matches.reserve(hits.size());
 
-        for (int rank = 0; rank < hits.size(); ++rank) {
-            const EmojiEntry &em = catalog.at(hits.at(rank));
-            const QString id = EmojiCatalog::stableId(em.emoji);
-            const QString glyph = QString::fromUtf8(em.emoji);
-            const QString label = QString::fromUtf8(em.label);
+            for (int rank = 0; rank < hits.size(); ++rank) {
+                const EmojiEntry &em = catalog.at(hits.at(rank));
+                const QString id = EmojiCatalog::stableId(em.emoji);
+                const QString glyph = QString::fromUtf8(em.emoji);
+                const QString label = QString::fromUtf8(em.label);
 
-            Entry ee;
-            ee.id = id;
-            ee.kind = QStringLiteral("EMOJI");
-            ee.badge = QStringLiteral("EM");
-            ee.title = label;
-            ee.subtitle = QString::fromUtf8(em.category);
-            ee.verb = QStringLiteral("Copy");
-            ee.iconGlyph = glyph;
-            ee.rawText = glyph;
-            ee.actions = {
-                {QStringLiteral("copy-emoji"), QStringLiteral("Copy emoji"),
-                 glyph, QStringLiteral("Enter"), {}, {}},
-                {QStringLiteral("copy-emoji-label"), QStringLiteral("Copy emoji & label"),
-                 QStringLiteral("%1 %2").arg(glyph, label), QStringLiteral("Alt+L"), {}, {}},
-                {QStringLiteral("copy-label"), QStringLiteral("Copy label"),
-                 label, QStringLiteral("Alt+N"), {}, {}},
-            };
-            const int usageBoost = (boostUsage && !browsing)
-                ? m_usage->scoreBoost(id, emojiSubQuery)
-                : 0;
-            const int idx = static_cast<int>(m_transientEntries.size());
-            m_transientEntries.push_back(std::move(ee));
-            matches.push_back({transBase + idx, 10000 - rank + usageBoost * 20});
+                Entry ee;
+                ee.id = id;
+                ee.kind = QStringLiteral("EMOJI");
+                ee.badge = QStringLiteral("EM");
+                ee.title = label;
+                ee.subtitle = QString::fromUtf8(em.category);
+                ee.verb = QStringLiteral("Copy");
+                ee.iconGlyph = glyph;
+                ee.rawText = glyph;
+                ee.actions = {
+                    {QStringLiteral("copy-emoji"), QStringLiteral("Copy emoji"),
+                     glyph, QStringLiteral("Enter"), {}, {}},
+                    {QStringLiteral("copy-emoji-label"), QStringLiteral("Copy emoji & label"),
+                     QStringLiteral("%1 %2").arg(glyph, label), QStringLiteral("Alt+L"), {}, {}},
+                    {QStringLiteral("copy-label"), QStringLiteral("Copy label"),
+                     label, QStringLiteral("Alt+N"), {}, {}},
+                };
+                const int usageBoost = (boostUsage && !browsing)
+                    ? m_usage->scoreBoost(id, emojiSubQuery)
+                    : 0;
+                const int idx = static_cast<int>(m_transientEntries.size());
+                m_transientEntries.push_back(std::move(ee));
+                matches.push_back({transBase + idx, 10000 - rank + usageBoost * 20});
+            }
         }
     } else if (gmMode) {
         if (!m_settings || !m_settings->settings().googleSearchEnabled) {
@@ -3247,6 +3358,11 @@ void Backend::recomputeFilter(bool preserveSelection,
         }
     }
 
+    if (m_actionsOpen && selectedEntryId() != prevId) {
+        closeActions();
+        setStatusBanner(QStringLiteral("Selected item is no longer available — choose again"));
+    }
+
     emit resultsChanged();
     emit selectionChanged();
     recomputeActions();
@@ -3360,14 +3476,7 @@ void Backend::backspaceWord() {
 }
 
 void Backend::appendNormalizedText(const QString &text) {
-    QString normalized;
-    normalized.reserve(text.size());
-    for (QChar ch : text) {
-        if (ch == QLatin1Char('\n') || ch == QLatin1Char('\r') || ch == QLatin1Char('\t'))
-            normalized.append(QLatin1Char(' '));
-        else if (ch.unicode() >= 32)
-            normalized.append(ch);
-    }
+    const QString normalized = normalizeInputText(text);
     if (normalized.isEmpty())
         return;
     if (m_actionsOpen)
@@ -3379,6 +3488,12 @@ void Backend::appendNormalizedText(const QString &text) {
 void Backend::pasteClipboard() {
     if (auto *cb = QGuiApplication::clipboard())
         appendNormalizedText(cb->text());
+}
+
+QString Backend::normalizedClipboardText() const {
+    if (auto *cb = QGuiApplication::clipboard())
+        return normalizeInputText(cb->text());
+    return {};
 }
 
 bool Backend::launchDesktopAppById(const QString &appId, QString *errorOut) {
@@ -3396,15 +3511,42 @@ bool Backend::launchDesktopAppById(const QString &appId, QString *errorOut) {
     return false;
 }
 
-void Backend::openFolder(const QString &path) {
-    if (m_launchDisabledForTest || path.isEmpty())
-        return;
+bool Backend::openFolder(const QString &path, QString *errorOut) {
+    if (path.isEmpty()) {
+        if (errorOut)
+            *errorOut = QStringLiteral("Path unavailable");
+        return false;
+    }
+    if (!QFileInfo::exists(path)) {
+        if (errorOut)
+            *errorOut = QStringLiteral("Path no longer exists");
+        return false;
+    }
+    if (m_launchDisabledForTest)
+        return true;
     const QString xdgOpen = QStandardPaths::findExecutable(QStringLiteral("xdg-open"));
-    if (!xdgOpen.isEmpty())
-        QProcess::startDetached(xdgOpen, {path}, QDir::homePath());
+    if (xdgOpen.isEmpty()) {
+        if (errorOut)
+            *errorOut = QStringLiteral("xdg-open is unavailable");
+        return false;
+    }
+    if (!QProcess::startDetached(xdgOpen, {path}, QDir::homePath())) {
+        if (errorOut)
+            *errorOut = QStringLiteral("Failed to open path");
+        return false;
+    }
+    return true;
 }
 
 bool Backend::executeAction(const Entry &entry, const ItemAction &action, bool isPrimary) {
+    if (action.id == QStringLiteral("open-settings")) {
+        openSettings();
+        m_lastOutcome = QStringLiteral("launcher:settings:open");
+        emit statusChanged();
+        emit executed(m_lastOutcome);
+        return false;
+    }
+
     // Calculator actions work in both Sample and Live modes.
     if (action.id == QStringLiteral("copy-result")) {
         if (auto *cb = QGuiApplication::clipboard())
@@ -3414,7 +3556,7 @@ bool Backend::executeAction(const Entry &entry, const ItemAction &action, bool i
         closeActions();
         emit statusChanged();
         emit executed(m_lastOutcome);
-        return true;
+        return false;
     }
     if (action.id == QStringLiteral("copy-expr")) {
         if (auto *cb = QGuiApplication::clipboard())
@@ -3424,7 +3566,7 @@ bool Backend::executeAction(const Entry &entry, const ItemAction &action, bool i
         closeActions();
         emit statusChanged();
         emit executed(m_lastOutcome);
-        return true;
+        return false;
     }
     if (action.id == QStringLiteral("use-result")) {
         closeActions();
@@ -3440,10 +3582,8 @@ bool Backend::executeAction(const Entry &entry, const ItemAction &action, bool i
         if (auto *cb = QGuiApplication::clipboard())
             cb->setText(entry.rawText);
         recordUsageIfEligible(entry);
-        m_lastStatus = QStringLiteral("Copied %1").arg(entry.rawText);
         m_lastOutcome = QStringLiteral("%1:copy-emoji").arg(entry.id);
         closeActions();
-        emit statusChanged();
         emit executed(m_lastOutcome);
         return true;
     }
@@ -3452,10 +3592,8 @@ bool Backend::executeAction(const Entry &entry, const ItemAction &action, bool i
         if (auto *cb = QGuiApplication::clipboard())
             cb->setText(combined);
         recordUsageIfEligible(entry);
-        m_lastStatus = QStringLiteral("Copied %1").arg(combined);
         m_lastOutcome = QStringLiteral("%1:copy-emoji-label").arg(entry.id);
         closeActions();
-        emit statusChanged();
         emit executed(m_lastOutcome);
         return true;
     }
@@ -3463,10 +3601,8 @@ bool Backend::executeAction(const Entry &entry, const ItemAction &action, bool i
         if (auto *cb = QGuiApplication::clipboard())
             cb->setText(entry.title);
         recordUsageIfEligible(entry);
-        m_lastStatus = QStringLiteral("Copied label");
         m_lastOutcome = QStringLiteral("%1:copy-label").arg(entry.id);
         closeActions();
-        emit statusChanged();
         emit executed(m_lastOutcome);
         return true;
     }
@@ -3475,7 +3611,6 @@ bool Backend::executeAction(const Entry &entry, const ItemAction &action, bool i
     if (action.id == QStringLiteral("copy-clip")) {
         if (auto *cb = QGuiApplication::clipboard())
             cb->setText(entry.rawText);
-        m_lastStatus = QStringLiteral("Copied clipboard entry");
         m_lastOutcome = QStringLiteral("clip:copy");
         clearClipboardMemory();
         closeActions();
@@ -3484,13 +3619,20 @@ bool Backend::executeAction(const Entry &entry, const ItemAction &action, bool i
         return true;
     }
     if (action.id == QStringLiteral("paste-clip")) {
-        if (!m_launchDisabledForTest && entry.historyIndex >= 0) {
+        if (!m_launchDisabledForTest) {
             const QString exe = OmarchyControls::resolveOmarchyExecutable(QStringLiteral("omarchy-clipboard-paste-text"));
-            if (!exe.isEmpty()) {
-                QTimer::singleShot(100, this, [exe, idx = entry.historyIndex]() {
-                    QProcess::startDetached(exe, {QStringLiteral("--history-index"), QString::number(idx)}, QDir::homePath());
-                });
+            if (entry.historyIndex < 0 || exe.isEmpty()) {
+                const QString msg = QStringLiteral("Clipboard paste helper unavailable");
+                setStatusBanner(msg);
+                m_lastStatus = msg;
+                m_lastOutcome = QStringLiteral("error:clip:paste");
+                emit statusChanged();
+                emit executed(m_lastOutcome);
+                return false;
             }
+            QTimer::singleShot(100, this, [exe, idx = entry.historyIndex]() {
+                QProcess::startDetached(exe, {QStringLiteral("--history-index"), QString::number(idx)}, QDir::homePath());
+            });
         }
         m_lastStatus = QStringLiteral("Pasting clipboard entry");
         m_lastOutcome = QStringLiteral("clip:paste");
@@ -3501,12 +3643,28 @@ bool Backend::executeAction(const Entry &entry, const ItemAction &action, bool i
         return true;
     }
     if (action.id == QStringLiteral("open-clip")) {
-        if (!m_launchDisabledForTest && entry.historyIndex >= 0) {
-            const QString exe = OmarchyControls::resolveOmarchyExecutable(QStringLiteral("omarchy-clipboard-open"));
-            if (!exe.isEmpty()) {
-                QProcess::startDetached(exe, {QStringLiteral("--history-index"), QString::number(entry.historyIndex)}, QDir::homePath());
-            } else if (!entry.canonicalPath.isEmpty() && QFileInfo::exists(entry.canonicalPath)) {
-                openFolder(entry.canonicalPath);
+        if (!m_launchDisabledForTest) {
+            bool opened = false;
+            if (entry.historyIndex >= 0) {
+                const QString exe = OmarchyControls::resolveOmarchyExecutable(QStringLiteral("omarchy-clipboard-open"));
+                if (!exe.isEmpty()) {
+                    opened = QProcess::startDetached(
+                        exe, {QStringLiteral("--history-index"), QString::number(entry.historyIndex)}, QDir::homePath());
+                }
+            }
+            if (!opened) {
+                QString err;
+                if (!entry.canonicalPath.isEmpty())
+                    opened = openFolder(entry.canonicalPath, &err);
+                if (!opened) {
+                    const QString msg = err.isEmpty() ? QStringLiteral("Clipboard open helper unavailable") : err;
+                    setStatusBanner(msg);
+                    m_lastStatus = msg;
+                    m_lastOutcome = QStringLiteral("error:clip:open");
+                    emit statusChanged();
+                    emit executed(m_lastOutcome);
+                    return false;
+                }
             }
         }
         m_lastStatus = QStringLiteral("Opened clipboard entry");
@@ -3579,7 +3737,7 @@ bool Backend::executeAction(const Entry &entry, const ItemAction &action, bool i
         closeActions();
         emit statusChanged();
         emit executed(m_lastOutcome);
-        return true;
+        return false;
     }
 
     if (m_mode == Mode::Sample) {
@@ -3673,12 +3831,21 @@ bool Backend::executeAction(const Entry &entry, const ItemAction &action, bool i
         closeActions();
         emit statusChanged();
         emit executed(m_lastOutcome);
-        return true;
+        return false;
     }
 
     if (action.id == QStringLiteral("open-folder")) {
         const QString path = !action.targetPath.isEmpty() ? action.targetPath : entry.canonicalPath;
-        openFolder(path);
+        QString err;
+        if (!openFolder(path, &err)) {
+            const QString msg = err.isEmpty() ? QStringLiteral("Failed to open folder") : err;
+            setStatusBanner(msg);
+            m_lastStatus = msg;
+            m_lastOutcome = QStringLiteral("error:%1").arg(entry.id);
+            emit statusChanged();
+            emit executed(m_lastOutcome);
+            return false;
+        }
         m_hyprland->clearPreviousWindow();
         m_lastStatus = QStringLiteral("Opened folder · %1").arg(entry.title);
         m_lastOutcome = QStringLiteral("%1:open-folder").arg(entry.id);
@@ -3731,7 +3898,7 @@ bool Backend::executeAction(const Entry &entry, const ItemAction &action, bool i
         closeActions();
         emit statusChanged();
         emit executed(m_lastOutcome);
-        return true;
+        return false;
     }
 
     if (action.id == QStringLiteral("open-file")) {
@@ -3745,7 +3912,16 @@ bool Backend::executeAction(const Entry &entry, const ItemAction &action, bool i
             emit executed(m_lastOutcome);
             return false;
         }
-        openFolder(path);
+        QString err;
+        if (!openFolder(path, &err)) {
+            const QString msg = err.isEmpty() ? QStringLiteral("Failed to open file") : err;
+            setStatusBanner(msg);
+            m_lastStatus = msg;
+            m_lastOutcome = QStringLiteral("error:%1").arg(entry.id);
+            emit statusChanged();
+            emit executed(m_lastOutcome);
+            return false;
+        }
         m_hyprland->clearPreviousWindow();
         recordUsageIfEligible(entry);
         m_lastStatus = QStringLiteral("Opened · %1").arg(entry.title);
@@ -3758,8 +3934,16 @@ bool Backend::executeAction(const Entry &entry, const ItemAction &action, bool i
 
     if (action.id == QStringLiteral("reveal")) {
         const QString dir = !action.targetPath.isEmpty() ? action.targetPath : QFileInfo(entry.canonicalPath).absolutePath();
-        if (!dir.isEmpty() && QFileInfo::exists(dir))
-            openFolder(dir);
+        QString err;
+        if (!openFolder(dir, &err)) {
+            const QString msg = err.isEmpty() ? QStringLiteral("Failed to reveal folder") : err;
+            setStatusBanner(msg);
+            m_lastStatus = msg;
+            m_lastOutcome = QStringLiteral("error:%1").arg(entry.id);
+            emit statusChanged();
+            emit executed(m_lastOutcome);
+            return false;
+        }
         m_hyprland->clearPreviousWindow();
         recordUsageIfEligible(entry);
         m_lastStatus = QStringLiteral("Revealed · %1").arg(entry.title);
@@ -3782,7 +3966,6 @@ bool Backend::executeAction(const Entry &entry, const ItemAction &action, bool i
         // Require explicit confirmation via the action drawer for destructive power actions.
         if (isPrimary && spec && spec->requiresConfirmation) {
             openActions();
-            setStatusBanner(QStringLiteral("Confirm %1 — press Enter to proceed or Esc to cancel").arg(entry.title));
             return false;
         }
         QString err;
@@ -3849,14 +4032,6 @@ bool Backend::executeAction(const Entry &entry, const ItemAction &action, bool i
         return false;
     }
 
-    if (action.id == QStringLiteral("open-settings")) {
-        openSettings();
-        m_lastOutcome = QStringLiteral("launcher:settings:open");
-        emit statusChanged();
-        emit executed(m_lastOutcome);
-        return false;
-    }
-
     if (action.id == QStringLiteral("rescan-bookmarks")) {
         rescanBookmarks();
         m_lastStatus = QStringLiteral("Scanned %1 bookmarks").arg(m_bookmarks.size());
@@ -3907,7 +4082,7 @@ bool Backend::executeAction(const Entry &entry, const ItemAction &action, bool i
         closeActions();
         emit statusChanged();
         emit executed(m_lastOutcome);
-        return true;
+        return false;
     }
 
     if (action.id == QStringLiteral("copy-title-url")) {
@@ -3918,7 +4093,7 @@ bool Backend::executeAction(const Entry &entry, const ItemAction &action, bool i
         closeActions();
         emit statusChanged();
         emit executed(m_lastOutcome);
-        return true;
+        return false;
     }
 
     // Unlinked worktree fallback when Enter pressed directly: open actions to pick/open folder.
@@ -3966,7 +4141,8 @@ void Backend::activateIndex(int idx) {
 }
 
 bool Backend::triggerActionShortcut(const QString &key) {
-    if (m_settingsOpen || m_filtered.isEmpty() || m_selected < 0 || m_selected >= m_filtered.size())
+    if (!m_actionsOpen || m_settingsOpen || m_filtered.isEmpty() ||
+        m_selected < 0 || m_selected >= m_filtered.size())
         return false;
     const QString k = key.trimmed();
     if (k.isEmpty())

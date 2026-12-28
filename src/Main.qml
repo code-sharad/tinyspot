@@ -18,9 +18,15 @@ Window {
     readonly property bool previewPaneFits: root.forcePreviewPane
                                             || !root.screen || root.screen.width <= 0
                                             || root.screen.width >= root.expandedWidth + 24
-    readonly property bool previewRequested: backend.fileMode && backend.filePreviewEnabled
+    readonly property bool filePreviewMode: backend.fileMode && backend.fileSearchEnabled
+    readonly property bool previewRequested: root.filePreviewMode && backend.filePreviewEnabled
                                              && !backend.settingsOpen
     readonly property bool previewPaneVisible: root.previewRequested && root.previewPaneFits
+    readonly property bool emojiGridMode: backend.emojiMode && backend.emojiEnabled
+    onEmojiGridModeChanged: {
+        if (!emojiGridMode)
+            emojiMenuOpen = false
+    }
     width: root.previewPaneVisible ? root.expandedWidth : root.compactWidth
     height: 475
     visible: false
@@ -319,6 +325,20 @@ Window {
         }
     }
 
+    function modeLabel() {
+        if (backend.emojiMode)
+            return "Emoji"
+        if (backend.clipboardMode)
+            return "Clipboard"
+        if (backend.fileMode)
+            return "Files"
+        if (backend.bookmarkMode)
+            return "Bookmarks"
+        if (backend.googleMode)
+            return "Google"
+        return ""
+    }
+
     function modePrefix() {
         if (backend.emojiMode)
             return String(backend.emojiPrefix) + " "
@@ -346,6 +366,59 @@ Window {
             backend.query = p + text
         else
             backend.query = text
+    }
+
+    function wordDeleteRange(text, cursorPos, selStart, selEnd) {
+        const lo = Math.min(selStart, selEnd)
+        const hi = Math.max(selStart, selEnd)
+        if (lo !== hi)
+            return { start: lo, end: hi }
+        let i = cursorPos
+        while (i > 0 && /\s/.test(text.charAt(i - 1)))
+            --i
+        while (i > 0 && !/\s/.test(text.charAt(i - 1)))
+            --i
+        return { start: i, end: cursorPos }
+    }
+
+    function pasteIntoSearch() {
+        const clean = backend.normalizedClipboardText()
+        if (clean.length === 0)
+            return
+        const start = Math.min(searchInput.selectionStart, searchInput.selectionEnd)
+        const end = Math.max(searchInput.selectionStart, searchInput.selectionEnd)
+        const next = searchInput.text.slice(0, start) + clean + searchInput.text.slice(end)
+        root.applyFieldText(next)
+        searchInput.cursorPosition = start + clean.length
+    }
+
+    function deleteWordInSearch() {
+        const range = root.wordDeleteRange(searchInput.text, searchInput.cursorPosition,
+                                           searchInput.selectionStart, searchInput.selectionEnd)
+        const next = searchInput.text.slice(0, range.start) + searchInput.text.slice(range.end)
+        root.applyFieldText(next)
+        searchInput.cursorPosition = range.start
+    }
+
+    function deleteWordInActionQuery() {
+        const range = root.wordDeleteRange(actionInput.text, actionInput.cursorPosition,
+                                           actionInput.selectionStart, actionInput.selectionEnd)
+        const next = actionInput.text.slice(0, range.start) + actionInput.text.slice(range.end)
+        backend.actionQuery = next
+        actionInput.cursorPosition = range.start
+    }
+
+    function deleteWordInOptionsQuery() {
+        const range = root.wordDeleteRange(optionsInput.text, optionsInput.cursorPosition,
+                                           optionsInput.selectionStart, optionsInput.selectionEnd)
+        const next = optionsInput.text.slice(0, range.start) + optionsInput.text.slice(range.end)
+        root.optionsQuery = next
+        root.optionsSelected = 0
+        Qt.callLater(function() {
+            root.ensureOptionSelection()
+            optionsInput.cursorPosition = range.start
+        })
+        optionsInput.cursorPosition = range.start
     }
 
     function calcExpressionText() {
@@ -422,6 +495,8 @@ Window {
             return "Open Settings (Ctrl+,) to choose browsers or rescan"
         if (backend.fileMode)
             return "Open Settings (Ctrl+,) to configure indexed folders"
+        if (backend.clipboardMode && backend.clipboardLoading)
+            return "Reading Omarchy's local clipboard history"
         if (backend.clipboardMode)
             return "Clipboard history reads Omarchy's local history on demand"
         if (backend.windowsAvailable)
@@ -579,6 +654,8 @@ Window {
     }
 
     function toggleEmojiMenu() {
+        if (!root.emojiGridMode)
+            return
         if (emojiMenuOpen) {
             emojiMenuOpen = false
             Qt.callLater(root.focusSearch)
@@ -620,6 +697,12 @@ Window {
             backend.enterGoogleMode()
             Qt.callLater(root.focusSearch)
         }
+    }
+
+    function moveEmojiMenuSelection(delta) {
+        const n = root.filteredEmojiMenuItems.length
+        if (n > 0)
+            root.emojiMenuSelected = ((root.emojiMenuSelected + delta) % n + n) % n
     }
 
     function selectEmojiMenuIndex(index) {
@@ -937,7 +1020,7 @@ Window {
             }
         }
         function onQueryChanged() {
-            if (!backend.emojiMode)
+            if (!root.emojiGridMode)
                 root.emojiMenuOpen = false
         }
         function onStatusChanged() {
@@ -1005,12 +1088,12 @@ Window {
             anchors.bottomMargin: root.footerReservedHeight + 4
             clip: true
             interactive: !root.anyMenuOpen
-            model: !backend.emojiMode ? backend.results : []
+            model: !root.emojiGridMode ? backend.results : []
             currentIndex: backend.selectedIndex
             boundsBehavior: Flickable.StopAtBounds
             highlightMoveDuration: 0
             highlightResizeDuration: 0
-            visible: !backend.emojiMode && backend.resultCount > 0
+            visible: !root.emojiGridMode && backend.resultCount > 0
             spacing: 0
 
             onContentYChanged: {
@@ -1051,7 +1134,7 @@ Window {
                                                      || (isCalc && index === 0)
                                                      || (index === 0 && backend.query.trim().length > 0
                                                          && !backend.bookmarkMode && !backend.fileMode
-                                                         && !backend.clipboardMode && !backend.emojiMode
+                                                         && !backend.clipboardMode && !root.emojiGridMode
                                                          && !backend.googleMode))
                 readonly property bool isFirstGroup: hasGroup && index === 0
                 readonly property int headerBlockHeight: hasGroup
@@ -1110,6 +1193,13 @@ Window {
                     height: root.calcCardHeight
                     radius: root.rowRadius
                     color: theme.tinyCardFill
+
+                    Accessible.role: Accessible.ListItem
+                    Accessible.name: rowWrap.modelData.primaryTitle
+                    Accessible.description: rowWrap.modelData.detail
+                    Accessible.selectable: true
+                    Accessible.selected: rowWrap.isSelected
+                    Accessible.onPressAction: backend.activateIndex(rowWrap.index)
 
                     Rectangle {
                         anchors.fill: parent
@@ -1337,7 +1427,7 @@ Window {
         // It sits in a right gutter with a clear gap from the row pills.
         Rectangle {
             objectName: "resultScrollThumb"
-            visible: !backend.emojiMode && resultList.contentHeight > resultList.height + 2
+            visible: !root.emojiGridMode && resultList.contentHeight > resultList.height + 2
             anchors.right: resultList.right
             anchors.rightMargin: root.scrollbarRightMargin
             y: resultList.y + resultList.visibleArea.yPosition * resultList.height + 6
@@ -1351,7 +1441,7 @@ Window {
         // Emoji section header (shared header grammar, count trails the title).
         Item {
             id: emojiSectionHeader
-            visible: backend.emojiMode && backend.resultCount > 0
+            visible: root.emojiGridMode && backend.resultCount > 0
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
@@ -1405,8 +1495,8 @@ Window {
             anchors.rightMargin: 8
             clip: true
             interactive: !root.anyMenuOpen
-            visible: backend.emojiMode && backend.resultCount > 0
-            model: backend.emojiMode ? backend.results : []
+            visible: root.emojiGridMode && backend.resultCount > 0
+            model: root.emojiGridMode ? backend.results : []
             currentIndex: backend.selectedIndex
             cellWidth: width / backend.emojiGridColumns
             cellHeight: cellWidth
@@ -1520,7 +1610,7 @@ Window {
         // Thin overlay scrollbar for the emoji grid.
         Rectangle {
             objectName: "emojiScrollThumb"
-            visible: backend.emojiMode && emojiGrid.contentHeight > emojiGrid.height + 2
+            visible: root.emojiGridMode && emojiGrid.contentHeight > emojiGrid.height + 2
             anchors.right: parent.right
             anchors.rightMargin: root.scrollbarRightMargin
             y: emojiGrid.y + emojiGrid.visibleArea.yPosition * emojiGrid.height + 6
@@ -1623,6 +1713,11 @@ Window {
                     strokeWidth: 1.6
                 }
 
+                Accessible.role: Accessible.Button
+                Accessible.name: "Back to search"
+                Accessible.focusable: root.subScreen
+                Accessible.onPressAction: root.leaveSubScreen()
+
                 HoverHandler {
                     id: headerIconHover
                     enabled: root.subScreen
@@ -1636,6 +1731,37 @@ Window {
             }
 
             Item { Layout.preferredWidth: 12; Layout.preferredHeight: 1 }
+
+            Rectangle {
+                id: modeChip
+                objectName: "modeChip"
+                readonly property string label: root.modeLabel()
+                visible: label.length > 0
+                Layout.preferredWidth: visible ? modeChipText.implicitWidth + 16 : 0
+                Layout.preferredHeight: 24
+                Layout.alignment: Qt.AlignVCenter
+                radius: 6
+                color: theme.tinyControlSurface
+                border.width: 1
+                border.color: theme.tinyControlBorder
+
+                Text {
+                    id: modeChipText
+                    objectName: "modeChipText"
+                    anchors.centerIn: parent
+                    text: modeChip.label
+                    textFormat: Text.PlainText
+                    color: theme.tinyTextSecondary
+                    font.family: theme.uiFontFamily
+                    font.pixelSize: 11
+                    font.weight: Font.Medium
+                }
+            }
+
+            Item {
+                Layout.preferredWidth: modeChip.visible ? 8 : 0
+                Layout.preferredHeight: 1
+            }
 
             Item {
                 Layout.fillWidth: true
@@ -1682,14 +1808,22 @@ Window {
 
                     Keys.onUpPressed: {
                         backend.markKeyEventStart()
-                        backend.moveSelection(backend.emojiMode ? -backend.emojiGridColumns : -1)
+                        backend.moveSelection(root.emojiGridMode ? -backend.emojiGridColumns : -1)
                     }
-                    Keys.onDownPressed: {
+                    Keys.onDownPressed: function(event) {
+                        if (root.emojiGridMode && (event.modifiers & Qt.AltModifier)
+                                && !root.optionsOpen && !backend.actionsOpen) {
+                            root.toggleEmojiMenu()
+                            event.accepted = true
+                            return
+                        }
                         backend.markKeyEventStart()
-                        backend.moveSelection(backend.emojiMode ? backend.emojiGridColumns : 1)
+                        backend.moveSelection(root.emojiGridMode ? backend.emojiGridColumns : 1)
                     }
                     Keys.onLeftPressed: function(event) {
-                        if (backend.emojiMode && !root.optionsOpen && !backend.actionsOpen) {
+                        const noSelection = searchInput.selectionStart === searchInput.selectionEnd
+                        if (root.emojiGridMode && !root.optionsOpen && !backend.actionsOpen
+                                && noSelection && searchInput.cursorPosition === 0) {
                             backend.markKeyEventStart()
                             backend.moveSelection(-1)
                             event.accepted = true
@@ -1698,7 +1832,9 @@ Window {
                         }
                     }
                     Keys.onRightPressed: function(event) {
-                        if (backend.emojiMode && !root.optionsOpen && !backend.actionsOpen) {
+                        const noSelection = searchInput.selectionStart === searchInput.selectionEnd
+                        if (root.emojiGridMode && !root.optionsOpen && !backend.actionsOpen
+                                && noSelection && searchInput.cursorPosition === searchInput.text.length) {
                             backend.markKeyEventStart()
                             backend.moveSelection(1)
                             event.accepted = true
@@ -1714,8 +1850,14 @@ Window {
                         backend.markKeyEventStart()
                         backend.moveSelection(-1)
                     }
-                    Keys.onReturnPressed: backend.activate()
-                    Keys.onEnterPressed: backend.activate()
+                    Keys.onReturnPressed: function(event) {
+                        if (!event.isAutoRepeat)
+                            backend.activate()
+                    }
+                    Keys.onEnterPressed: function(event) {
+                        if (!event.isAutoRepeat)
+                            backend.activate()
+                    }
                     Keys.onPressed: function(event) {
                         if (event.key === Qt.Key_Backspace && !(event.modifiers & Qt.ControlModifier)
                                 && searchInput.text.length === 0 && root.modePrefix().length > 0) {
@@ -1724,11 +1866,11 @@ Window {
                             event.accepted = true
                         } else if (event.key === Qt.Key_Backspace && (event.modifiers & Qt.ControlModifier)) {
                             backend.markKeyEventStart()
-                            backend.backspaceWord()
+                            root.deleteWordInSearch()
                             event.accepted = true
                         } else if (event.key === Qt.Key_V && (event.modifiers & Qt.ControlModifier)) {
                             backend.markKeyEventStart()
-                            backend.pasteClipboard()
+                            root.pasteIntoSearch()
                             event.accepted = true
                         } else if (event.key === Qt.Key_N && (event.modifiers & Qt.ControlModifier)) {
                             backend.markKeyEventStart()
@@ -1747,7 +1889,7 @@ Window {
             Item {
                 id: previewToggleBar
                 objectName: "previewToggleBar"
-                visible: backend.fileMode
+                visible: root.filePreviewMode
                 Layout.preferredWidth: visible ? previewToggleButton.implicitWidth : 0
                 Layout.preferredHeight: root.headerHeight
 
@@ -1810,7 +1952,7 @@ Window {
             Item {
                 id: emojiCategoryBar
                 objectName: "emojiCategoryBar"
-                visible: backend.emojiMode
+                visible: root.emojiGridMode
                 Layout.preferredWidth: visible ? emojiCategoryButton.implicitWidth : 0
                 Layout.preferredHeight: root.headerHeight
 
@@ -1824,9 +1966,13 @@ Window {
                     color: emojiCategoryHover.hovered || root.emojiMenuOpen
                            ? theme.tinyHover
                            : "transparent"
+                    border.width: activeFocus ? 1 : 0
+                    border.color: theme.tinyAccent
+                    activeFocusOnTab: true
 
                     Accessible.role: Accessible.Button
                     Accessible.name: "Choose emoji category"
+                    Accessible.focusable: true
                     Accessible.onPressAction: root.toggleEmojiMenu()
 
                     HoverHandler {
@@ -1837,6 +1983,9 @@ Window {
                         gesturePolicy: TapHandler.WithinBounds
                         onTapped: root.toggleEmojiMenu()
                     }
+                    Keys.onSpacePressed: root.toggleEmojiMenu()
+                    Keys.onReturnPressed: root.toggleEmojiMenu()
+                    Keys.onEnterPressed: root.toggleEmojiMenu()
 
                     Row {
                         id: emojiCategoryRow
@@ -1910,8 +2059,8 @@ Window {
             anchors.right: footerSettingsButton.left
             anchors.rightMargin: 12
             anchors.verticalCenter: parent.verticalCenter
-            visible: backend.emojiMode && text.length > 0
-            text: backend.emojiMode
+            visible: root.emojiGridMode && text.length > 0
+            text: root.emojiGridMode
                   ? (emojiGrid.hoveredIndex >= 0 && emojiGrid.hoveredLabel.length > 0
                      ? emojiGrid.hoveredLabel
                      : (backend.resultCount > 0 ? backend.selectedEntryTitle : ""))
@@ -1988,9 +2137,13 @@ Window {
             color: optionsButtonHover.hovered || root.optionsOpen
                    ? theme.tinyHover
                    : "transparent"
+            border.width: activeFocus ? 1 : 0
+            border.color: theme.tinyAccent
+            activeFocusOnTab: true
 
             Accessible.role: Accessible.Button
             Accessible.name: "Options"
+            Accessible.focusable: true
             Accessible.onPressAction: root.toggleOptions()
 
             HoverHandler {
@@ -2001,6 +2154,9 @@ Window {
                 gesturePolicy: TapHandler.WithinBounds
                 onTapped: root.toggleOptions()
             }
+            Keys.onSpacePressed: root.toggleOptions()
+            Keys.onReturnPressed: root.toggleOptions()
+            Keys.onEnterPressed: root.toggleOptions()
 
             Row {
                 id: optionsButtonRow
@@ -2100,9 +2256,14 @@ Window {
                 boundsBehavior: Flickable.StopAtBounds
                 highlightMoveDuration: 0
                 visible: backend.actionCount > 0
+                onCurrentIndexChanged: {
+                    if (visible && currentIndex >= 0 && currentIndex < count)
+                        positionViewAtIndex(currentIndex, ListView.Contain)
+                }
 
                 delegate: Rectangle {
                     id: actRow
+                    objectName: "actionRow"
                     required property int index
                     required property var modelData
                     readonly property bool isSelected: index === backend.actionSelectedIndex
@@ -2123,10 +2284,6 @@ Window {
                     HoverHandler {
                         id: actHover
                         cursorShape: Qt.PointingHandCursor
-                        onHoveredChanged: {
-                            if (hovered)
-                                backend.actionSelectedIndex = actRow.index
-                        }
                     }
                     TapHandler {
                         gesturePolicy: TapHandler.WithinBounds
@@ -2152,16 +2309,32 @@ Window {
                             }
                         }
 
-                        Text {
+                        ColumnLayout {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
-                            text: actRow.modelData.title
-                            textFormat: Text.PlainText
-                            color: theme.tinyTextPrimary
-                            font.family: theme.uiFontFamily
-                            font.pixelSize: 13
-                            font.weight: Font.Normal
-                            elide: Text.ElideRight
+                            spacing: 0
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: actRow.modelData.title
+                                textFormat: Text.PlainText
+                                color: theme.tinyTextPrimary
+                                font.family: theme.uiFontFamily
+                                font.pixelSize: 13
+                                font.weight: Font.Normal
+                                elide: Text.ElideRight
+                            }
+
+                            Text {
+                                visible: String(actRow.modelData.detail || "").length > 0
+                                Layout.fillWidth: true
+                                text: actRow.modelData.detail || ""
+                                textFormat: Text.PlainText
+                                color: theme.tinyTextSecondary
+                                font.family: theme.uiFontFamily
+                                font.pixelSize: 11
+                                elide: Text.ElideRight
+                            }
                         }
 
                         ShortcutCaps {
@@ -2241,12 +2414,26 @@ Window {
                         backend.markKeyEventStart()
                         backend.moveSelection(1)
                     }
-                    Keys.onReturnPressed: backend.activate()
-                    Keys.onEnterPressed: backend.activate()
+                    Keys.onTabPressed: {
+                        backend.markKeyEventStart()
+                        backend.moveSelection(1)
+                    }
+                    Keys.onBacktabPressed: {
+                        backend.markKeyEventStart()
+                        backend.moveSelection(-1)
+                    }
+                    Keys.onReturnPressed: function(event) {
+                        if (!event.isAutoRepeat)
+                            backend.activate()
+                    }
+                    Keys.onEnterPressed: function(event) {
+                        if (!event.isAutoRepeat)
+                            backend.activate()
+                    }
                     Keys.onPressed: function(event) {
                         if (event.key === Qt.Key_Backspace && (event.modifiers & Qt.ControlModifier)) {
                             backend.markKeyEventStart()
-                            backend.backspaceWord()
+                            root.deleteWordInActionQuery()
                             event.accepted = true
                         } else if (event.key === Qt.Key_N && (event.modifiers & Qt.ControlModifier)) {
                             backend.markKeyEventStart()
@@ -2330,25 +2517,26 @@ Window {
                     }
                     Keys.onUpPressed: root.moveOptionSelection(-1)
                     Keys.onDownPressed: root.moveOptionSelection(1)
-                    Keys.onReturnPressed: root.activateOptionRow(root.optionsSelected)
-                    Keys.onEnterPressed: root.activateOptionRow(root.optionsSelected)
+                    Keys.onTabPressed: root.moveOptionSelection(1)
+                    Keys.onBacktabPressed: root.moveOptionSelection(-1)
+                    Keys.onReturnPressed: function(event) {
+                        if (!event.isAutoRepeat)
+                            root.activateOptionRow(root.optionsSelected)
+                    }
+                    Keys.onEnterPressed: function(event) {
+                        if (!event.isAutoRepeat)
+                            root.activateOptionRow(root.optionsSelected)
+                    }
                     Keys.onPressed: function(event) {
                         if (event.key === Qt.Key_Backspace && (event.modifiers & Qt.ControlModifier)) {
-                            root.optionsQuery = ""
-                            root.optionsSelected = 0
-                            Qt.callLater(function() {
-                                root.ensureOptionSelection()
-                                root.focusOptionsSearch()
-                            })
+                            root.deleteWordInOptionsQuery()
                             event.accepted = true
-                        } else if ((event.modifiers & Qt.AltModifier)
-                                   && !(event.modifiers & (Qt.ControlModifier | Qt.MetaModifier))
-                                   && event.key >= Qt.Key_A && event.key <= Qt.Key_Z) {
-                            const letter = String.fromCharCode(event.key)
-                            if (backend.triggerActionShortcut(letter)) {
-                                root.optionsOpen = false
-                                event.accepted = true
-                            }
+                        } else if (event.key === Qt.Key_N && (event.modifiers & Qt.ControlModifier)) {
+                            root.moveOptionSelection(1)
+                            event.accepted = true
+                        } else if (event.key === Qt.Key_P && (event.modifiers & Qt.ControlModifier)) {
+                            root.moveOptionSelection(-1)
+                            event.accepted = true
                         }
                     }
                 }
@@ -2398,6 +2586,7 @@ Window {
 
                 delegate: Item {
                     id: optionRow
+                    objectName: "optionRow"
                     required property int index
                     required property var modelData
                     readonly property bool isSelectable: modelData.selectable === true
@@ -2489,10 +2678,6 @@ Window {
                         HoverHandler {
                             id: optionHover
                             cursorShape: optionRow.isSelectable ? Qt.PointingHandCursor : Qt.ArrowCursor
-                            onHoveredChanged: {
-                                if (hovered && optionRow.isSelectable)
-                                    root.optionsSelected = optionRow.index
-                            }
                         }
                         TapHandler {
                             gesturePolicy: TapHandler.WithinBounds
@@ -2658,18 +2843,27 @@ Window {
                         root.emojiMenuSelected = 0
                     }
 
-                    Keys.onUpPressed: {
-                        const n = root.filteredEmojiMenuItems.length
-                        if (n > 0)
-                            root.emojiMenuSelected = (root.emojiMenuSelected + n - 1) % n
+                    Keys.onUpPressed: root.moveEmojiMenuSelection(-1)
+                    Keys.onDownPressed: root.moveEmojiMenuSelection(1)
+                    Keys.onTabPressed: root.moveEmojiMenuSelection(1)
+                    Keys.onBacktabPressed: root.moveEmojiMenuSelection(-1)
+                    Keys.onReturnPressed: function(event) {
+                        if (!event.isAutoRepeat)
+                            root.selectEmojiMenuIndex(root.emojiMenuSelected)
                     }
-                    Keys.onDownPressed: {
-                        const n = root.filteredEmojiMenuItems.length
-                        if (n > 0)
-                            root.emojiMenuSelected = (root.emojiMenuSelected + 1) % n
+                    Keys.onEnterPressed: function(event) {
+                        if (!event.isAutoRepeat)
+                            root.selectEmojiMenuIndex(root.emojiMenuSelected)
                     }
-                    Keys.onReturnPressed: root.selectEmojiMenuIndex(root.emojiMenuSelected)
-                    Keys.onEnterPressed: root.selectEmojiMenuIndex(root.emojiMenuSelected)
+                    Keys.onPressed: function(event) {
+                        if (event.key === Qt.Key_N && (event.modifiers & Qt.ControlModifier)) {
+                            root.moveEmojiMenuSelection(1)
+                            event.accepted = true
+                        } else if (event.key === Qt.Key_P && (event.modifiers & Qt.ControlModifier)) {
+                            root.moveEmojiMenuSelection(-1)
+                            event.accepted = true
+                        }
+                    }
                 }
             }
 
@@ -2684,6 +2878,7 @@ Window {
 
             ListView {
                 id: emojiMenuList
+                objectName: "emojiMenuList"
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: emojiSearchSeparator.bottom
@@ -2699,9 +2894,14 @@ Window {
                 boundsBehavior: Flickable.StopAtBounds
                 highlightMoveDuration: 0
                 visible: root.filteredEmojiMenuItems.length > 0
+                onCurrentIndexChanged: {
+                    if (visible && currentIndex >= 0 && currentIndex < count)
+                        positionViewAtIndex(currentIndex, ListView.Contain)
+                }
 
                 delegate: Rectangle {
                     id: emojiCatRow
+                    objectName: "emojiCategoryRow"
                     required property int index
                     required property var modelData
                     readonly property bool isSelected: index === root.emojiMenuSelected
@@ -2722,10 +2922,6 @@ Window {
                     HoverHandler {
                         id: catRowHover
                         cursorShape: Qt.PointingHandCursor
-                        onHoveredChanged: {
-                            if (hovered)
-                                root.emojiMenuSelected = emojiCatRow.index
-                        }
                     }
                     TapHandler {
                         gesturePolicy: TapHandler.WithinBounds
@@ -2789,6 +2985,7 @@ Window {
 
     Rectangle {
         id: statusPill
+        objectName: "statusPill"
         readonly property string message: backend.statusBanner.length > 0
                                          ? backend.statusBanner
                                          : root.hudMessage

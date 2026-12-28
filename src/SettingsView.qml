@@ -6,12 +6,25 @@ import "icons.js" as Icons
 // Settings mirrors Tinycast's macOS Settings window: a tinted sidebar with
 // search and sectional navigation, a toolbar with history controls and title,
 // and grouped cards on a quieter content pane.
-Item {
+FocusScope {
     id: settingsRoot
     objectName: "settingsView"
     focus: true
 
     Component.onCompleted: settingsRoot.forceActiveFocus()
+
+    onSystemApplyNoteChanged: {
+        if (systemApplyNote.length > 0)
+            applyNoteTimer.restart()
+        else
+            applyNoteTimer.stop()
+    }
+
+    Timer {
+        id: applyNoteTimer
+        interval: 2400
+        onTriggered: settingsRoot.systemApplyNote = ""
+    }
 
     property int activeTab: 0
     // Compatibility/diagnostic radius consumed by existing checks; the actual
@@ -114,18 +127,7 @@ Item {
 
         implicitWidth: 32
         implicitHeight: 18
-        activeFocusOnTab: swRoot.focusable
-
-        Accessible.role: Accessible.CheckBox
-        Accessible.name: swRoot.accessibleName
-        Accessible.checkable: true
-        Accessible.checked: swRoot.checked
-        Accessible.focusable: swRoot.focusable
-        Accessible.onPressAction: swRoot.toggled(!swRoot.checked)
-
-        Keys.onSpacePressed: swRoot.toggled(!swRoot.checked)
-        Keys.onReturnPressed: swRoot.toggled(!swRoot.checked)
-        Keys.onEnterPressed: swRoot.toggled(!swRoot.checked)
+        activeFocusOnTab: false
 
         Rectangle {
             id: swTrack
@@ -278,6 +280,7 @@ Item {
         property string label: ""
         property string accessibleName: label
         property bool active: false
+        property bool checkable: false
         signal clicked()
 
         implicitWidth: Math.max(32, chipTxt.implicitWidth + 20)
@@ -290,8 +293,10 @@ Item {
         border.width: 1
         activeFocusOnTab: true
 
-        Accessible.role: Accessible.Button
+        Accessible.role: chipRoot.checkable ? Accessible.RadioButton : Accessible.Button
         Accessible.name: chipRoot.accessibleName
+        Accessible.checkable: chipRoot.checkable
+        Accessible.checked: chipRoot.checkable ? chipRoot.active : false
         Accessible.focusable: true
         Accessible.onPressAction: chipRoot.clicked()
 
@@ -317,7 +322,7 @@ Item {
             color: chipRoot.active ? "#ffffff" : theme.tinyTextPrimary
             font.family: theme.uiFontFamily
             font.pixelSize: 12
-            font.weight: Font.Medium
+            font.weight: chipRoot.active ? Font.DemiBold : Font.Medium
         }
     }
 
@@ -515,6 +520,7 @@ Item {
         TextInput {
             id: sidebarSearchInput
             objectName: "settingsSearchInput"
+            focus: true
             activeFocusOnTab: true
             Accessible.name: "Search settings"
             anchors.left: parent.left
@@ -981,10 +987,10 @@ Item {
                                 font.family: theme.uiFontFamily
                                 font.pixelSize: 12
                             }
-                            ActionChip { label: "br"; active: backend.bookmarkPrefix === "br"; onClicked: backend.bookmarkPrefix = "br" }
-                            ActionChip { label: "b"; active: backend.bookmarkPrefix === "b"; onClicked: backend.bookmarkPrefix = "b" }
-                            ActionChip { label: "bm"; active: backend.bookmarkPrefix === "bm"; onClicked: backend.bookmarkPrefix = "bm" }
-                            ActionChip { label: "k"; active: backend.bookmarkPrefix === "k"; onClicked: backend.bookmarkPrefix = "k" }
+                            ActionChip { label: "br"; checkable: true; active: backend.bookmarkPrefix === "br"; onClicked: backend.bookmarkPrefix = "br" }
+                            ActionChip { label: "b"; checkable: true; active: backend.bookmarkPrefix === "b"; onClicked: backend.bookmarkPrefix = "b" }
+                            ActionChip { label: "bm"; checkable: true; active: backend.bookmarkPrefix === "bm"; onClicked: backend.bookmarkPrefix = "bm" }
+                            ActionChip { label: "k"; checkable: true; active: backend.bookmarkPrefix === "k"; onClicked: backend.bookmarkPrefix = "k" }
                         }
                     }
 
@@ -1473,12 +1479,12 @@ Item {
                                 Layout.fillWidth: true
                             }
 
-                            ActionChip { label: "Auto"; active: backend.cornerRadiusOverride < 0; onClicked: backend.cornerRadiusOverride = -1 }
-                            ActionChip { label: "0"; active: backend.cornerRadiusOverride === 0; onClicked: backend.cornerRadiusOverride = 0 }
-                            ActionChip { label: "4"; active: backend.cornerRadiusOverride === 4; onClicked: backend.cornerRadiusOverride = 4 }
-                            ActionChip { label: "8"; active: backend.cornerRadiusOverride === 8; onClicked: backend.cornerRadiusOverride = 8 }
-                            ActionChip { label: "12"; active: backend.cornerRadiusOverride === 12; onClicked: backend.cornerRadiusOverride = 12 }
-                            ActionChip { label: "16"; active: backend.cornerRadiusOverride === 16; onClicked: backend.cornerRadiusOverride = 16 }
+                            ActionChip { label: "Auto"; checkable: true; active: backend.cornerRadiusOverride < 0; onClicked: backend.cornerRadiusOverride = -1 }
+                            ActionChip { label: "0"; checkable: true; active: backend.cornerRadiusOverride === 0; onClicked: backend.cornerRadiusOverride = 0 }
+                            ActionChip { label: "4"; checkable: true; active: backend.cornerRadiusOverride === 4; onClicked: backend.cornerRadiusOverride = 4 }
+                            ActionChip { label: "8"; checkable: true; active: backend.cornerRadiusOverride === 8; onClicked: backend.cornerRadiusOverride = 8 }
+                            ActionChip { label: "12"; checkable: true; active: backend.cornerRadiusOverride === 12; onClicked: backend.cornerRadiusOverride = 12 }
+                            ActionChip { label: "16"; checkable: true; active: backend.cornerRadiusOverride === 16; onClicked: backend.cornerRadiusOverride = 16 }
                         }
                     }
 
@@ -1605,11 +1611,11 @@ Item {
 
                             RowLayout {
                                 spacing: 6
-                                ActionChip { label: "8"; active: backend.maxVisibleResults === 8; onClicked: backend.maxVisibleResults = 8 }
-                                ActionChip { label: "12"; active: backend.maxVisibleResults === 12; onClicked: backend.maxVisibleResults = 12 }
-                                ActionChip { label: "20"; active: backend.maxVisibleResults === 20; onClicked: backend.maxVisibleResults = 20 }
-                                ActionChip { label: "30"; active: backend.maxVisibleResults === 30; onClicked: backend.maxVisibleResults = 30 }
-                                ActionChip { label: "50"; active: backend.maxVisibleResults === 50; onClicked: backend.maxVisibleResults = 50 }
+                                ActionChip { label: "8"; checkable: true; active: backend.maxVisibleResults === 8; onClicked: backend.maxVisibleResults = 8 }
+                                ActionChip { label: "12"; checkable: true; active: backend.maxVisibleResults === 12; onClicked: backend.maxVisibleResults = 12 }
+                                ActionChip { label: "20"; checkable: true; active: backend.maxVisibleResults === 20; onClicked: backend.maxVisibleResults = 20 }
+                                ActionChip { label: "30"; checkable: true; active: backend.maxVisibleResults === 30; onClicked: backend.maxVisibleResults = 30 }
+                                ActionChip { label: "50"; checkable: true; active: backend.maxVisibleResults === 50; onClicked: backend.maxVisibleResults = 50 }
                             }
                         }
                         SettingsDivider {}
@@ -1661,6 +1667,7 @@ Item {
                                 { keys: "Ctrl+U", desc: "Clear current query" },
                                 { keys: "Ctrl+Bksp", desc: "Delete preceding word" },
                                 { keys: "Ctrl+N / P", desc: "Move selection down / up" },
+                                { keys: "Alt+Down", desc: "Open emoji category picker in emoji mode" },
                                 { keys: "Esc", desc: "Clear query, go back, or close palette" }
                             ]
 
@@ -1693,7 +1700,7 @@ Item {
                                 }
 
                                 Rectangle {
-                                    visible: shortcutRow.index < 12
+                                    visible: shortcutRow.index < 13
                                     anchors.left: parent.left
                                     anchors.right: parent.right
                                     anchors.bottom: parent.bottom
@@ -1785,9 +1792,9 @@ Item {
                                 font.family: theme.uiFontFamily
                                 font.pixelSize: 12
                             }
-                            ActionChip { label: "em"; active: backend.emojiPrefix === "em"; onClicked: backend.emojiPrefix = "em" }
-                            ActionChip { label: "e"; active: backend.emojiPrefix === "e"; onClicked: backend.emojiPrefix = "e" }
-                            ActionChip { label: ":"; active: backend.emojiPrefix === ":"; onClicked: backend.emojiPrefix = ":" }
+                            ActionChip { label: "em"; checkable: true; active: backend.emojiPrefix === "em"; onClicked: backend.emojiPrefix = "em" }
+                            ActionChip { label: "e"; checkable: true; active: backend.emojiPrefix === "e"; onClicked: backend.emojiPrefix = "e" }
+                            ActionChip { label: ":"; checkable: true; active: backend.emojiPrefix === ":"; onClicked: backend.emojiPrefix = ":" }
                         }
                     }
 
@@ -1857,9 +1864,9 @@ Item {
                                 font.family: theme.uiFontFamily
                                 font.pixelSize: 12
                             }
-                            ActionChip { label: "f"; active: backend.filePrefix === "f"; onClicked: backend.filePrefix = "f" }
-                            ActionChip { label: "file"; active: backend.filePrefix === "file"; onClicked: backend.filePrefix = "file" }
-                            ActionChip { label: "fd"; active: backend.filePrefix === "fd"; onClicked: backend.filePrefix = "fd" }
+                            ActionChip { label: "f"; checkable: true; active: backend.filePrefix === "f"; onClicked: backend.filePrefix = "f" }
+                            ActionChip { label: "file"; checkable: true; active: backend.filePrefix === "file"; onClicked: backend.filePrefix = "file" }
+                            ActionChip { label: "fd"; checkable: true; active: backend.filePrefix === "fd"; onClicked: backend.filePrefix = "fd" }
                         }
 
                         SettingsDivider {}
@@ -1996,9 +2003,9 @@ Item {
                                 font.family: theme.uiFontFamily
                                 font.pixelSize: 12
                             }
-                            ActionChip { label: "cb"; active: backend.clipboardPrefix === "cb"; onClicked: backend.clipboardPrefix = "cb" }
-                            ActionChip { label: "clip"; active: backend.clipboardPrefix === "clip"; onClicked: backend.clipboardPrefix = "clip" }
-                            ActionChip { label: "v"; active: backend.clipboardPrefix === "v"; onClicked: backend.clipboardPrefix = "v" }
+                            ActionChip { label: "cb"; checkable: true; active: backend.clipboardPrefix === "cb"; onClicked: backend.clipboardPrefix = "cb" }
+                            ActionChip { label: "clip"; checkable: true; active: backend.clipboardPrefix === "clip"; onClicked: backend.clipboardPrefix = "clip" }
+                            ActionChip { label: "v"; checkable: true; active: backend.clipboardPrefix === "v"; onClicked: backend.clipboardPrefix = "v" }
                         }
                     }
 
@@ -2033,9 +2040,9 @@ Item {
                                 font.family: theme.uiFontFamily
                                 font.pixelSize: 12
                             }
-                            ActionChip { label: "gg"; active: backend.googleSearchPrefix === "gg"; onClicked: backend.googleSearchPrefix = "gg" }
-                            ActionChip { label: "g"; active: backend.googleSearchPrefix === "g"; onClicked: backend.googleSearchPrefix = "g" }
-                            ActionChip { label: "google"; active: backend.googleSearchPrefix === "google"; onClicked: backend.googleSearchPrefix = "google" }
+                            ActionChip { label: "gg"; checkable: true; active: backend.googleSearchPrefix === "gg"; onClicked: backend.googleSearchPrefix = "gg" }
+                            ActionChip { label: "g"; checkable: true; active: backend.googleSearchPrefix === "g"; onClicked: backend.googleSearchPrefix = "g" }
+                            ActionChip { label: "google"; checkable: true; active: backend.googleSearchPrefix === "google"; onClicked: backend.googleSearchPrefix = "google" }
                         }
                     }
                 }
@@ -2059,8 +2066,13 @@ Item {
         Rectangle {
             id: statusNote
             objectName: "settingsStatusNote"
-            readonly property string message: backend.prefixError.length > 0 ? backend.prefixError : settingsRoot.systemApplyNote
+            readonly property string message: backend.prefixError.length > 0
+                                               ? backend.prefixError
+                                               : (backend.settingsSaveError.length > 0
+                                                  ? backend.settingsSaveError
+                                                  : settingsRoot.systemApplyNote)
             readonly property bool isError: backend.prefixError.length > 0
+                                            || backend.settingsSaveError.length > 0
             visible: message.length > 0
             anchors.left: parent.left
             anchors.right: parent.right
