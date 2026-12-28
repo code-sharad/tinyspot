@@ -242,7 +242,12 @@ void DesktopIntegration::setLastError(const QString &msg) {
 }
 
 void DesktopIntegration::refreshAvailability() {
-    const bool avail = QFileInfo::exists(bindingsPath()) || QFileInfo::exists(autostartPath());
+    const bool autostartAvail = QFileInfo::exists(autostartPath());
+    if (m_autostartAvailable != autostartAvail) {
+        m_autostartAvailable = autostartAvail;
+        emit autostartAvailableChanged();
+    }
+    const bool avail = QFileInfo::exists(bindingsPath()) || autostartAvail;
     if (m_available == avail)
         return;
     m_available = avail;

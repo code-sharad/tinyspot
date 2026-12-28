@@ -669,6 +669,93 @@ private slots:
         QVERIFY(!disabled.reducedMotion());
     }
 
+    void settingsLaunchAtLoginFlow() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        writeHyprConfig(dir.path());
+        writeFile(dir.path() + QStringLiteral("/settings.json"),
+                  R"({"version":2,"hasCompletedOnboarding":true})");
+        Theme theme(dir.filePath(QStringLiteral("missing.toml")));
+        theme.setThemeSelection(QStringLiteral("t3-dark"));
+        Backend backend(QStringLiteral("software"), Backend::Mode::Live);
+        configureLiveBackend(backend, dir.path());
+        backend.setReducedMotion(true);
+
+        g_qmlWarnings = 0;
+        g_prevHandler = qInstallMessageHandler(warningCounter);
+        auto restoreHandler = qScopeGuard([&]() { qInstallMessageHandler(g_prevHandler); });
+
+        QQmlApplicationEngine engine;
+        installIconImageProvider(engine);
+        loadMain(engine, theme, backend);
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *win = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+        QVERIFY(win != nullptr);
+        win->show();
+        QVERIFY(QTest::qWaitForWindowExposed(win));
+
+        QVERIFY(backend.desktopIntegration()->autostartAvailable());
+        QVERIFY(backend.desktopIntegration()->launchAtLogin());
+
+        backend.openSettings();
+        QTRY_VERIFY(findVisualItem(win, QStringLiteral("settingsView")) != nullptr);
+        auto *settingsView = findVisualItem(win, QStringLiteral("settingsView"));
+        QTRY_VERIFY(settingsView->isVisible());
+        settingsView->setProperty("activeTab", 2);
+        QCoreApplication::processEvents();
+
+        auto *loginRow = findVisualItem(win, QStringLiteral("settingsLaunchAtLogin"));
+        QVERIFY(loginRow != nullptr);
+        QTRY_VERIFY(loginRow->isVisible());
+        QVERIFY(loginRow->property("interactiveToggle").toBool());
+        QVERIFY(loginRow->property("checked").toBool());
+
+        // Single click disables launch at login and writes the opt-out marker.
+        const QString autostartPath = dir.path() + QStringLiteral("/hypr/autostart.lua");
+        clickItem(win, loginRow);
+        QTRY_VERIFY(!backend.desktopIntegration()->launchAtLogin());
+        QTRY_VERIFY(!loginRow->property("checked").toBool());
+        QVERIFY(QString::fromUtf8(readFile(autostartPath))
+                    .contains(QStringLiteral("TinySpot launch at login disabled")));
+
+        // Keyboard Space toggles it back on once and clears the opt-out marker.
+        loginRow->forceActiveFocus();
+        QTRY_VERIFY(loginRow->hasActiveFocus());
+        QTest::keyClick(win, Qt::Key_Space);
+        QTRY_VERIFY(backend.desktopIntegration()->launchAtLogin());
+        QTRY_VERIFY(loginRow->property("checked").toBool());
+        QVERIFY(!QString::fromUtf8(readFile(autostartPath))
+                     .contains(QStringLiteral("TinySpot launch at login disabled")));
+
+        // Removing autostart.lua before refresh triggers an inline error without flipping state.
+        QVERIFY(QFile::remove(autostartPath));
+        clickItem(win, loginRow);
+        QTRY_VERIFY(backend.desktopIntegration()->launchAtLogin());
+        QTRY_VERIFY(loginRow->property("checked").toBool());
+        auto *errorItem = findVisualItem(win, QStringLiteral("settingsLaunchAtLoginError"));
+        QVERIFY(errorItem != nullptr);
+        QTRY_VERIFY(errorItem->isVisible());
+        QVERIFY(errorItem->property("text").toString().contains(QStringLiteral("autostart.lua")));
+
+        // Refreshing with only bindings.lua present marks autostart unavailable and disables toggling.
+        backend.desktopIntegration()->refresh();
+        QVERIFY(backend.desktopIntegration()->available());
+        QVERIFY(!backend.desktopIntegration()->autostartAvailable());
+        QTRY_VERIFY(!loginRow->property("interactiveToggle").toBool());
+        QVERIFY(loginRow->property("description").toString().contains(QStringLiteral("autostart.lua")));
+
+        // Restoring autostart.lua and switching back to General refreshes availability and state.
+        writeFile(autostartPath, R"(o.launch_on_start("waybar")
+)");
+        settingsView->setProperty("activeTab", 0);
+        QCoreApplication::processEvents();
+        settingsView->setProperty("activeTab", 2);
+        QTRY_VERIFY(backend.desktopIntegration()->autostartAvailable());
+        QTRY_VERIFY(!backend.desktopIntegration()->launchAtLogin());
+        QTRY_VERIFY(loginRow->property("interactiveToggle").toBool());
+        QCOMPARE(g_qmlWarnings, 0);
+    }
+
     void reducedMotionAndImmediateInput() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());

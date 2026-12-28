@@ -14,6 +14,7 @@ class DesktopIntegration : public QObject {
     Q_PROPERTY(QString shortcutDisplay READ shortcutDisplay NOTIFY shortcutChanged)
     Q_PROPERTY(bool launchAtLogin READ launchAtLogin NOTIFY launchAtLoginChanged)
     Q_PROPERTY(bool available READ available NOTIFY availableChanged)
+    Q_PROPERTY(bool autostartAvailable READ autostartAvailable NOTIFY autostartAvailableChanged)
     Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged)
 
 public:
@@ -23,6 +24,7 @@ public:
     QString shortcutDisplay() const;
     bool launchAtLogin() const { return m_launchAtLogin; }
     bool available() const { return m_available; }
+    bool autostartAvailable() const { return m_autostartAvailable; }
     QString lastError() const { return m_lastError; }
 
     void setConfigDirForTest(const QString &dir);
@@ -58,6 +60,7 @@ signals:
     void shortcutChanged();
     void launchAtLoginChanged();
     void availableChanged();
+    void autostartAvailableChanged();
     void lastErrorChanged();
 
 private:
@@ -80,5 +83,6 @@ private:
     QString m_shortcut;
     bool m_launchAtLogin = false;
     bool m_available = false;
+    bool m_autostartAvailable = false;
     QString m_lastError;
 };

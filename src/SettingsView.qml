@@ -11,7 +11,22 @@ FocusScope {
     objectName: "settingsView"
     focus: true
 
-    Component.onCompleted: settingsRoot.forceActiveFocus()
+    Component.onCompleted: {
+        settingsRoot.forceActiveFocus()
+        backend.desktopIntegration.refresh()
+    }
+
+    onActiveTabChanged: {
+        if (activeTab === 2)
+            backend.desktopIntegration.refresh()
+    }
+
+    Connections {
+        target: backend.desktopIntegration
+        function onLaunchAtLoginChanged() {
+            settingsRoot.launchAtLoginError = ""
+        }
+    }
 
     onSystemApplyNoteChanged: {
         if (systemApplyNote.length > 0)
@@ -37,10 +52,24 @@ FocusScope {
     readonly property int toolbarHeight: 52
 
     property string systemApplyNote: ""
+    property string launchAtLoginError: ""
     property string customPathError: ""
     property string fileRootError: ""
     property string sidebarQuery: ""
     property string themeSearchQuery: ""
+
+    function setLaunchAtLogin(next) {
+        if (!backend.desktopIntegration.autostartAvailable) {
+            launchAtLoginError = "Launch at login needs Omarchy's Hyprland autostart.lua."
+            return
+        }
+        if (!backend.desktopIntegration.setLaunchAtLogin(next)) {
+            const reason = backend.desktopIntegration.lastError
+            launchAtLoginError = reason.length > 0 ? reason : "Could not update launch at login."
+        } else {
+            launchAtLoginError = ""
+        }
+    }
 
     readonly property var defaultThemeOptions:
         settingsRoot.pickThemes(theme.availableThemes, ["tinyspot", "system"])
@@ -2007,6 +2036,37 @@ FocusScope {
                                 accessibleName: "Show the Welcome Guide again"
                                 onClicked: backend.openOnboarding()
                             }
+                        }
+                    }
+
+                    SectionLabel { label: "Startup" }
+
+                    SettingsCard {
+                        SettingRow {
+                            objectName: "settingsLaunchAtLogin"
+                            title: "Launch at login"
+                            description: backend.desktopIntegration.autostartAvailable
+                                         ? "Start TinySpot in the background when you sign in"
+                                         : "Needs Omarchy's Hyprland autostart.lua"
+                            checked: backend.desktopIntegration.launchAtLogin
+                            interactiveToggle: backend.desktopIntegration.autostartAvailable
+                            opacity: backend.desktopIntegration.autostartAvailable ? 1.0 : 0.65
+                            onToggled: function(next) { settingsRoot.setLaunchAtLogin(next) }
+                        }
+
+                        Text {
+                            objectName: "settingsLaunchAtLoginError"
+                            visible: settingsRoot.launchAtLoginError.length > 0
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 12
+                            Layout.rightMargin: 12
+                            Layout.bottomMargin: 8
+                            text: settingsRoot.launchAtLoginError
+                            textFormat: Text.PlainText
+                            color: theme.uiWarning
+                            font.family: theme.uiFontFamily
+                            font.pixelSize: 11
+                            wrapMode: Text.Wrap
                         }
                     }
 
