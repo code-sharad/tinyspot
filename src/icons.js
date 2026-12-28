@@ -44,6 +44,12 @@ function tileSource(iconName, tintTop, tintBottom, diameter, cornerRatio,
             + "/" + Number(strokeWidth).toFixed(2)
 }
 
+function pillSource(color, width, height) {
+    return "image://tinyspot-icon/pill/" + colorToken(color)
+            + "/" + Number(width).toFixed(2)
+            + "/" + Number(height).toFixed(2)
+}
+
 function smoothPoint(x, y) {
     return x.toFixed(2) + " " + y.toFixed(2)
 }

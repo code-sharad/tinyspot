@@ -262,6 +262,25 @@ private slots:
         QCOMPARE(qGreen(topBorder), 51);
         QCOMPARE(qBlue(topBorder), 51);
 
+        // Scroll-thumb pills keep antialiased rounded caps at fractional scale.
+        const QImage pill = provider.requestImage(
+                QStringLiteral("pill/ffffffff/4.00/40.00"), &reported, QSize(5, 50));
+        QCOMPARE(pill.size(), QSize(5, 50));
+        QCOMPARE(reported, QSize(5, 50));
+        int pillPartial = 0;
+        for (int y = 0; y < pill.height(); ++y) {
+            for (int x = 0; x < pill.width(); ++x) {
+                const int alpha = qAlpha(pill.pixel(x, y));
+                if (alpha > 0 && alpha < 255)
+                    ++pillPartial;
+            }
+        }
+        QVERIFY2(pillPartial > 10, "scroll thumb caps must be antialiased");
+        QVERIFY(qAlpha(pill.pixel(0, 0)) > 0 && qAlpha(pill.pixel(0, 0)) < 255);
+        QCOMPARE(qAlpha(pill.pixel(2, 25)), 255);
+        QVERIFY(provider.requestImage(QStringLiteral("pill/ffffffff/0/40"), &reported,
+                                      QSize(5, 50)).isNull());
+
         QVERIFY(provider.requestImage(QStringLiteral("bogus"), &reported, QSize(10, 10)).isNull());
     }
 
@@ -680,6 +699,15 @@ private slots:
         QVERIFY(emojiThumb != nullptr);
         QTRY_VERIFY(emojiThumb->isVisible());
         QCOMPARE(emojiThumb->width(), 4.0);
+        // Even a minimum-length emoji thumb stays inside the grid viewport.
+        const qreal emojiMaxY = grid->property("contentHeight").toReal() - grid->height();
+        QVERIFY(emojiMaxY > 0.0);
+        grid->setProperty("contentY", emojiMaxY);
+        QTRY_VERIFY(qAbs(grid->property("contentY").toReal() - emojiMaxY) < 0.5);
+        QTRY_VERIFY(emojiThumb->y() + emojiThumb->height()
+                    <= grid->y() + grid->height() - 6.0 + 0.01);
+        QVERIFY(emojiThumb->y() >= grid->y() + 6.0 - 0.01);
+        grid->setProperty("contentY", 0.0);
         const QPointF previewCenter = preview->mapToScene(QPointF(preview->width() / 2.0, preview->height() / 2.0));
         const QPointF stripCenter = strip->mapToScene(QPointF(strip->width() / 2.0, strip->height() / 2.0));
         QVERIFY(previewCenter.x() < win->width() / 2.0);

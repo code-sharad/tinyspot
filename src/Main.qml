@@ -1340,17 +1340,19 @@ Window {
         }
 
         // Thin overlay scrollbar, visible only while the list overflows.
-        // It sits in a right gutter with a clear gap from the row pills.
-        Rectangle {
+        // It sits in a right gutter with a clear gap from the row pills and
+        // stays clamped inside the list viewport above the footer strip.
+        ScrollThumb {
+            id: resultScrollThumb
             objectName: "resultScrollThumb"
-            visible: !root.emojiGridMode && resultList.contentHeight > resultList.height + 2
+            flickable: resultList
+            topOffset: resultList.y
+            trackInset: 6
             anchors.right: resultList.right
             anchors.rightMargin: root.scrollbarRightMargin
-            y: resultList.y + resultList.visibleArea.yPosition * resultList.height + 6
             width: root.scrollbarWidth
-            height: Math.max(28, resultList.visibleArea.heightRatio * resultList.height - 12)
-            radius: root.scrollbarWidth / 2
             color: theme.tinyTextPrimary
+            visible: !root.emojiGridMode && hasOverflow
             opacity: root.scrollThumbActive ? 0.42 : 0.0
         }
 
@@ -1524,16 +1526,17 @@ Window {
         }
 
         // Thin overlay scrollbar for the emoji grid.
-        Rectangle {
+        ScrollThumb {
+            id: emojiScrollThumb
             objectName: "emojiScrollThumb"
-            visible: root.emojiGridMode && emojiGrid.contentHeight > emojiGrid.height + 2
+            flickable: emojiGrid
+            topOffset: emojiGrid.y
+            trackInset: 6
             anchors.right: parent.right
             anchors.rightMargin: root.scrollbarRightMargin
-            y: emojiGrid.y + emojiGrid.visibleArea.yPosition * emojiGrid.height + 6
             width: root.scrollbarWidth
-            height: Math.max(28, emojiGrid.visibleArea.heightRatio * emojiGrid.height - 12)
-            radius: root.scrollbarWidth / 2
             color: theme.tinyTextPrimary
+            visible: root.emojiGridMode && hasOverflow
             opacity: root.emojiScrollActive ? 0.42 : 0.0
         }
 

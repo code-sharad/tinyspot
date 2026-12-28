@@ -800,6 +800,7 @@ FocusScope {
 
         Flickable {
             id: paneScroll
+            objectName: "settingsScrollPane"
             anchors.fill: parent
             contentWidth: width
             contentHeight: paneCol.implicitHeight + 36
@@ -2053,16 +2054,18 @@ FocusScope {
         }
 
         // Thin overlay scroll thumb for the settings pane.
-        Rectangle {
-            visible: paneScroll.contentHeight > paneScroll.height + 2
+        ScrollThumb {
+            id: settingsScrollThumb
+            objectName: "settingsScrollThumb"
+            flickable: paneScroll
+            topOffset: paneScroll.y
+            trackInset: 4
             anchors.right: parent.right
             anchors.rightMargin: 3
-            y: paneScroll.visibleArea.yPosition * paneScroll.height + 4
             width: 6
-            height: Math.max(28, paneScroll.visibleArea.heightRatio * paneScroll.height - 8)
-            radius: 3
             color: theme.tinyTextPrimary
             opacity: 0.30
+            visible: hasOverflow
         }
 
         // Fixed status/error note so confirmations stay visible on long tabs.

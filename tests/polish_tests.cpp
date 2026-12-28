@@ -106,12 +106,49 @@ private slots:
         QTRY_VERIFY(resultList->property("contentHeight").toReal() > resultList->height() + 2.0);
         QTRY_VERIFY(scrollThumb->isVisible());
         QTRY_COMPARE(scrollThumb->y(), resultList->y() + 6.0);
+        // The minimum-length result thumb must stay inside the viewport track
+        // at the bottom of a long list instead of extending into the footer.
+        win->setHeight(160);
+        const qreal expectedListHeight = win->height() - win->property("headerExtent").toReal()
+                - win->property("footerReservedHeight").toReal() - 4.0;
+        QTRY_COMPARE(resultList->height(), expectedListHeight);
+        const qreal resultListHeight = resultList->height();
+        const qreal resultContentHeight = resultList->property("contentHeight").toReal();
+        QVERIFY(resultListHeight / resultContentHeight * (resultListHeight - 12.0) < 28.0);
+        const qreal resultMaxY = resultContentHeight - resultListHeight;
+        QVERIFY(resultMaxY > 0.0);
+        resultList->setProperty("contentY", resultMaxY);
+        QTRY_VERIFY(qAbs(resultList->property("contentY").toReal() - resultMaxY) < 0.5);
+        QTRY_COMPARE(scrollThumb->height(), 28.0);
+        QVERIFY2(scrollThumb->y() + scrollThumb->height()
+                         <= resultList->y() + resultListHeight - 6.0 + 0.01,
+                 "result scroll thumb must not spill into the footer strip");
+        QVERIFY(scrollThumb->y() >= resultList->y() + 6.0 - 0.01);
+        resultList->setProperty("contentY", 0.0);
         win->setHeight(520);
 
         backend.openSettings();
         QTRY_VERIFY(win->findChild<QQuickItem *>(QStringLiteral("settingsView")) != nullptr);
         auto *settingsView = win->findChild<QQuickItem *>(QStringLiteral("settingsView"));
         QTRY_COMPARE(settingsView->property("cardRadius").toInt(), 4);
+
+        // The settings scroll thumb maps its track the same way and never leaves the pane.
+        settingsView->setProperty("activeTab", 4);
+        auto *paneScroll = win->findChild<QQuickItem *>(QStringLiteral("settingsScrollPane"));
+        auto *settingsThumb = win->findChild<QQuickItem *>(QStringLiteral("settingsScrollThumb"));
+        QVERIFY(paneScroll != nullptr);
+        QVERIFY(settingsThumb != nullptr);
+        QTRY_VERIFY(paneScroll->property("contentHeight").toReal() > paneScroll->height() + 2.0);
+        QTRY_VERIFY(settingsThumb->isVisible());
+        const qreal paneMaxY = paneScroll->property("contentHeight").toReal() - paneScroll->height();
+        paneScroll->setProperty("contentY", paneMaxY);
+        QTRY_VERIFY(qAbs(paneScroll->property("contentY").toReal() - paneMaxY) < 0.5);
+        QVERIFY(settingsThumb->y() >= paneScroll->y() + 4.0 - 0.01);
+        QVERIFY2(settingsThumb->y() + settingsThumb->height()
+                         <= paneScroll->y() + paneScroll->height() - 4.0 + 0.01,
+                 "settings scroll thumb must stay inside the pane");
+        paneScroll->setProperty("contentY", 0.0);
+        settingsView->setProperty("activeTab", 0);
 
         auto hasDiagnosticRadius = [settingsView](int radius) {
             const QString needle = QStringLiteral("radius: %1px").arg(radius);

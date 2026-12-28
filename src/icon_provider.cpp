@@ -830,6 +830,22 @@ QImage renderDimensional(const QString &name, const QSize &pixelSize)
     return image;
 }
 
+QImage renderPill(const QColor &color, const QSize &pixelSize)
+{
+    QImage image(pixelSize, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    QPainter painter(&image);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(color);
+    const qreal radius = std::min(pixelSize.width(), pixelSize.height()) / 2.0;
+    painter.drawRoundedRect(QRectF(0.0, 0.0, pixelSize.width(), pixelSize.height()),
+                            radius, radius);
+    painter.end();
+    return image;
+}
+
 QSize pixelSizeFor(const QSize &requestedSize, qreal fallbackLogical)
 {
     const int fallback = std::max(1, static_cast<int>(std::lround(fallbackLogical)));
@@ -868,6 +884,20 @@ QImage IconImageProvider::requestImage(const QString &id, QSize *size, const QSi
             const QString name = parts.at(1).isEmpty() ? QStringLiteral("gear") : parts.at(1);
             const QSize pixels = pixelSizeFor(requestedSize, diameter);
             image = renderDimensional(name, pixels);
+        }
+    } else if (parts.size() == 4 && parts.at(0) == QLatin1String("pill")) {
+        bool widthOk = false;
+        bool heightOk = false;
+        const qreal logicalWidth = parts.at(2).toDouble(&widthOk);
+        const qreal logicalHeight = parts.at(3).toDouble(&heightOk);
+        if (widthOk && heightOk && logicalWidth > 0.0 && logicalHeight > 0.0) {
+            QSize pixels;
+            if (requestedSize.width() > 0 && requestedSize.height() > 0)
+                pixels = requestedSize;
+            else
+                pixels = QSize(std::max(1, static_cast<int>(std::lround(logicalWidth))),
+                               std::max(1, static_cast<int>(std::lround(logicalHeight))));
+            image = renderPill(parseColorToken(parts.at(1)), pixels);
         }
     } else if (parts.size() == 11 && parts.at(0) == QLatin1String("tile")) {
         bool diameterOk = false;

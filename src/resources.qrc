@@ -5,6 +5,7 @@
         <file alias="PreviewPane.qml">PreviewPane.qml</file>
         <file alias="IconView.qml">IconView.qml</file>
         <file alias="IconTile.qml">IconTile.qml</file>
+        <file alias="ScrollThumb.qml">ScrollThumb.qml</file>
         <file alias="icons.js">icons.js</file>
         <file alias="onboarding/OnboardingView.qml">onboarding/OnboardingView.qml</file>
         <file alias="onboarding/OnboardingFooter.qml">onboarding/OnboardingFooter.qml</file>
