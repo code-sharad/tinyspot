@@ -40,7 +40,9 @@ struct LauncherSettings {
     bool adaptiveRankingEnabled = true;
 
     // Appearance & Theme
-    QString themeId = QStringLiteral("system"); // "system", "dark", "light", "reui", "reui-dark", "t3-dark", or "omarchy:<slug>"
+    QString themeId = QStringLiteral("tinyspot"); // "tinyspot", "system", "dark", "light", "reui", "reui-dark", "t3-dark", or "omarchy:<slug>"
+    QString appearanceMode = QStringLiteral("dark");     // "dark", "light", or "system" (TinySpot + adaptive themes)
+    QString surfaceMode = QStringLiteral("frosted");     // "frosted" or "solid"
     int cornerRadiusOverride = -1;              // -1 follows Hyprland decoration:rounding, else 0..16
     bool compactRows = false;
     bool showIcons = true;

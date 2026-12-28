@@ -15,7 +15,8 @@
 namespace {
 
 bool isSafeThemeId(const QString &id) {
-    if (id == QLatin1String("system") || id == QLatin1String("dark") || id == QLatin1String("light") ||
+    if (id == QLatin1String("tinyspot") || id == QLatin1String("system") ||
+        id == QLatin1String("dark") || id == QLatin1String("light") ||
         id == QLatin1String("reui") || id == QLatin1String("reui-dark") ||
         id == QLatin1String("t3-dark"))
         return true;
@@ -34,6 +35,15 @@ bool isSafeThemeId(const QString &id) {
             return false;
     }
     return true;
+}
+
+bool isValidAppearanceMode(const QString &mode) {
+    return mode == QLatin1String("dark") || mode == QLatin1String("light") ||
+           mode == QLatin1String("system");
+}
+
+bool isValidSurfaceMode(const QString &mode) {
+    return mode == QLatin1String("frosted") || mode == QLatin1String("solid");
 }
 
 QString sanitizeCustomPath(const QString &raw) {
@@ -369,6 +379,16 @@ bool SettingsStore::load(QString *errorOut) {
         if (isSafeThemeId(tid))
             s.themeId = tid;
     }
+    if (root.contains(QStringLiteral("appearanceMode"))) {
+        const QString mode = root.value(QStringLiteral("appearanceMode")).toString().trimmed().toLower();
+        if (isValidAppearanceMode(mode))
+            s.appearanceMode = mode;
+    }
+    if (root.contains(QStringLiteral("surfaceMode"))) {
+        const QString mode = root.value(QStringLiteral("surfaceMode")).toString().trimmed().toLower();
+        if (isValidSurfaceMode(mode))
+            s.surfaceMode = mode;
+    }
     if (root.contains(QStringLiteral("cornerRadiusOverride"))) {
         const int r = root.value(QStringLiteral("cornerRadiusOverride")).toInt(-1);
         s.cornerRadiusOverride = (r < 0) ? -1 : std::clamp(r, 0, 16);
@@ -461,7 +481,9 @@ bool SettingsStore::save(QString *errorOut) const {
     root.insert(QStringLiteral("googleSuggestionsEnabled"), m_settings.googleSuggestionsEnabled);
     root.insert(QStringLiteral("adaptiveRankingEnabled"), m_settings.adaptiveRankingEnabled);
 
-    root.insert(QStringLiteral("themeId"), isSafeThemeId(m_settings.themeId) ? m_settings.themeId : QStringLiteral("system"));
+    root.insert(QStringLiteral("themeId"), isSafeThemeId(m_settings.themeId) ? m_settings.themeId : QStringLiteral("tinyspot"));
+    root.insert(QStringLiteral("appearanceMode"), isValidAppearanceMode(m_settings.appearanceMode) ? m_settings.appearanceMode : QStringLiteral("dark"));
+    root.insert(QStringLiteral("surfaceMode"), isValidSurfaceMode(m_settings.surfaceMode) ? m_settings.surfaceMode : QStringLiteral("frosted"));
     root.insert(QStringLiteral("cornerRadiusOverride"),
                 m_settings.cornerRadiusOverride < 0 ? -1 : std::clamp(m_settings.cornerRadiusOverride, 0, 16));
     root.insert(QStringLiteral("compactRows"), m_settings.compactRows);
@@ -523,7 +545,13 @@ void SettingsStore::setSettings(const LauncherSettings &settings) {
         : std::clamp(m_settings.cornerRadiusOverride, 0, 16);
     m_settings.maxVisibleResults = std::clamp(m_settings.maxVisibleResults, 5, 50);
     if (!isSafeThemeId(m_settings.themeId))
-        m_settings.themeId = QStringLiteral("system");
+        m_settings.themeId = QStringLiteral("tinyspot");
+    m_settings.appearanceMode = m_settings.appearanceMode.trimmed().toLower();
+    if (!isValidAppearanceMode(m_settings.appearanceMode))
+        m_settings.appearanceMode = QStringLiteral("dark");
+    m_settings.surfaceMode = m_settings.surfaceMode.trimmed().toLower();
+    if (!isValidSurfaceMode(m_settings.surfaceMode))
+        m_settings.surfaceMode = QStringLiteral("frosted");
     QStringList disabled;
     QSet<QString> seenDisabled;
     for (const QString &b : m_settings.disabledBrowsers) {

@@ -265,9 +265,13 @@ int main(int argc, char *argv[]) {
 
     Theme theme;
     Backend backend(opts.backend, opts.sampleMode ? Backend::Mode::Sample : Backend::Mode::Live);
+    theme.setAppearanceMode(backend.appearanceMode());
+    theme.setSurfaceMode(backend.surfaceMode());
     theme.setThemeSelection(backend.themeId());
     theme.setRadiusOverride(backend.cornerRadiusOverride());
     QObject::connect(&backend, &Backend::themeSettingChanged, &theme, &Theme::setThemeSelection);
+    QObject::connect(&backend, &Backend::appearanceSettingChanged, &theme, &Theme::setAppearanceMode);
+    QObject::connect(&backend, &Backend::surfaceSettingChanged, &theme, &Theme::setSurfaceMode);
     QObject::connect(&backend, &Backend::cornerRadiusSettingChanged, &theme, &Theme::setRadiusOverride);
     if (!opts.sampleMode)
         backend.hyprland()->startEventStream();
@@ -292,6 +296,10 @@ int main(int argc, char *argv[]) {
 
     const QString lookShotPath = qEnvironmentVariable("OMARCHY_LOOK_SCREENSHOT");
     if (!lookShotPath.isEmpty()) {
+        if (const QString lookSurface = qEnvironmentVariable("OMARCHY_LOOK_SURFACE"); !lookSurface.isEmpty())
+            backend.setSurfaceMode(lookSurface);
+        if (const QString lookAppearance = qEnvironmentVariable("OMARCHY_LOOK_APPEARANCE"); !lookAppearance.isEmpty())
+            backend.setAppearanceMode(lookAppearance);
         if (const QString lookTheme = qEnvironmentVariable("OMARCHY_LOOK_THEME"); !lookTheme.isEmpty())
             theme.setThemeSelection(lookTheme);
         if (const QString lookRadius = qEnvironmentVariable("OMARCHY_LOOK_RADIUS"); !lookRadius.isEmpty())

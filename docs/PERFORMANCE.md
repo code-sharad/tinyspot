@@ -189,6 +189,20 @@ The software scene graph's `QSGSoftwareInternalRectangleNode` paints rounded gra
 
 Live Hyprland visual verification at `1.25×` (`grim` captures of the `tinyspot` layer at `393 209 750 475`, main palette and Settings) confirmed continuous rounded tile borders and smooth glyph edges; provider images are ready synchronously on the first frame. Full 100-cycle focus checklist was not re-run for this visual-only change.
 
+## Theme system check (2026-12-29)
+
+The full semantic theme system adds `ui*` token resolution, per-theme preview colors and contrast correction, all computed only on theme/appearance/surface changes. Same-session A/B against the same tree before the change (3 alternating pairs, isolated offscreen live-mode daemon with minimal temp settings and onboarding complete, `QT_QUICK_BACKEND=software`, `--start-hidden --no-tray`, 20 warmups + 60 measured show/hide cycles via IPC, `opens=80`):
+
+| Check | Before (median) | After (median) | Delta |
+| --- | ---: | ---: | ---: |
+| Fresh hidden PSS | 37,962 kB (37.1 MiB) | 38,114 kB (37.2 MiB) | +152 kB (+0.15 MiB); under 40 MiB |
+| Fresh hidden Private_Dirty | 20,696 kB | 19,084 kB | −1,612 kB |
+| Hidden PSS after 80 show/hide cycles | 41,259 kB | 41,445 kB | +186 kB (+0.18 MiB); both slightly over 40 MiB in this session (shared-page sensitive) |
+| Hidden Private_Dirty after 80 cycles | 23,624 kB | 22,036 kB | −1,588 kB |
+| Warm show/hide `frameSwapped` proxy | 118 µs med / 202 µs p95 | 115 µs med / 184 µs p95 | no regression; max ~3.5 ms, well under 30 ms |
+
+Theme calculations (including per-theme previews for all discovered themes) run on theme changes and directory refreshes only; typing and scrolling add no theme work. Visual QA captured all 30 themes in both frosted and solid modes; see [TINYCAST-UI.md](TINYCAST-UI.md#theme-system-verification-notes-2026-12-29).
+
 ## Results template
 
 Copy this table for each run and link the raw samples. Leave unknown measurements blank.

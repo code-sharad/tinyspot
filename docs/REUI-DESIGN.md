@@ -534,7 +534,7 @@ QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
 
 ### 8.6 Using the theme
 
-Open the launcher, press `Ctrl+,`, go to **Appearance → Theme**, and select **ReUI Light** or **ReUI Dark** (or set `"themeId": "reui"` / `"reui-dark"` in `~/.config/tinyspot/settings.json`). All themes now share the same T3 Code layout/geometry and frosted-glass alpha ladder; the theme choice changes only the palette colors. Auto corner radius follows the effective `Theme::radius` (Hyprland `decoration:rounding`); choosing `0/4/8/12/16` overrides the card radius and derives the inner radii from it.
+Open the launcher, press `Ctrl+,`, go to **Appearance**, and select **ReUI Light** or **ReUI Dark** (or set `"themeId": "reui"` / `"reui-dark"` in `~/.config/tinyspot/settings.json`). The default is now **TinySpot** (Light/Dark/System); every theme shares the same layout/geometry while resolving its own complete semantic palette (`ui*` tokens), contrast-corrected for both **Frosted Glass** (theme-tinted compositor blur) and **Solid** surface modes. Auto corner radius follows the effective `Theme::radius` (Hyprland `decoration:rounding`); choosing `0/4/8/12/16` overrides the card radius and derives the inner radii from it.
 
 ---
 

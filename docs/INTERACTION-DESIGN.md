@@ -18,7 +18,7 @@ Describe the path in the change or test. What opens it? Where does typing go? Wh
 | Emoji grid | Left/Right move one cell at the query edges and keep caret editing inside the query otherwise. Up/Down move one row. Hover can show a label. Moving away restores the selected label. Alt+Down opens the category picker with focus in its search field. |
 | Actions | Ctrl+K opens actions for the selected identity. Focus the action filter and keep its text separate from the main query. Closing returns to search with the original item selected if still available. |
 | Options and categories | Options exposes Settings and search modes. The emoji category menu filters categories. Only one popover owns input at a time. Closing or switching clears obsolete filters. |
-| Settings | Ctrl+, toggles Settings. Move focus into Settings and return it to search on close. Support keyboard traversal and visible focus. One activation changes a switch once. Explain invalid values near the field and report save failures. |
+| Settings | Ctrl+, toggles Settings. Move focus into Settings and return it to search on close. Support keyboard traversal and visible focus. One activation changes a switch once. Explain invalid values near the field and report save failures. Appearance applies theme, Light/Dark/System variant and Frosted Glass/Solid surface changes immediately, previews each theme with its resolved palette, disables variant controls for single-appearance themes, and keeps Reset appearance independent of Reset defaults. |
 | Dismiss or launch | Release the keyboard grab promptly. On cancellation restore the prior window when enabled. After launching or switching, let the destination take focus. Hidden views and delayed callbacks must never reclaim it. |
 | Welcome Guide | A fresh install opens the three-step Welcome Guide (`680×480`) on the first user-initiated open from any entry point (`Alt+Space`, app launcher, tray, `tinyspot open`, `show`, `settings`), never on `--start-hidden` autostart. Existing settings files without `hasCompletedOnboarding` are treated as completed. `tinyspot onboarding` and Settings → General → Welcome Guide → **Show Again** replay it; closing a replay returns to Settings. Enter advances one step (auto-repeat ignored), Back is hidden on step 1, and Escape cancels shortcut recording before dismissing. Completing or dismissing persists `hasCompletedOnboarding = true`; resetting settings preserves it. Every step is optional and never blocks progress. Reduced motion disables entrance, slide, stagger, keycap and preview animations, and animations never delay input. |
 
@@ -26,7 +26,7 @@ Describe the path in the change or test. What opens it? Where does typing go? Wh
 
 Handle the innermost applicable step and consume the event. Never let the same press reach the surface underneath.
 
-1. Let an active editor or confirmation cancel its local operation. At the Settings screen level, close Settings and return to search.
+1. Let an active editor or confirmation cancel its local operation. At the Settings screen level, clear a nonempty sidebar or theme search query first; otherwise close Settings and return to search.
 2. In Actions, Options or emoji categories, clear a nonempty filter first. With an empty filter, close the popover.
 3. In a search mode, clear the search terms while keeping the mode. From an empty mode, return to global search.
 4. In global search, clear a nonempty query. From empty search, dismiss.
@@ -46,6 +46,7 @@ Example with the default file prefix and file search enabled: `f report` → Ctr
 - Show a recognizable title and a distinguishing detail for duplicates, such as a parent directory or branch. Make the primary action predictable. Enter, click and accessible activation on the same target must agree. Keep secondary actions in Actions.
 - Require explicit confirmation for destructive power actions. Name the consequence and offer cancellation. Holding Enter must never confirm the next step automatically.
 - Give controls accessible names, roles and state. Provide keyboard access to pointer actions. Keep selection, focus and disabled states distinguishable without relying on hue or hover alone. Hiding the footer must leave keyboard commands available.
+- Theme tiles are radio buttons with miniature previews using the same resolved tokens as the launcher: Tab focuses, Space/Enter/click selects, the selected tile shows a check badge and accent border, and **Apply to desktop** remains a separate explicit action for Omarchy themes. Search filters Omarchy themes live; Escape clears the query before closing Settings. Reset appearance restores theme, appearance variant, surface mode, radius and display options without touching bookmarks, search sources or behavior settings.
 
 ## Feedback and layout
 

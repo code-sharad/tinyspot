@@ -1,5 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Shapes
+import "icons.js" as Icons
 
 // Settings mirrors Tinycast's macOS Settings window: a tinted sidebar with
 // search and sectional navigation, a toolbar with history controls and title,
@@ -38,6 +40,59 @@ FocusScope {
     property string customPathError: ""
     property string fileRootError: ""
     property string sidebarQuery: ""
+    property string themeSearchQuery: ""
+
+    readonly property var defaultThemeOptions:
+        settingsRoot.pickThemes(theme.availableThemes, ["tinyspot", "system"])
+    readonly property var builtInThemeOptions:
+        settingsRoot.pickThemes(theme.availableThemes, ["dark", "light", "t3-dark", "reui-dark", "reui"])
+    readonly property var omarchyThemeOptions:
+        settingsRoot.filterOmarchyThemes(theme.availableThemes, themeSearchQuery)
+
+    function handleEscape() {
+        if (themeSearchQuery.length > 0) {
+            themeSearchQuery = ""
+            return true
+        }
+        if (sidebarQuery.length > 0) {
+            sidebarQuery = ""
+            return true
+        }
+        return false
+    }
+
+    function pickThemes(all, ids) {
+        const out = []
+        if (!all)
+            return out
+        for (let i = 0; i < ids.length; ++i) {
+            for (let j = 0; j < all.length; ++j) {
+                if (all[j].id === ids[i]) {
+                    out.push(all[j])
+                    break
+                }
+            }
+        }
+        return out
+    }
+
+    function filterOmarchyThemes(all, query) {
+        const out = []
+        if (!all)
+            return out
+        const q = String(query || "").trim().toLowerCase()
+        for (let i = 0; i < all.length; ++i) {
+            const item = all[i]
+            if (String(item.id || "").indexOf("omarchy:") !== 0)
+                continue
+            if (q.length > 0
+                && String(item.name || "").toLowerCase().indexOf(q) < 0
+                && String(item.slug || "").toLowerCase().indexOf(q) < 0)
+                continue
+            out.push(item)
+        }
+        return out
+    }
 
     readonly property var tabMeta: [
         { tab: 0, title: "Bookmarks", iconName: "bookmark", tintTop: "#4aa3ff", tintBottom: "#0b6bf5" },
@@ -79,7 +134,7 @@ FocusScope {
         radius: ringRoot.baseRadius + 2
         color: "transparent"
         border.width: 2
-        border.color: theme.tinyAccent
+        border.color: theme.uiAccent
         opacity: 0.55
         visible: ringRoot.shown
         z: 100
@@ -100,8 +155,8 @@ FocusScope {
             id: swTrack
             anchors.fill: parent
             radius: height / 2
-            color: swRoot.checked ? theme.tinyAccent : theme.tinyControlHover
-            border.color: swRoot.checked ? theme.tinyAccent : theme.tinyControlBorder
+            color: swRoot.checked ? theme.uiAccent : theme.uiControlHover
+            border.color: swRoot.checked ? theme.uiAccent : theme.uiControlBorder
             border.width: 1
 
             Rectangle {
@@ -110,7 +165,7 @@ FocusScope {
                 radius: 7
                 y: 2
                 x: swRoot.checked ? swTrack.width - width - 2 : 2
-                color: swRoot.checked ? "#ffffff" : theme.tinyTextSecondary
+                color: swRoot.checked ? theme.uiOnAccent : theme.uiTextSecondary
             }
         }
 
@@ -131,7 +186,7 @@ FocusScope {
         implicitHeight: description.length > 0 ? 50 : 42
         radius: 9
         color: rowHover.hovered && sRow.interactiveToggle
-               ? theme.tinySettingsRowHover
+               ? theme.uiRowHover
                : "transparent"
         activeFocusOnTab: sRow.interactiveToggle
 
@@ -173,7 +228,7 @@ FocusScope {
                     Layout.fillWidth: true
                     text: sRow.title
                     textFormat: Text.PlainText
-                    color: theme.tinyTextPrimary
+                    color: theme.uiTextPrimary
                     font.family: theme.uiFontFamily
                     font.pixelSize: 13
                     font.weight: Font.Medium
@@ -185,7 +240,7 @@ FocusScope {
                     Layout.fillWidth: true
                     text: sRow.description
                     textFormat: Text.PlainText
-                    color: theme.tinyTextSecondary
+                    color: theme.uiTextSecondary
                     font.family: theme.uiFontFamily
                     font.pixelSize: 11
                     elide: Text.ElideRight
@@ -208,8 +263,8 @@ FocusScope {
         Layout.fillWidth: true
         implicitHeight: cardColumn.implicitHeight
         radius: 10
-        color: theme.tinySettingsCard
-        border.color: theme.tinySettingsCardStroke
+        color: theme.uiSettingsCard
+        border.color: theme.uiSettingsCardBorder
         border.width: 1
         clip: true
 
@@ -226,14 +281,14 @@ FocusScope {
         Layout.fillWidth: true
         Layout.preferredHeight: 1
         Layout.leftMargin: 12
-        color: theme.tinySettingsCardStroke
+        color: theme.uiSettingsCardBorder
     }
 
     component SectionLabel: Text {
         property string label: ""
         text: label
         textFormat: Text.PlainText
-        color: theme.tinyTextSecondary
+        color: theme.uiTextSecondary
         font.family: theme.uiFontFamily
         font.pixelSize: 13
         font.weight: Font.DemiBold
@@ -254,9 +309,9 @@ FocusScope {
         implicitHeight: 26
         radius: 7
         color: chipRoot.active
-               ? theme.tinyAccent
-               : (chipHover.hovered ? theme.tinyControlHover : theme.tinySettingsControl)
-        border.color: chipRoot.active ? theme.tinyAccent : theme.tinySettingsCardStroke
+               ? theme.uiAccent
+               : (chipHover.hovered ? theme.uiControlHover : theme.uiControlSurface)
+        border.color: chipRoot.active ? theme.uiAccent : theme.uiSettingsCardBorder
         border.width: 1
         activeFocusOnTab: true
 
@@ -286,10 +341,212 @@ FocusScope {
             anchors.centerIn: parent
             text: chipRoot.label
             textFormat: Text.PlainText
-            color: chipRoot.active ? "#ffffff" : theme.tinyTextPrimary
+            color: chipRoot.active ? theme.uiOnAccent : theme.uiTextPrimary
             font.family: theme.uiFontFamily
             font.pixelSize: 12
             font.weight: chipRoot.active ? Font.DemiBold : Font.Medium
+        }
+    }
+
+    component ThemeTile: Rectangle {
+        id: tile
+        property var option: ({})
+        readonly property bool selected: theme.activeThemeId === option.id
+        readonly property var preview: option && option.preview ? option.preview : ({})
+        readonly property color previewBg: preview.bg || "#17181b"
+        readonly property color previewSurface: preview.surface || "#26262b"
+        readonly property color previewFg: preview.fg || "#f5f5f7"
+        readonly property color previewMuted: preview.muted || "#a8a8b0"
+        readonly property color previewAccent: preview.accent || "#0a84ff"
+        readonly property color previewBorder: preview.border || "#3a3c44"
+        readonly property color previewSelection: preview.selection || "#28384f"
+
+        function choose() {
+            backend.themeId = option.id
+            settingsRoot.systemApplyNote = ""
+        }
+
+        Layout.fillWidth: true
+        implicitHeight: 84
+        radius: 10
+        color: tile.selected
+               ? theme.uiRowSelected
+               : (tileHover.hovered ? theme.uiRowHover : "transparent")
+        border.width: tile.selected ? 1 : 0
+        border.color: tile.selected ? theme.uiAccent : "transparent"
+        activeFocusOnTab: true
+
+        Accessible.role: Accessible.RadioButton
+        Accessible.name: "Theme: " + String(option.name || "")
+        Accessible.checkable: true
+        Accessible.checked: tile.selected
+        Accessible.focusable: true
+        Accessible.onPressAction: tile.choose()
+
+        Keys.onSpacePressed: tile.choose()
+        Keys.onReturnPressed: tile.choose()
+        Keys.onEnterPressed: tile.choose()
+        Keys.onLeftPressed: function(event) {
+            const previous = tile.nextItemInFocusChain(false)
+            if (previous)
+                previous.forceActiveFocus()
+            event.accepted = true
+        }
+        Keys.onRightPressed: function(event) {
+            const next = tile.nextItemInFocusChain(true)
+            if (next)
+                next.forceActiveFocus()
+            event.accepted = true
+        }
+
+        FocusRing { baseRadius: 10 }
+
+        HoverHandler {
+            id: tileHover
+            cursorShape: Qt.PointingHandCursor
+        }
+        TapHandler {
+            onTapped: tile.choose()
+        }
+
+        // Miniature launcher preview: backdrop, search field, selected row and
+        // muted secondary row, all using the theme's resolved tokens.
+        Rectangle {
+            id: miniPreview
+            x: 8
+            y: 8
+            width: parent.width - 16
+            height: 46
+            radius: 8
+            color: tile.previewBg
+            border.color: tile.previewBorder
+            border.width: 1
+            clip: true
+
+            Rectangle {
+                id: miniSearch
+                x: 8
+                y: 6
+                width: parent.width - 16
+                height: 12
+                radius: 4
+                color: tile.previewSurface
+                border.color: tile.previewBorder
+                border.width: 1
+
+                Rectangle {
+                    x: 5
+                    y: 4
+                    width: 4
+                    height: 4
+                    radius: 2
+                    color: tile.previewMuted
+                    opacity: 0.85
+                }
+                Rectangle {
+                    x: 13
+                    y: 4.5
+                    width: Math.max(18, Math.min(58, miniSearch.width * 0.34))
+                    height: 3
+                    radius: 1.5
+                    color: tile.previewMuted
+                    opacity: 0.65
+                }
+            }
+
+            Rectangle {
+                x: 8
+                y: 22
+                width: parent.width - 16
+                height: 10
+                radius: 3
+                color: tile.previewSelection
+
+                Rectangle {
+                    x: 4
+                    y: 2
+                    width: 6
+                    height: 6
+                    radius: 3
+                    color: tile.previewAccent
+                }
+                Rectangle {
+                    x: 14
+                    y: 3.5
+                    width: Math.max(26, Math.min(86, parent.width * 0.38))
+                    height: 3
+                    radius: 1.5
+                    color: tile.previewFg
+                }
+                Rectangle {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 5
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.min(34, parent.width * 0.15)
+                    height: 3
+                    radius: 1.5
+                    color: tile.previewMuted
+                    opacity: 0.85
+                }
+            }
+
+            Rectangle {
+                x: 12
+                y: 37
+                width: 4
+                height: 4
+                radius: 2
+                color: tile.previewMuted
+                opacity: 0.55
+            }
+            Rectangle {
+                x: 20
+                y: 37.5
+                width: Math.max(22, Math.min(64, miniPreview.width * 0.28))
+                height: 3
+                radius: 1.5
+                color: tile.previewMuted
+                opacity: 0.5
+            }
+        }
+
+        RowLayout {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.leftMargin: 10
+            anchors.rightMargin: 8
+            anchors.bottomMargin: 6
+            spacing: 4
+
+            Text {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                text: String(tile.option.name || "")
+                textFormat: Text.PlainText
+                color: theme.uiTextPrimary
+                font.family: theme.uiFontFamily
+                font.pixelSize: 12
+                font.weight: tile.selected ? Font.DemiBold : Font.Medium
+                elide: Text.ElideRight
+            }
+
+            Rectangle {
+                visible: tile.selected
+                Layout.alignment: Qt.AlignVCenter
+                implicitWidth: 16
+                implicitHeight: 16
+                radius: 8
+                color: theme.uiAccent
+
+                IconView {
+                    anchors.centerIn: parent
+                    name: "check"
+                    color: theme.uiOnAccent
+                    size: 11
+                    strokeWidth: 2.0
+                }
+            }
         }
     }
 
@@ -311,8 +568,8 @@ FocusScope {
         Layout.preferredHeight: 32
         radius: 7
         color: navRoot.isCurrent
-               ? theme.tinySettingsSidebarSelection
-               : (navHover.hovered ? theme.tinySettingsRowHover : "transparent")
+               ? theme.uiSidebarSelection
+               : (navHover.hovered ? theme.uiRowHover : "transparent")
         activeFocusOnTab: true
 
         Accessible.role: Accessible.PageTab
@@ -361,7 +618,7 @@ FocusScope {
                 Layout.minimumWidth: 0
                 text: navRoot.label
                 textFormat: Text.PlainText
-                color: theme.tinyTextPrimary
+                color: theme.uiTextPrimary
                 font.family: theme.uiFontFamily
                 font.pixelSize: 13
                 font.weight: navRoot.isCurrent ? Font.Medium : Font.Normal
@@ -376,7 +633,7 @@ FocusScope {
         implicitHeight: 20
         radius: 6
         color: "transparent"
-        border.color: theme.tinyControlBorder
+        border.color: theme.uiControlBorder
         border.width: 1
 
         Text {
@@ -384,7 +641,7 @@ FocusScope {
             anchors.centerIn: parent
             text: parent.label
             textFormat: Text.PlainText
-            color: theme.tinyTextSecondary
+            color: theme.uiTextSecondary
             font.family: theme.uiFontFamily
             font.pixelSize: 12
             font.weight: Font.Medium
@@ -396,39 +653,32 @@ FocusScope {
     Rectangle {
         anchors.fill: parent
         radius: settingsRoot.panelRadius
-        color: theme.tinySettingsBackground
+        color: theme.uiSettingsBackground
     }
 
-    // Sidebar background with rounded outer corners and a square inner edge.
-    Rectangle {
+    // Sidebar background with rounded outer-left corners and a square inner edge.
+    Shape {
         id: sidebarBg
-        anchors.left: parent.left
-        anchors.top: parent.top
-        anchors.bottom: parent.bottom
-        width: settingsRoot.sidebarWidth
-        radius: settingsRoot.panelRadius
-        color: theme.tinySettingsSidebar
-    }
-    Rectangle {
-        x: settingsRoot.sidebarWidth - 26
+        x: 0
         y: 0
-        width: 26
-        height: 26
-        color: theme.tinySettingsSidebar
-    }
-    Rectangle {
-        x: settingsRoot.sidebarWidth - 26
-        anchors.bottom: parent.bottom
-        width: 26
-        height: 26
-        color: theme.tinySettingsSidebar
+        width: settingsRoot.sidebarWidth
+        height: parent.height
+        ShapePath {
+            fillColor: theme.uiSettingsSidebar
+            strokeColor: "transparent"
+            strokeWidth: 0
+            PathSvg {
+                path: Icons.roundedLeftRectPath(sidebarBg.width, sidebarBg.height,
+                                               settingsRoot.panelRadius)
+            }
+        }
     }
     Rectangle {
         x: settingsRoot.sidebarWidth - 1
         y: 0
         width: 1
         height: parent.height
-        color: theme.tinySettingsCardStroke
+        color: theme.uiSettingsCardBorder
         opacity: 0.7
     }
 
@@ -444,8 +694,8 @@ FocusScope {
         Rectangle {
             anchors.fill: parent
             radius: 8
-            color: theme.tinySettingsControl
-            border.color: sidebarSearchInput.activeFocus ? theme.tinyAccent : theme.tinySettingsCardStroke
+            color: theme.uiControlSurface
+            border.color: sidebarSearchInput.activeFocus ? theme.uiAccent : theme.uiSettingsCardBorder
             border.width: 1
         }
 
@@ -454,7 +704,7 @@ FocusScope {
             anchors.leftMargin: 9
             anchors.verticalCenter: parent.verticalCenter
             name: "search"
-            color: theme.tinyTextSecondary
+            color: theme.uiTextSecondary
             size: 14
             strokeWidth: 1.7
         }
@@ -468,7 +718,7 @@ FocusScope {
             visible: sidebarSearchInput.text.length === 0
             text: "Search"
             textFormat: Text.PlainText
-            color: theme.tinyTextTertiary
+            color: theme.uiTextTertiary
             font.family: theme.uiFontFamily
             font.pixelSize: 13
         }
@@ -484,15 +734,15 @@ FocusScope {
             anchors.right: parent.right
             anchors.rightMargin: 8
             anchors.verticalCenter: parent.verticalCenter
-            color: theme.tinyTextPrimary
-            selectionColor: theme.tinyControlHover
-            selectedTextColor: theme.tinyTextPrimary
+            color: theme.uiTextPrimary
+            selectionColor: theme.uiControlHover
+            selectedTextColor: theme.uiTextPrimary
             font.family: theme.uiFontFamily
             font.pixelSize: 13
             clip: true
             text: settingsRoot.sidebarQuery
             onTextEdited: settingsRoot.sidebarQuery = text
-            Keys.onEscapePressed: {
+            Keys.onEscapePressed: function(event) {
                 if (settingsRoot.sidebarQuery.length > 0) {
                     settingsRoot.sidebarQuery = ""
                     event.accepted = true
@@ -515,7 +765,7 @@ FocusScope {
             visible: settingsRoot.anySidebarMatch(["Bookmarks", "Search"])
             text: "Launcher"
             textFormat: Text.PlainText
-            color: theme.tinyTextTertiary
+            color: theme.uiTextTertiary
             font.family: theme.uiFontFamily
             font.pixelSize: 11
             font.weight: Font.DemiBold
@@ -545,7 +795,7 @@ FocusScope {
             visible: settingsRoot.anySidebarMatch(["Appearance", "General", "Shortcuts"])
             text: "General"
             textFormat: Text.PlainText
-            color: theme.tinyTextTertiary
+            color: theme.uiTextTertiary
             font.family: theme.uiFontFamily
             font.pixelSize: 11
             font.weight: Font.DemiBold
@@ -587,7 +837,7 @@ FocusScope {
             Layout.preferredHeight: 32
             radius: 7
             color: resetHover.hovered || resetRow.activeFocus
-                   ? theme.tinySettingsRowHover
+                   ? theme.uiRowHover
                    : "transparent"
             activeFocusOnTab: true
 
@@ -623,7 +873,7 @@ FocusScope {
 
                 IconView {
                     name: "restore"
-                    color: theme.tinyTextSecondary
+                    color: theme.uiTextSecondary
                     size: 13
                     strokeWidth: 1.7
                 }
@@ -631,7 +881,7 @@ FocusScope {
                     Layout.fillWidth: true
                     text: "Reset defaults"
                     textFormat: Text.PlainText
-                    color: theme.tinyTextSecondary
+                    color: theme.uiTextSecondary
                     font.family: theme.uiFontFamily
                     font.pixelSize: 12
                     elide: Text.ElideRight
@@ -657,8 +907,8 @@ FocusScope {
             width: 68
             height: 30
             radius: 15
-            color: theme.tinySettingsControl
-            border.color: theme.tinySettingsCardStroke
+            color: theme.uiControlSurface
+            border.color: theme.uiSettingsCardBorder
             border.width: 1
 
             Row {
@@ -672,7 +922,7 @@ FocusScope {
                     IconView {
                         anchors.centerIn: parent
                         name: "chevron-left"
-                        color: backHover.hovered ? theme.tinyTextPrimary : theme.tinyTextSecondary
+                        color: backHover.hovered ? theme.uiTextPrimary : theme.uiTextSecondary
                         size: 15
                         strokeWidth: 1.8
                     }
@@ -701,7 +951,7 @@ FocusScope {
                     width: 1
                     height: 16
                     anchors.verticalCenter: parent.verticalCenter
-                    color: theme.tinySettingsCardStroke
+                    color: theme.uiSettingsCardBorder
                 }
 
                 Item {
@@ -711,7 +961,7 @@ FocusScope {
                     IconView {
                         anchors.centerIn: parent
                         name: "chevron-right"
-                        color: theme.tinyTextTertiary
+                        color: theme.uiTextTertiary
                         size: 15
                         strokeWidth: 1.8
                         opacity: 0.55
@@ -725,7 +975,7 @@ FocusScope {
             anchors.verticalCenter: parent.verticalCenter
             text: settingsRoot.currentTabTitle()
             textFormat: Text.PlainText
-            color: theme.tinyTextPrimary
+            color: theme.uiTextPrimary
             font.family: theme.uiFontFamily
             font.pixelSize: 16
             font.weight: Font.DemiBold
@@ -741,7 +991,7 @@ FocusScope {
                 anchors.verticalCenter: parent.verticalCenter
                 text: backend.fileCount + " files \u00B7 " + backend.bookmarkCount + " bookmarks"
                 textFormat: Text.PlainText
-                color: theme.tinyTextTertiary
+                color: theme.uiTextTertiary
                 font.family: theme.uiFontFamily
                 font.pixelSize: 11
             }
@@ -751,8 +1001,8 @@ FocusScope {
                 width: Math.max(34, escTxt.implicitWidth + 14)
                 height: 24
                 radius: 6
-                color: escHover.hovered ? theme.tinySettingsRowHover : "transparent"
-                border.color: theme.tinyControlBorder
+                color: escHover.hovered ? theme.uiRowHover : "transparent"
+                border.color: theme.uiControlBorder
                 border.width: 1
                 activeFocusOnTab: true
 
@@ -780,7 +1030,7 @@ FocusScope {
                     anchors.centerIn: parent
                     text: "esc"
                     textFormat: Text.PlainText
-                    color: theme.tinyTextSecondary
+                    color: theme.uiTextSecondary
                     font.family: theme.uiFontFamily
                     font.pixelSize: 11
                     font.weight: Font.Medium
@@ -800,6 +1050,7 @@ FocusScope {
 
         Flickable {
             id: paneScroll
+            objectName: "settingsPaneScroll"
             anchors.fill: parent
             contentWidth: width
             contentHeight: paneCol.implicitHeight + 36
@@ -864,7 +1115,7 @@ FocusScope {
                                     Layout.fillWidth: true
                                     text: "Shortcut prefix"
                                     textFormat: Text.PlainText
-                                    color: theme.tinyTextPrimary
+                                    color: theme.uiTextPrimary
                                     font.family: theme.uiFontFamily
                                     font.pixelSize: 13
                                     font.weight: Font.Medium
@@ -873,7 +1124,7 @@ FocusScope {
                                     Layout.fillWidth: true
                                     text: "Type \"" + backend.bookmarkPrefix + "\" then Space, or \"" + backend.bookmarkPrefix + " docs\" to browse bookmarks"
                                     textFormat: Text.PlainText
-                                    color: theme.tinyTextSecondary
+                                    color: theme.uiTextSecondary
                                     font.family: theme.uiFontFamily
                                     font.pixelSize: 12
                                     elide: Text.ElideRight
@@ -884,8 +1135,8 @@ FocusScope {
                                 Layout.preferredWidth: 72
                                 Layout.preferredHeight: 28
                                 radius: 7
-                                color: theme.tinySettingsControl
-                                border.color: prefixInput.activeFocus ? theme.tinyAccent : theme.tinySettingsCardStroke
+                                color: theme.uiControlSurface
+                                border.color: prefixInput.activeFocus ? theme.uiAccent : theme.uiSettingsCardBorder
                                 border.width: 1
 
                                 FocusRing {
@@ -905,9 +1156,9 @@ FocusScope {
                                     horizontalAlignment: TextInput.AlignHCenter
                                     maximumLength: 6
                                     text: backend.bookmarkPrefix
-                                    color: theme.tinyTextPrimary
-                                    selectionColor: theme.tinyControlHover
-                                    selectedTextColor: theme.tinyTextPrimary
+                                    color: theme.uiTextPrimary
+                                    selectionColor: theme.uiControlHover
+                                    selectedTextColor: theme.uiTextPrimary
                                     font.family: theme.uiFontFamily
                                     font.pixelSize: 13
                                     onEditingFinished: {
@@ -939,7 +1190,7 @@ FocusScope {
                             Text {
                                 text: "Presets:"
                                 textFormat: Text.PlainText
-                                color: theme.tinyTextSecondary
+                                color: theme.uiTextSecondary
                                 font.family: theme.uiFontFamily
                                 font.pixelSize: 12
                             }
@@ -959,7 +1210,7 @@ FocusScope {
                         Text {
                             text: "Browsers to Import"
                             textFormat: Text.PlainText
-                            color: theme.tinyTextSecondary
+                            color: theme.uiTextSecondary
                             font.family: theme.uiFontFamily
                             font.pixelSize: 13
                             font.weight: Font.DemiBold
@@ -991,7 +1242,7 @@ FocusScope {
                                     Layout.alignment: Qt.AlignHCenter
                                     text: "No supported browsers found on this OS"
                                     textFormat: Text.PlainText
-                                    color: theme.tinyTextPrimary
+                                    color: theme.uiTextPrimary
                                     font.family: theme.uiFontFamily
                                     font.pixelSize: 13
                                     font.weight: Font.Medium
@@ -1000,7 +1251,7 @@ FocusScope {
                                     Layout.alignment: Qt.AlignHCenter
                                     text: "Install Brave, Chrome, Chromium, Firefox, or Zen and click Rescan"
                                     textFormat: Text.PlainText
-                                    color: theme.tinyTextSecondary
+                                    color: theme.uiTextSecondary
                                     font.family: theme.uiFontFamily
                                     font.pixelSize: 12
                                 }
@@ -1017,7 +1268,7 @@ FocusScope {
                                 Layout.fillWidth: true
                                 implicitHeight: 54
                                 radius: 9
-                                color: bHover.hovered ? theme.tinySettingsRowHover : "transparent"
+                                color: bHover.hovered ? theme.uiRowHover : "transparent"
                                 activeFocusOnTab: true
 
                                 Accessible.role: Accessible.CheckBox
@@ -1060,15 +1311,15 @@ FocusScope {
                                             iconRatio: 0.65
                                             strokeWidth: 1.7
                                             iconName: "globe"
-                                            iconColor: theme.tinyTextPrimary
+                                            iconColor: theme.uiTextPrimary
                                             borderWidth: 0
                                             borderColor: "transparent"
                                             tintTop: modelData.enabled && modelData.detected
-                                                     ? theme.tinyAccent
-                                                     : theme.tinyControlSurface
+                                                     ? theme.uiAccent
+                                                     : theme.uiControlSurface
                                             tintBottom: modelData.enabled && modelData.detected
-                                                        ? theme.tinyAccent
-                                                        : theme.tinyControlSurface
+                                                        ? theme.uiAccent
+                                                        : theme.uiControlSurface
                                         }
 
                                         Image {
@@ -1092,7 +1343,7 @@ FocusScope {
                                         Text {
                                             text: modelData.displayName
                                             textFormat: Text.PlainText
-                                            color: theme.tinyTextPrimary
+                                            color: theme.uiTextPrimary
                                             font.family: theme.uiFontFamily
                                             font.pixelSize: 13
                                             font.weight: Font.Medium
@@ -1111,8 +1362,8 @@ FocusScope {
                                             }
                                             textFormat: Text.PlainText
                                             color: (modelData.lastError && modelData.lastError.length > 0)
-                                                   ? theme.warning
-                                                   : theme.tinyTextSecondary
+                                                   ? theme.uiWarning
+                                                   : theme.uiTextSecondary
                                             font.family: theme.uiFontFamily
                                             font.pixelSize: 12
                                             elide: Text.ElideRight
@@ -1133,7 +1384,7 @@ FocusScope {
                                     anchors.bottom: parent.bottom
                                     anchors.leftMargin: 12
                                     height: 1
-                                    color: theme.tinySettingsCardStroke
+                                    color: theme.uiSettingsCardBorder
                                 }
                             }
                         }
@@ -1154,8 +1405,8 @@ FocusScope {
                                 Layout.fillWidth: true
                                 Layout.preferredHeight: 28
                                 radius: 7
-                                color: theme.tinySettingsControl
-                                border.color: customPathInput.activeFocus ? theme.tinyAccent : theme.tinySettingsCardStroke
+                                color: theme.uiControlSurface
+                                border.color: customPathInput.activeFocus ? theme.uiAccent : theme.uiSettingsCardBorder
                                 border.width: 1
 
                                 FocusRing {
@@ -1171,9 +1422,9 @@ FocusScope {
                                     anchors.leftMargin: 10
                                     anchors.rightMargin: 10
                                     verticalAlignment: TextInput.AlignVCenter
-                                    color: theme.tinyTextPrimary
-                                    selectionColor: theme.tinyControlHover
-                                    selectedTextColor: theme.tinyTextPrimary
+                                    color: theme.uiTextPrimary
+                                    selectionColor: theme.uiControlHover
+                                    selectedTextColor: theme.uiTextPrimary
                                     font.family: theme.uiFontFamily
                                     font.pixelSize: 13
                                     clip: true
@@ -1183,7 +1434,7 @@ FocusScope {
                                         visible: customPathInput.text.length === 0
                                         text: "~/.config/my-browser or /path/to/Bookmarks"
                                         textFormat: Text.PlainText
-                                        color: theme.tinyTextTertiary
+                                        color: theme.uiTextTertiary
                                         font.family: theme.uiFontFamily
                                         font.pixelSize: 12
                                     }
@@ -1212,7 +1463,7 @@ FocusScope {
                             Layout.bottomMargin: 4
                             text: settingsRoot.customPathError
                             textFormat: Text.PlainText
-                            color: theme.warning
+                            color: theme.uiWarning
                             font.family: theme.uiFontFamily
                             font.pixelSize: 11
                             wrapMode: Text.Wrap
@@ -1233,7 +1484,7 @@ FocusScope {
                                     Layout.fillWidth: true
                                     text: modelData
                                     textFormat: Text.PlainText
-                                    color: theme.tinyTextSecondary
+                                    color: theme.uiTextSecondary
                                     font.family: theme.monoFontFamily
                                     font.pixelSize: 11
                                     elide: Text.ElideMiddle
@@ -1266,7 +1517,7 @@ FocusScope {
                         Text {
                             text: "Theme"
                             textFormat: Text.PlainText
-                            color: theme.tinyTextSecondary
+                            color: theme.uiTextSecondary
                             font.family: theme.uiFontFamily
                             font.pixelSize: 13
                             font.weight: Font.DemiBold
@@ -1277,6 +1528,7 @@ FocusScope {
 
                         Item {
                             id: applyDeskLink
+                            objectName: "applyDesktopLink"
                             visible: theme.activeThemeId.startsWith("omarchy:")
                             Layout.preferredWidth: applyDeskRow.implicitWidth
                             Layout.preferredHeight: 22
@@ -1315,10 +1567,256 @@ FocusScope {
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: "Apply to desktop"
                                     textFormat: Text.PlainText
-                                    color: applyDeskHover.hovered ? theme.tinyTextPrimary : theme.tinyAccent
+                                    color: applyDeskHover.hovered ? theme.uiTextPrimary : theme.uiAccent
                                     font.family: theme.uiFontFamily
                                     font.pixelSize: 12
                                     font.weight: Font.Medium
+                                }
+                            }
+                        }
+                    }
+
+                    SectionLabel { label: "Surface"; Layout.topMargin: 0 }
+
+                    SettingsCard {
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 12
+                            Layout.rightMargin: 12
+                            Layout.topMargin: 8
+                            Layout.bottomMargin: 8
+                            spacing: 8
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                spacing: 2
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "Surface style"
+                                    textFormat: Text.PlainText
+                                    color: theme.uiTextPrimary
+                                    font.family: theme.uiFontFamily
+                                    font.pixelSize: 13
+                                    font.weight: Font.Medium
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: backend.surfaceMode === "solid"
+                                          ? "Opaque theme colors, no backdrop blur"
+                                          : "Theme-tinted frosted glass over compositor blur"
+                                    textFormat: Text.PlainText
+                                    color: theme.uiTextSecondary
+                                    font.family: theme.uiFontFamily
+                                    font.pixelSize: 11
+                                    elide: Text.ElideRight
+                                }
+                            }
+
+                            ActionChip {
+                                objectName: "surfaceFrostedChip"
+                                label: "Frosted Glass"
+                                accessibleName: "Frosted Glass surface"
+                                checkable: true
+                                active: backend.surfaceMode !== "solid"
+                                onClicked: backend.surfaceMode = "frosted"
+                            }
+                            ActionChip {
+                                objectName: "surfaceSolidChip"
+                                label: "Solid"
+                                accessibleName: "Solid surface"
+                                checkable: true
+                                active: backend.surfaceMode === "solid"
+                                onClicked: backend.surfaceMode = "solid"
+                            }
+                        }
+                    }
+
+                    SectionLabel { label: "Appearance" }
+
+                    SettingsCard {
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 12
+                            Layout.rightMargin: 12
+                            Layout.topMargin: 8
+                            Layout.bottomMargin: 8
+                            spacing: 8
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                spacing: 2
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "Theme variant"
+                                    textFormat: Text.PlainText
+                                    color: theme.uiTextPrimary
+                                    font.family: theme.uiFontFamily
+                                    font.pixelSize: 13
+                                    font.weight: Font.Medium
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: theme.supportsAppearance
+                                          ? "Light, dark, or matched to the Omarchy theme"
+                                          : "This theme uses its native appearance"
+                                    textFormat: Text.PlainText
+                                    color: theme.uiTextSecondary
+                                    font.family: theme.uiFontFamily
+                                    font.pixelSize: 11
+                                    elide: Text.ElideRight
+                                }
+                            }
+
+                            ActionChip {
+                                objectName: "appearanceLightChip"
+                                label: "Light"
+                                accessibleName: "Light appearance"
+                                checkable: true
+                                enabled: theme.supportsAppearance
+                                opacity: enabled ? 1.0 : 0.45
+                                active: backend.appearanceMode === "light"
+                                onClicked: backend.appearanceMode = "light"
+                            }
+                            ActionChip {
+                                objectName: "appearanceDarkChip"
+                                label: "Dark"
+                                accessibleName: "Dark appearance"
+                                checkable: true
+                                enabled: theme.supportsAppearance
+                                opacity: enabled ? 1.0 : 0.45
+                                active: backend.appearanceMode === "dark"
+                                onClicked: backend.appearanceMode = "dark"
+                            }
+                            ActionChip {
+                                objectName: "appearanceSystemChip"
+                                label: "System"
+                                accessibleName: "System appearance"
+                                checkable: true
+                                enabled: theme.supportsAppearance
+                                opacity: enabled ? 1.0 : 0.45
+                                active: backend.appearanceMode === "system"
+                                onClicked: backend.appearanceMode = "system"
+                            }
+                        }
+                    }
+
+                    SectionLabel { label: "Default Themes" }
+
+                    SettingsCard {
+                        GridLayout {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 8
+                            Layout.rightMargin: 8
+                            Layout.topMargin: 8
+                            Layout.bottomMargin: 8
+                            columns: 2
+                            columnSpacing: 6
+                            rowSpacing: 6
+
+                            Repeater {
+                                model: settingsRoot.defaultThemeOptions
+                                delegate: ThemeTile {
+                                    option: modelData
+                                }
+                            }
+                        }
+                    }
+
+                    SectionLabel { label: "Built-in Themes" }
+
+                    SettingsCard {
+                        GridLayout {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 8
+                            Layout.rightMargin: 8
+                            Layout.topMargin: 8
+                            Layout.bottomMargin: 8
+                            columns: 2
+                            columnSpacing: 6
+                            rowSpacing: 6
+
+                            Repeater {
+                                model: settingsRoot.builtInThemeOptions
+                                delegate: ThemeTile {
+                                    option: modelData
+                                }
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.topMargin: 12
+                        Layout.bottomMargin: 6
+                        spacing: 8
+
+                        SectionLabel {
+                            label: "Omarchy Themes"
+                            Layout.topMargin: 0
+                            Layout.bottomMargin: 0
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        Rectangle {
+                            Layout.preferredWidth: 158
+                            Layout.preferredHeight: 26
+                            radius: 7
+                            color: theme.uiControlSurface
+                            border.color: themeSearchInput.activeFocus ? theme.uiAccent : theme.uiSettingsCardBorder
+                            border.width: 1
+
+                            IconView {
+                                anchors.left: parent.left
+                                anchors.leftMargin: 8
+                                anchors.verticalCenter: parent.verticalCenter
+                                name: "search"
+                                color: theme.uiTextSecondary
+                                size: 12
+                                strokeWidth: 1.7
+                            }
+
+                            Text {
+                                anchors.left: parent.left
+                                anchors.leftMargin: 25
+                                anchors.right: parent.right
+                                anchors.rightMargin: 8
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: themeSearchInput.text.length === 0
+                                text: "Search themes"
+                                textFormat: Text.PlainText
+                                color: theme.uiTextTertiary
+                                font.family: theme.uiFontFamily
+                                font.pixelSize: 12
+                            }
+
+                            TextInput {
+                                id: themeSearchInput
+                                objectName: "themeSearchInput"
+                                anchors.left: parent.left
+                                anchors.leftMargin: 25
+                                anchors.right: parent.right
+                                anchors.rightMargin: 8
+                                anchors.verticalCenter: parent.verticalCenter
+                                activeFocusOnTab: true
+                                Accessible.name: "Search Omarchy themes"
+                                color: theme.uiTextPrimary
+                                selectionColor: theme.uiControlHover
+                                selectedTextColor: theme.uiTextPrimary
+                                font.family: theme.uiFontFamily
+                                font.pixelSize: 12
+                                clip: true
+                                text: settingsRoot.themeSearchQuery
+                                onTextEdited: settingsRoot.themeSearchQuery = text
+                                Keys.onEscapePressed: function(event) {
+                                    if (settingsRoot.themeSearchQuery.length > 0) {
+                                        settingsRoot.themeSearchQuery = ""
+                                        event.accepted = true
+                                    }
                                 }
                             }
                         }
@@ -1332,87 +1830,30 @@ FocusScope {
                             Layout.topMargin: 8
                             Layout.bottomMargin: 8
                             columns: 2
-                            columnSpacing: 4
-                            rowSpacing: 2
+                            columnSpacing: 6
+                            rowSpacing: 6
 
                             Repeater {
-                                model: theme.availableThemes
-
-                                delegate: Rectangle {
-                                    id: themeTile
-                                    required property var modelData
-                                    readonly property bool selected: theme.activeThemeId === modelData.id
-
-                                    function choose() {
-                                        backend.themeId = modelData.id
-                                        settingsRoot.systemApplyNote = ""
-                                    }
-
-                                    Layout.fillWidth: true
-                                    implicitHeight: 36
-                                    radius: 8
-                                    color: selected
-                                           ? theme.tinySelection
-                                           : (tHover.hovered ? theme.tinyHover : "transparent")
-                                    activeFocusOnTab: true
-
-                                    Accessible.role: Accessible.RadioButton
-                                    Accessible.name: modelData.name
-                                    Accessible.checkable: true
-                                    Accessible.checked: selected
-                                    Accessible.focusable: true
-                                    Accessible.onPressAction: themeTile.choose()
-
-                                    Keys.onSpacePressed: themeTile.choose()
-                                    Keys.onReturnPressed: themeTile.choose()
-                                    Keys.onEnterPressed: themeTile.choose()
-
-                                    FocusRing { baseRadius: 8 }
-
-                                    HoverHandler {
-                                        id: tHover
-                                        cursorShape: Qt.PointingHandCursor
-                                    }
-                                    TapHandler {
-                                        onTapped: themeTile.choose()
-                                    }
-
-                                    RowLayout {
-                                        anchors.fill: parent
-                                        anchors.leftMargin: 8
-                                        anchors.rightMargin: 8
-                                        spacing: 8
-
-                                        Row {
-                                            Layout.alignment: Qt.AlignVCenter
-                                            spacing: 2
-                                            Rectangle { width: 10; height: 10; radius: 5; color: modelData.bg; border.color: theme.tinyControlBorder; border.width: 1 }
-                                            Rectangle { width: 10; height: 10; radius: 5; color: modelData.accent }
-                                            Rectangle { width: 10; height: 10; radius: 5; color: modelData.fg }
-                                        }
-
-                                        Text {
-                                            Layout.fillWidth: true
-                                            Layout.minimumWidth: 0
-                                            text: modelData.name
-                                            textFormat: Text.PlainText
-                                            color: theme.tinyTextPrimary
-                                            font.family: theme.uiFontFamily
-                                            font.pixelSize: 13
-                                            font.weight: selected ? Font.Medium : Font.Normal
-                                            elide: Text.ElideRight
-                                        }
-
-                                        IconView {
-                                            visible: selected
-                                            Layout.alignment: Qt.AlignVCenter
-                                            name: "check"
-                                            color: theme.tinyAccent
-                                            size: 13
-                                            strokeWidth: 1.9
-                                        }
-                                    }
+                                model: settingsRoot.omarchyThemeOptions
+                                delegate: ThemeTile {
+                                    option: modelData
                                 }
+                            }
+
+                            Text {
+                                visible: settingsRoot.omarchyThemeOptions.length === 0
+                                Layout.columnSpan: 2
+                                Layout.fillWidth: true
+                                Layout.topMargin: 8
+                                Layout.bottomMargin: 8
+                                horizontalAlignment: Text.AlignHCenter
+                                text: settingsRoot.themeSearchQuery.length > 0
+                                      ? "No matching themes"
+                                      : "No Omarchy themes installed"
+                                textFormat: Text.PlainText
+                                color: theme.uiTextTertiary
+                                font.family: theme.uiFontFamily
+                                font.pixelSize: 12
                             }
                         }
                     }
@@ -1430,7 +1871,7 @@ FocusScope {
                             Text {
                                 text: "Window corner radius"
                                 textFormat: Text.PlainText
-                                color: theme.tinyTextPrimary
+                                color: theme.uiTextPrimary
                                 font.family: theme.uiFontFamily
                                 font.pixelSize: 13
                                 font.weight: Font.Medium
@@ -1477,6 +1918,32 @@ FocusScope {
                             onToggled: function(next) { backend.showFooterStrip = next }
                         }
                     }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.topMargin: 12
+                        spacing: 8
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: "Reset theme, surface, radius and display options to defaults"
+                            textFormat: Text.PlainText
+                            color: theme.uiTextTertiary
+                            font.family: theme.uiFontFamily
+                            font.pixelSize: 11
+                            elide: Text.ElideRight
+                        }
+
+                        ActionChip {
+                            objectName: "resetAppearanceButton"
+                            label: "Reset appearance"
+                            accessibleName: "Reset appearance to defaults"
+                            onClicked: {
+                                backend.resetAppearance()
+                                settingsRoot.systemApplyNote = "Appearance reset to defaults"
+                            }
+                        }
+                    }
                 }
 
                 // ── TAB 2: GENERAL ────────────────────────────────────────
@@ -1505,7 +1972,7 @@ FocusScope {
                                     Layout.fillWidth: true
                                     text: "Welcome Guide"
                                     textFormat: Text.PlainText
-                                    color: theme.tinyTextPrimary
+                                    color: theme.uiTextPrimary
                                     font.family: theme.uiFontFamily
                                     font.pixelSize: 13
                                     font.weight: Font.Medium
@@ -1515,7 +1982,7 @@ FocusScope {
                                     Layout.fillWidth: true
                                     text: "Explore TinySpot's features and shortcuts again"
                                     textFormat: Text.PlainText
-                                    color: theme.tinyTextSecondary
+                                    color: theme.uiTextSecondary
                                     font.family: theme.uiFontFamily
                                     font.pixelSize: 11
                                     elide: Text.ElideRight
@@ -1577,7 +2044,7 @@ FocusScope {
                                 Layout.fillWidth: true
                                 text: "Stored usage items: " + backend.usageItemCount
                                 textFormat: Text.PlainText
-                                color: theme.tinyTextSecondary
+                                color: theme.uiTextSecondary
                                 font.family: theme.uiFontFamily
                                 font.pixelSize: 12
                             }
@@ -1606,7 +2073,7 @@ FocusScope {
                             Text {
                                 text: "Max default results"
                                 textFormat: Text.PlainText
-                                color: theme.tinyTextPrimary
+                                color: theme.uiTextPrimary
                                 font.family: theme.uiFontFamily
                                 font.pixelSize: 13
                                 font.weight: Font.Medium
@@ -1693,7 +2160,7 @@ FocusScope {
                                         Layout.minimumWidth: 0
                                         text: shortcutRow.modelData.desc
                                         textFormat: Text.PlainText
-                                        color: theme.tinyTextPrimary
+                                        color: theme.uiTextPrimary
                                         font.family: theme.uiFontFamily
                                         font.pixelSize: 13
                                         elide: Text.ElideRight
@@ -1709,7 +2176,7 @@ FocusScope {
                                     anchors.bottom: parent.bottom
                                     anchors.leftMargin: 12
                                     height: 1
-                                    color: theme.tinySettingsCardStroke
+                                    color: theme.uiSettingsCardBorder
                                 }
                             }
                         }
@@ -1729,14 +2196,14 @@ FocusScope {
                             Text {
                                 text: "Renderer: " + backend.backendName + " \u00B7 layer-shell: " + (backend.layerShell ? "active" : "inactive")
                                 textFormat: Text.PlainText
-                                color: theme.tinyTextPrimary
+                                color: theme.uiTextPrimary
                                 font.family: theme.monoFontFamily
                                 font.pixelSize: 12
                             }
                             Text {
                                 text: "Theme: " + theme.activeThemeName + " \u00B7 radius: " + settingsRoot.cardRadius + "px"
                                 textFormat: Text.PlainText
-                                color: theme.tinyTextSecondary
+                                color: theme.uiTextSecondary
                                 font.family: theme.monoFontFamily
                                 font.pixelSize: 12
                             }
@@ -1744,7 +2211,7 @@ FocusScope {
                                 Layout.fillWidth: true
                                 text: "Config: " + backend.settingsConfigPath
                                 textFormat: Text.PlainText
-                                color: theme.tinyTextTertiary
+                                color: theme.uiTextTertiary
                                 font.family: theme.monoFontFamily
                                 font.pixelSize: 11
                                 elide: Text.ElideMiddle
@@ -1791,7 +2258,7 @@ FocusScope {
                             Text {
                                 text: "Prefix"
                                 textFormat: Text.PlainText
-                                color: theme.tinyTextSecondary
+                                color: theme.uiTextSecondary
                                 font.family: theme.uiFontFamily
                                 font.pixelSize: 12
                             }
@@ -1810,7 +2277,7 @@ FocusScope {
                         Text {
                             text: "File Search"
                             textFormat: Text.PlainText
-                            color: theme.tinyTextSecondary
+                            color: theme.uiTextSecondary
                             font.family: theme.uiFontFamily
                             font.pixelSize: 13
                             font.weight: Font.DemiBold
@@ -1863,7 +2330,7 @@ FocusScope {
                             Text {
                                 text: "Prefix"
                                 textFormat: Text.PlainText
-                                color: theme.tinyTextSecondary
+                                color: theme.uiTextSecondary
                                 font.family: theme.uiFontFamily
                                 font.pixelSize: 12
                             }
@@ -1886,8 +2353,8 @@ FocusScope {
                                 Layout.fillWidth: true
                                 Layout.preferredHeight: 28
                                 radius: 7
-                                color: theme.tinySettingsControl
-                                border.color: fileRootInput.activeFocus ? theme.tinyAccent : theme.tinySettingsCardStroke
+                                color: theme.uiControlSurface
+                                border.color: fileRootInput.activeFocus ? theme.uiAccent : theme.uiSettingsCardBorder
                                 border.width: 1
 
                                 FocusRing {
@@ -1903,9 +2370,9 @@ FocusScope {
                                     anchors.leftMargin: 10
                                     anchors.rightMargin: 10
                                     verticalAlignment: TextInput.AlignVCenter
-                                    color: theme.tinyTextPrimary
-                                    selectionColor: theme.tinyControlHover
-                                    selectedTextColor: theme.tinyTextPrimary
+                                    color: theme.uiTextPrimary
+                                    selectionColor: theme.uiControlHover
+                                    selectedTextColor: theme.uiTextPrimary
                                     font.family: theme.uiFontFamily
                                     font.pixelSize: 13
                                     clip: true
@@ -1915,7 +2382,7 @@ FocusScope {
                                         visible: fileRootInput.text.length === 0
                                         text: "~/Work or /absolute/folder"
                                         textFormat: Text.PlainText
-                                        color: theme.tinyTextTertiary
+                                        color: theme.uiTextTertiary
                                         font.family: theme.uiFontFamily
                                         font.pixelSize: 12
                                     }
@@ -1944,7 +2411,7 @@ FocusScope {
                             Layout.bottomMargin: 4
                             text: settingsRoot.fileRootError
                             textFormat: Text.PlainText
-                            color: theme.warning
+                            color: theme.uiWarning
                             font.family: theme.uiFontFamily
                             font.pixelSize: 11
                             wrapMode: Text.Wrap
@@ -1965,7 +2432,7 @@ FocusScope {
                                     Layout.fillWidth: true
                                     text: modelData
                                     textFormat: Text.PlainText
-                                    color: theme.tinyTextSecondary
+                                    color: theme.uiTextSecondary
                                     font.family: theme.monoFontFamily
                                     font.pixelSize: 11
                                     elide: Text.ElideMiddle
@@ -2002,7 +2469,7 @@ FocusScope {
                             Text {
                                 text: "Prefix"
                                 textFormat: Text.PlainText
-                                color: theme.tinyTextSecondary
+                                color: theme.uiTextSecondary
                                 font.family: theme.uiFontFamily
                                 font.pixelSize: 12
                             }
@@ -2039,7 +2506,7 @@ FocusScope {
                             Text {
                                 text: "Prefix"
                                 textFormat: Text.PlainText
-                                color: theme.tinyTextSecondary
+                                color: theme.uiTextSecondary
                                 font.family: theme.uiFontFamily
                                 font.pixelSize: 12
                             }
@@ -2061,7 +2528,7 @@ FocusScope {
             width: 6
             height: Math.max(28, paneScroll.visibleArea.heightRatio * paneScroll.height - 8)
             radius: 3
-            color: theme.tinyTextPrimary
+            color: theme.uiTextPrimary
             opacity: 0.30
         }
 
@@ -2085,8 +2552,8 @@ FocusScope {
             anchors.bottomMargin: 10
             height: noteText.implicitHeight + 14
             radius: 10
-            color: theme.tinySettingsCard
-            border.color: statusNote.isError ? theme.warningBorder : theme.tinySettingsCardStroke
+            color: theme.uiSettingsCard
+            border.color: statusNote.isError ? theme.uiWarningBorder : theme.uiSettingsCardBorder
             border.width: 1
             z: 50
 
@@ -2100,7 +2567,7 @@ FocusScope {
                 anchors.topMargin: 7
                 text: statusNote.message
                 textFormat: Text.PlainText
-                color: statusNote.isError ? theme.warning : theme.tinyAccent
+                color: statusNote.isError ? theme.uiWarning : theme.uiAccent
                 font.family: theme.uiFontFamily
                 font.pixelSize: 12
                 font.weight: Font.Medium
