@@ -10,6 +10,7 @@
 #include <QDBusServiceWatcher>
 #include <QImage>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPen>
 
 namespace {
@@ -246,22 +247,35 @@ TrayIconPixmap TrayIcon::buildIconPixmap(int size) {
     QPainter p(&img);
     p.setRenderHint(QPainter::Antialiasing, true);
 
-    // Subtle rounded square badge + crisp search glyph so it reads cleanly on dark & light bars.
+    // Subtle rounded square badge + TinySpot's bolt-T mark so it reads cleanly on dark & light bars.
     const qreal pad = s * 0.10;
     const qreal radius = s * 0.24;
     p.setPen(QPen(QColor(235, 235, 240, 220), qMax<qreal>(1.4, s * 0.065)));
     p.setBrush(QColor(24, 24, 28, 190));
     p.drawRoundedRect(QRectF(pad, pad, s - 2.0 * pad, s - 2.0 * pad), radius, radius);
 
-    // Minimalist magnifying-glass launcher mark.
-    const qreal r = s * 0.18;
-    const QPointF center(s * 0.45, s * 0.45);
-    p.setPen(QPen(QColor(245, 245, 250, 255), qMax<qreal>(1.6, s * 0.085), Qt::SolidLine, Qt::RoundCap));
-    p.setBrush(Qt::NoBrush);
-    p.drawEllipse(center, r, r);
-    const QPointF handleStart(center.x() + r * 0.72, center.y() + r * 0.72);
-    const QPointF handleEnd(s * 0.72, s * 0.72);
-    p.drawLine(handleStart, handleEnd);
+    // Monochrome bolt-T mark with its yellow spot, inset from the 32-unit brand grid.
+    p.scale(s / 32.0, s / 32.0);
+    p.translate(2.11, 1.38);
+    p.scale(0.86, 0.86);
+    QPainterPath mark;
+    mark.moveTo(7.5, 6.0);
+    mark.lineTo(28.0, 6.0);
+    mark.lineTo(24.6, 11.6);
+    mark.lineTo(18.0, 11.6);
+    mark.lineTo(15.5, 15.2);
+    mark.lineTo(21.0, 15.2);
+    mark.lineTo(7.8, 28.0);
+    mark.lineTo(11.5, 19.0);
+    mark.lineTo(7.9, 19.0);
+    mark.lineTo(12.1, 11.6);
+    mark.lineTo(4.3, 11.6);
+    mark.closeSubpath();
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(245, 245, 250, 255));
+    p.drawPath(mark);
+    p.setBrush(QColor(255, 235, 87, 255));
+    p.drawEllipse(QPointF(24.0, 21.0), 3.35, 3.35);
     p.end();
 
     QByteArray argb;

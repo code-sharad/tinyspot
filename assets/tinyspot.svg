@@ -1,17 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 32 32">
+  <title>TinySpot</title>
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#3a3654"/>
-      <stop offset="0.55" stop-color="#1c1b28"/>
-      <stop offset="1" stop-color="#101017"/>
-    </linearGradient>
-    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#9388ff"/>
-      <stop offset="1" stop-color="#5748d6"/>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.3" y2="1">
+      <stop stop-color="#987bff"/>
+      <stop offset="1" stop-color="#4b22d3"/>
     </linearGradient>
   </defs>
-  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#bg)" stroke="#ffffff" stroke-opacity="0.14" stroke-width="3"/>
-  <circle cx="128" cy="116" r="76" fill="#6355d8" opacity="0.18"/>
-  <rect x="76" y="64" width="104" height="104" rx="30" fill="url(#tile)"/>
-  <path d="M128 84l10 29 29 10-29 10-10 29-10-29-29-10 29-10z" fill="#ffffff"/>
+  <rect width="32" height="32" rx="8.3" fill="url(#tile)"/>
+  <path d="M7.5 6H28L24.6 11.6H18L15.5 15.2H21L7.8 28L11.5 19H7.9L12.1 11.6H4.3Z" fill="#ffffff"/>
+  <circle cx="24" cy="21" r="3.35" fill="#ffeb57"/>
 </svg>
