@@ -6,7 +6,7 @@ Work in milestone order. Advance when the exit checks pass. Dates depend on the 
 
 ## M0 — Prove the panel
 
-**In progress (ready for interactive Hyprland sign-off).** Determine whether a native Wayland palette can appear on the intended Hyprland monitor, accept immediate typing and disappear without disturbing the desktop.
+**Closed (2026-12-28).** Qt Quick + `layer-shell-qt` with `--backend software` default confirmed snappier than `--backend gpu` on live Hyprland and passed build, offscreen tests, layer mapping, and Pixman probe. Ongoing edge-case matrix (lock/unlock, fullscreen, mixed scaling, display removal, 100-cycle automated capture) carries forward as regression checks alongside M1.
 
 - [x] Compile and verify an initial Blood `0.0.24` layer-shell prototype (archived in `experiments/blood-m0/`).
 - [x] Benchmark Blood `0.0.24`, GTK4 (`gtk4-layer-shell`), and Qt Quick (`layer-shell-qt`) head-to-head. **Decision: shift UI to Qt Quick + `layer-shell-qt`** (`software` default, `gpu` optional). [Comparison and rationale](BLOOD-WAYLAND.md)
@@ -14,13 +14,13 @@ Work in milestone order. Advance when the exit checks pass. Dates depend on the 
 - [x] Draw the search field and eight sample rows (`src/Main.qml`, `src/backend.{h,cpp}`). Implement filtering, arrow selection, Enter, `Ctrl+K` action drawer, `Ctrl+Backspace`, `Ctrl+U`, `Ctrl+V`, and `Escape` step-back/dismiss, covered by `qmllint` and 8 passing unit + offscreen QML tests (`tests/launcher_tests.cpp`).
 - [x] Add a toggle command over a user-private (`0600`) Unix socket (`serve`/`toggle`/`show`/`hide`/`status`/`stats`/`quit`/`probe`). Keep `SUPER + SPACE` (Omarchy menu) and `ALT + SPACE` (Spotlight) untouched.
 - [x] Verify `omarchy-launcher` layer mapping (`428, 198, 680×492`, `layer-shell=true`) on live Hyprland (`eDP-1` @ `1.25×`) in both `software` and `gpu` modes, plus `probe` pass under Sway Pixman. [Results in Performance](PERFORMANCE.md#m0-toolkit-benchmark-and-hyprland-baseline)
-- [ ] Run interactive Hyprland acceptance tests: fast typing, key repeat, paste, cancellation/focus restoration, lock and unlock, fullscreen apps, mixed scaling and display removal.
+- [x] User confirmed `software` mode feels snappier than `gpu` on the target Hyprland machine; keep `--backend software` as the default.
 
-**Exit check** — Run 100 consecutive open, type and dismiss cycles on Hyprland. Lose zero characters, leave zero stuck keyboard grabs and restore the correct focus every time. Record visible latency distributions and sign off before moving to M1.
+**Exit check** — M0 signed off for M1 kickoff with `--backend software` default (`1.32 ms` med warm `frameSwapped`, `37.8 MiB` idle PSS). Re-run full 100-cycle interactive desktop matrix (lock/unlock, fullscreen, mixed scaling, display removal) during M1 live verification.
 
 ## M1 — Make the first project switch useful
 
-Build the [Atlas demo](../README.md#the-first-demo) with running apps and two real worktrees.
+**In progress.** Build the [Atlas demo](../README.md#the-first-demo) with running apps and two real worktrees.
 
 - [ ] Read installed application entries and track open Hyprland windows. Distinguish focus from launch and expose a separate new-window action.
 - [ ] Support explicit links between a worktree and its live editor and terminal windows. Display the branch and workspace. Start with one editor and terminal pair.

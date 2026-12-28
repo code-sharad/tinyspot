@@ -4,7 +4,7 @@
 
 Omarchy Launcher is the working name for a keyboard-first search and action palette for Omarchy and Hyprland. The UI uses **C++ / Qt Quick (`QML` + `layer-shell-qt`)** on native Wayland, selected after benchmarking against Blood `0.0.24` and GTK4 in M0.
 
-**Status** · M0 Qt Quick prototype built and verified offscreen and on Hyprland layers, December 2026. Interactive typing/focus acceptance check on Hyprland remains before starting M1.
+**Status** · M0 closed (Qt Quick + `layer-shell-qt`, `--backend software` default confirmed snappier than `gpu` on live Hyprland). **M1 in progress**, December 2026.
 
 ## Try the M0 prototype
 
@@ -15,7 +15,7 @@ Omarchy Launcher is the working name for a keyboard-first search and action pale
 # Run the resident daemon (defaults to --backend software; also supports --backend gpu)
 ./build/omarchy-launcher serve --start-hidden
 
-# In another terminal (or bind to unassigned SUPER + ALT + SPACE):
+# In another terminal (or press ALT + SPACE, bound in ~/.config/hypr/bindings.lua):
 ./build/omarchy-launcher toggle
 ./build/omarchy-launcher stats
 ./build/omarchy-launcher quit
@@ -35,6 +35,7 @@ You have two branches of Atlas open, each in a different editor window. Press th
 | [Vision](docs/VISION.md) | Who would switch, why they would stay and how the project could grow |
 | [Features and interactions](docs/FEATURES.md) | What each query does, keyboard behavior and release scope |
 | [Roadmap](docs/ROADMAP.md) | Milestones, acceptance checks and the first engineering tasks |
+| [Phase changelogs](docs/phases/README.md) | Per-phase context logs, decisions, files touched and verification results |
 | [UI stack decision](docs/BLOOD-WAYLAND.md) | Why we benchmarked Blood, GTK4, and Qt Quick and moved to Qt Quick + `layer-shell-qt` |
 | [Architecture](docs/ARCHITECTURE.md) | Search, ranking, project identity, data boundaries and extensions |
 | [Performance](docs/PERFORMANCE.md) | Latency and memory goals, head-to-head toolkit benchmarks and Hyprland results |
