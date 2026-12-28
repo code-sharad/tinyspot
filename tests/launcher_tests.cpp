@@ -5,6 +5,7 @@
 #include "theme.h"
 
 #include <QFile>
+#include <QImage>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickItem>
@@ -449,6 +450,57 @@ private slots:
             QVERIFY(v.toMap().value(QStringLiteral("type")).toString() != QStringLiteral("action"));
 
         qInstallMessageHandler(g_prevHandler);
+        QCOMPARE(g_qmlWarnings, 0);
+    }
+
+    void footerTintMatchesPanelCornerGeometry() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        Theme theme(dir.filePath(QStringLiteral("missing.toml")));
+        theme.setThemeSelection(QStringLiteral("t3-dark"));
+        Backend backend(QStringLiteral("software"));
+
+        g_qmlWarnings = 0;
+        g_prevHandler = qInstallMessageHandler(warningCounter);
+        auto restoreHandler = qScopeGuard([&]() { qInstallMessageHandler(g_prevHandler); });
+
+        QQmlApplicationEngine engine;
+        installIconImageProvider(engine);
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *win = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+        QVERIFY(win != nullptr);
+        win->show();
+        QVERIFY(QTest::qWaitForWindowExposed(win));
+
+        auto *strip = win->findChild<QQuickItem *>(QStringLiteral("footerStrip"));
+        QVERIFY(strip != nullptr);
+        QTRY_VERIFY(strip->isVisible());
+
+        const QImage shot = win->grabWindow();
+        QVERIFY(!shot.isNull());
+        auto pixelAt = [&](qreal logicalX, qreal logicalY) {
+            const int x = qBound(0, int(logicalX * qreal(shot.width()) / win->width()), shot.width() - 1);
+            const int y = qBound(0, int(logicalY * qreal(shot.height()) / win->height()), shot.height() - 1);
+            return shot.pixelColor(x, y);
+        };
+
+        // Near the bottom corners the footer tint must follow the panel's
+        // superellipse silhouette; a circular Rectangle radius left an
+        // un-tinted crescent of panel scrim inside the rim.
+        const qreal insetY = win->height() - 5.0;
+        const QColor center = pixelAt(win->width() / 2.0, insetY);
+        for (const qreal cornerX : {6.0, qreal(win->width()) - 7.0}) {
+            const QColor corner = pixelAt(cornerX, insetY);
+            QVERIFY2(qAbs(corner.alpha() - center.alpha()) <= 2,
+                     qPrintable(QStringLiteral("corner alpha %1 vs center %2")
+                                        .arg(corner.alpha()).arg(center.alpha())));
+            QVERIFY2(qAbs(corner.red() - center.red()) <= 2,
+                     qPrintable(QStringLiteral("corner red %1 vs center %2")
+                                        .arg(corner.red()).arg(center.red())));
+        }
         QCOMPARE(g_qmlWarnings, 0);
     }
 

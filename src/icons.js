@@ -39,8 +39,26 @@ function tileSource(iconName, tintTop, tintBottom, diameter, cornerRatio,
             + "/" + Number(strokeWidth).toFixed(2)
 }
 
-// Superellipse-like corner path: Apple's continuous corners feel fuller and
-// softer at the tangent than a circular radius. Sampled at 12 points per corner.
+function smoothPoint(x, y) {
+    return x.toFixed(2) + " " + y.toFixed(2)
+}
+
+// Superellipse-like corner (n = 5, 12 segments): Apple's continuous corners
+// feel fuller and softer at the tangent than a circular radius.
+function smoothCorner(cx, cy, sx, sy, reverse, r) {
+    const n = 5
+    const steps = 12
+    let out = ""
+    for (let k = 0; k <= steps; ++k) {
+        const i = reverse ? steps - k : k
+        const t = (i / steps) * Math.PI / 2
+        const s = Math.pow(Math.sin(t), 2 / n) * r
+        const c = Math.pow(Math.cos(t), 2 / n) * r
+        out += " L" + smoothPoint(cx + sx * s, cy - sy * c)
+    }
+    return out
+}
+
 function smoothRectPath(w, h, radius, inset) {
     inset = inset || 0;
     const x0 = inset;
@@ -50,28 +68,34 @@ function smoothRectPath(w, h, radius, inset) {
     const r = Math.min(radius || 0, (x1 - x0) / 2, (y1 - y0) / 2);
     if (!(r > 0.5))
         return "M" + x0 + " " + y0 + "H" + x1 + "V" + y1 + "H" + x0 + "Z";
-    const n = 5;
-    const steps = 12;
-    const p = function(x, y) { return x.toFixed(2) + " " + y.toFixed(2); };
-    const corner = function(cx, cy, sx, sy, reverse) {
-        let out = "";
-        for (let k = 0; k <= steps; ++k) {
-            const i = reverse ? steps - k : k;
-            const t = (i / steps) * Math.PI / 2;
-            const s = Math.pow(Math.sin(t), 2 / n) * r;
-            const c = Math.pow(Math.cos(t), 2 / n) * r;
-            out += " L" + p(cx + sx * s, cy - sy * c);
-        }
-        return out;
-    };
-    let d = "M" + p(x0 + r, y0);
-    d += " L" + p(x1 - r, y0);
-    d += corner(x1 - r, y0 + r, 1, 1, false);
-    d += " L" + p(x1, y1 - r);
-    d += corner(x1 - r, y1 - r, 1, -1, true);
-    d += " L" + p(x0 + r, y1);
-    d += corner(x0 + r, y1 - r, -1, -1, false);
-    d += " L" + p(x0, y0 + r);
-    d += corner(x0 + r, y0 + r, -1, 1, true);
+    let d = "M" + smoothPoint(x0 + r, y0);
+    d += " L" + smoothPoint(x1 - r, y0);
+    d += smoothCorner(x1 - r, y0 + r, 1, 1, false, r);
+    d += " L" + smoothPoint(x1, y1 - r);
+    d += smoothCorner(x1 - r, y1 - r, 1, -1, true, r);
+    d += " L" + smoothPoint(x0 + r, y1);
+    d += smoothCorner(x0 + r, y1 - r, -1, -1, false, r);
+    d += " L" + smoothPoint(x0, y0 + r);
+    d += smoothCorner(x0 + r, y0 + r, -1, 1, true, r);
     return d + " Z";
+}
+
+// Bottom band clipped from the same superellipse silhouette as smoothRectPath.
+// The footer strip uses this instead of a circular Rectangle radius so its
+// bottom corners line up exactly with the panel fill and rim.
+function smoothBottomPath(w, h, radius, inset) {
+    inset = inset || 0;
+    const x0 = inset;
+    const x1 = w - inset;
+    const y1 = h - inset;
+    const r = Math.min(radius || 0, (x1 - x0) / 2, y1);
+    if (!(r > 0.5))
+        return "M" + x0 + " 0H" + x1 + "V" + y1 + "H" + x0 + "Z";
+    let d = "M" + smoothPoint(x0, 0);
+    d += " L" + smoothPoint(x1, 0);
+    d += " L" + smoothPoint(x1, y1 - r);
+    d += smoothCorner(x1 - r, y1 - r, 1, -1, true, r);
+    d += " L" + smoothPoint(x0 + r, y1);
+    d += smoothCorner(x0 + r, y1 - r, -1, -1, false, r);
+    return d + " L" + smoothPoint(x0, 0) + " Z";
 }

@@ -2015,14 +2015,23 @@ Window {
         height: root.footerStripHeight
         visible: backend.showFooterStrip && !backend.settingsOpen && !backend.onboardingOpen
         z: 20
-        clip: true
 
-        Rectangle {
-            width: parent.width
-            height: root.height
-            y: -(root.height - root.footerStripHeight)
-            radius: root.panelRadius
-            color: theme.light ? Qt.rgba(0, 0, 0, 0.045) : Qt.rgba(1, 1, 1, 0.07)
+        // Match the panel's superellipse bottom corners instead of overlaying a
+        // circular Rectangle radius, which left a dark crescent inside the rim.
+        Shape {
+            id: footerSurface
+            objectName: "footerSurface"
+            anchors.fill: parent
+
+            ShapePath {
+                fillColor: theme.light ? Qt.rgba(0, 0, 0, 0.045) : Qt.rgba(1, 1, 1, 0.07)
+                strokeColor: "transparent"
+                strokeWidth: 0
+                PathSvg {
+                    path: Icons.smoothBottomPath(footerSurface.width, footerSurface.height,
+                                                 root.panelRadius, 0)
+                }
+            }
         }
 
         Rectangle {
