@@ -4,19 +4,13 @@
 #include <QStringList>
 
 struct LauncherSettings {
-    // Bookmarks
+    // Bookmarks (opt-out disabledBrowsers so newly discovered browsers work automatically)
     bool bookmarksEnabled = true;
     QString bookmarkPrefix = QStringLiteral("br");
     bool includeBookmarksInGlobalSearch = false;
     bool openBookmarksInSourceBrowser = false;
-    QStringList enabledBrowsers = {
-        QStringLiteral("brave"),
-        QStringLiteral("brave-origin"),
-        QStringLiteral("chrome"),
-        QStringLiteral("chromium"),
-        QStringLiteral("firefox"),
-        QStringLiteral("zen"),
-    };
+    QStringList disabledBrowsers;
+    QStringList customBookmarkPaths;
 
     // Appearance & Theme
     QString themeId = QStringLiteral("system"); // "system", "dark", "light", or "omarchy:<slug>"
@@ -37,7 +31,8 @@ struct LauncherSettings {
 
     static LauncherSettings defaults() { return LauncherSettings{}; }
     static QString normalizeBookmarkPrefix(const QString &raw);
-    static QStringList allowedBrowserIds();
+    static bool isSafeBrowserId(const QString &id);
+    static QStringList legacyKnownBrowserIds();
 };
 
 class SettingsStore {

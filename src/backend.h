@@ -1,14 +1,18 @@
 #pragma once
 
+#include "bookmarks.h"
 #include "models.h"
 #include "settings_store.h"
 
+#include <QFileSystemWatcher>
 #include <QHash>
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QTimer>
 #include <QVariantList>
 #include <QVector>
+#include <atomic>
 #include <cstdint>
 
 class HyprlandAdapter;
@@ -22,8 +26,10 @@ class Backend : public QObject {
     Q_PROPERTY(bool actionsOpen READ actionsOpen NOTIFY actionsOpenChanged)
     Q_PROPERTY(bool settingsOpen READ settingsOpen NOTIFY settingsOpenChanged)
     Q_PROPERTY(bool bookmarkMode READ bookmarkMode NOTIFY resultsChanged)
+    Q_PROPERTY(bool bookmarksScanning READ bookmarksScanning NOTIFY bookmarksChanged)
     Q_PROPERTY(int bookmarkCount READ bookmarkCount NOTIFY bookmarksChanged)
     Q_PROPERTY(QVariantList bookmarkSources READ bookmarkSources NOTIFY bookmarksChanged)
+    Q_PROPERTY(QStringList customBookmarkPaths READ customBookmarkPaths NOTIFY settingsChanged)
     Q_PROPERTY(QString settingsConfigPath READ settingsConfigPath CONSTANT)
 
     Q_PROPERTY(bool bookmarksEnabled READ bookmarksEnabled WRITE setBookmarksEnabled NOTIFY settingsChanged)
@@ -92,8 +98,10 @@ public:
     bool actionsOpen() const { return m_actionsOpen; }
     bool settingsOpen() const { return m_settingsOpen; }
     bool bookmarkMode() const { return m_bookmarkMode; }
+    bool bookmarksScanning() const { return m_bookmarksScanning; }
     int bookmarkCount() const { return static_cast<int>(m_bookmarks.size()); }
     QVariantList bookmarkSources() const { return m_bookmarkSourcesVariant; }
+    QStringList customBookmarkPaths() const { return m_settings->settings().customBookmarkPaths; }
     QString settingsConfigPath() const;
 
     bool bookmarksEnabled() const { return m_settings->settings().bookmarksEnabled; }
@@ -173,7 +181,9 @@ public:
     void setWorktreeConfigPathForTest(const QString &path);
     void setSettingsConfigPathForTest(const QString &path);
     void setBookmarkSearchRootsForTest(const QHash<QString, QStringList> &roots);
+    void setSyncBookmarksForTest(bool sync) { m_syncBookmarksForTest = sync; }
     void setOpenUrlDisabledForTest(bool disabled) { m_openUrlDisabledForTest = disabled; }
+    void rescanBookmarksSync();
     QString lastOpenedUrl() const { return m_lastOpenedUrl; }
     QString lastOpenedBrowserId() const { return m_lastOpenedBrowserId; }
     int launchedAppCount() const { return m_launchedAppCount; }
@@ -200,6 +210,8 @@ public:
     Q_INVOKABLE void closeSettings();
     Q_INVOKABLE void toggleSettings();
     Q_INVOKABLE void setBrowserEnabled(const QString &browserId, bool enabled);
+    Q_INVOKABLE bool addCustomBookmarkPath(const QString &path);
+    Q_INVOKABLE void removeCustomBookmarkPath(const QString &path);
     Q_INVOKABLE void rescanBookmarks();
     Q_INVOKABLE void resetSettings();
     Q_INVOKABLE void enterBookmarkMode();
@@ -253,6 +265,10 @@ private:
     const Entry *entryAt(int idx) const;
     int totalEntryCount() const;
     void rebuildBookmarkSourcesVariant();
+    void rebuildMergedBookmarksFromMemory();
+    void applyBookmarkScanResult(const BrowserBookmarkResult &res, quint64 gen);
+    void updateBookmarkWatcher(const QStringList &paths);
+    QString verifiedExecutableForBrowser(const QString &browserId) const;
     bool extractBookmarkQuery(const QString &queryLower, QString *subQueryOut) const;
     Entry makeBookmarkEntry(const BookmarkEntry &bm) const;
     void saveAndNotifySettings(bool rebuild = false, bool rescan = false);
@@ -270,9 +286,16 @@ private:
     QVector<DesktopApp> m_apps;
     QVector<BrowserBookmarkSource> m_bookmarkSources;
     QVariantList m_bookmarkSourcesVariant;
+    QHash<QString, QVector<BookmarkEntry>> m_rawBookmarksByBrowser;
+    BookmarkFileCache m_bookmarkCache;
     QVector<BookmarkEntry> m_bookmarks;
     QVector<Entry> m_bookmarkEntries;
     QHash<QString, QStringList> m_bookmarkRootsOverride;
+    QFileSystemWatcher *m_bookmarkWatcher = nullptr;
+    QTimer *m_bookmarkWatchTimer = nullptr;
+    std::atomic<quint64> m_bookmarkScanGen{0};
+    bool m_bookmarksScanning = false;
+    bool m_syncBookmarksForTest = false;
     bool m_bookmarkMode = false;
 
     QVector<Entry> m_entries;

@@ -1071,22 +1071,14 @@ Window {
             }
         }
 
-        // Lazy-loaded Settings view (zero memory overhead while hidden)
+        // Lazy-loaded Settings view (only parsed & created when opened)
         Loader {
             id: settingsLoader
             anchors.fill: parent
             anchors.margins: 1
             active: backend.settingsOpen
             visible: backend.settingsOpen
-            sourceComponent: Component {
-                SettingsView {
-                    cardRadius: root.cardRadius
-                    rowRadius: root.rowRadius
-                    pillRadius: root.pillRadius
-                    keyRadius: root.keyRadius
-                    onCloseRequested: backend.closeSettings()
-                }
-            }
+            source: "qrc:/SettingsView.qml"
         }
     }
 }

@@ -6,13 +6,12 @@ Item {
     objectName: "settingsView"
 
     property int activeTab: 0
-    property int cardRadius: 12
-    property int rowRadius: 8
-    property int pillRadius: 6
-    property int keyRadius: 6
+    readonly property int cardRadius: theme.radius > 0 ? Math.min(16, theme.radius) : 12
+    readonly property int rowRadius: Math.max(0, Math.min(8, cardRadius > 0 ? cardRadius - 4 : 0))
+    readonly property int pillRadius: Math.max(0, Math.min(6, cardRadius > 0 ? cardRadius - 6 : 0))
+    readonly property int keyRadius: Math.max(0, Math.min(6, cardRadius > 0 ? cardRadius - 6 : 0))
     property string systemApplyNote: ""
-
-    signal closeRequested()
+    property string customPathError: ""
 
     // Inline toggle switch matching the calm monochrome palette
     component ToggleSwitch: Item {
@@ -262,7 +261,7 @@ Item {
                         cursorShape: Qt.PointingHandCursor
                     }
                     TapHandler {
-                        onTapped: settingsRoot.closeRequested()
+                        onTapped: backend.closeSettings()
                     }
 
                     Text {
@@ -307,7 +306,7 @@ Item {
                         cursorShape: Qt.PointingHandCursor
                     }
                     TapHandler {
-                        onTapped: settingsRoot.closeRequested()
+                        onTapped: backend.closeSettings()
                     }
 
                     Text {
@@ -565,10 +564,12 @@ Item {
                                 Item { Layout.fillWidth: true }
 
                                 ActionChip {
-                                    label: "Rescan"
+                                    label: backend.bookmarksScanning ? "Scanning..." : "Rescan"
                                     onClicked: {
-                                        backend.rescanBookmarks()
-                                        settingsRoot.systemApplyNote = "Scanned " + backend.bookmarkCount + " bookmarks"
+                                        if (!backend.bookmarksScanning) {
+                                            backend.rescanBookmarks()
+                                            settingsRoot.systemApplyNote = "Rescanning browser profiles..."
+                                        }
                                     }
                                 }
                             }
@@ -633,12 +634,33 @@ Item {
                                         anchors.rightMargin: 12
                                         spacing: 10
 
-                                        Text {
-                                            text: "\u{F059F}"
-                                            textFormat: Text.PlainText
-                                            color: modelData.enabled && modelData.detected ? theme.foregroundBright : theme.dim
-                                            font.family: theme.monoFontFamily
-                                            font.pixelSize: 15
+                                        // Real browser app icon when resolved, else clean globe glyph
+                                        Item {
+                                            Layout.preferredWidth: 20
+                                            Layout.preferredHeight: 20
+                                            Layout.alignment: Qt.AlignVCenter
+
+                                            Image {
+                                                id: bIconImg
+                                                anchors.fill: parent
+                                                visible: modelData.iconUrl && modelData.iconUrl.length > 0 && status === Image.Ready
+                                                source: modelData.iconUrl ? modelData.iconUrl : ""
+                                                sourceSize: Qt.size(40, 40)
+                                                fillMode: Image.PreserveAspectFit
+                                                smooth: true
+                                                cache: true
+                                                opacity: modelData.enabled ? 1.0 : 0.45
+                                            }
+
+                                            Text {
+                                                anchors.centerIn: parent
+                                                visible: !bIconImg.visible
+                                                text: "\u{F059F}"
+                                                textFormat: Text.PlainText
+                                                color: modelData.enabled && modelData.detected ? theme.foregroundBright : theme.dim
+                                                font.family: theme.monoFontFamily
+                                                font.pixelSize: 15
+                                            }
                                         }
 
                                         ColumnLayout {
@@ -677,6 +699,107 @@ Item {
                                         ToggleSwitch {
                                             checked: modelData.enabled === true
                                             onToggled: function(next) { backend.setBrowserEnabled(modelData.id, next) }
+                                        }
+                                    }
+                                }
+                            }
+
+                            SectionLabel { label: "CUSTOM BOOKMARK PATHS" }
+
+                            Rectangle {
+                                Layout.fillWidth: true
+                                implicitHeight: customCol.implicitHeight + 18
+                                radius: settingsRoot.rowRadius
+                                color: theme.surface
+                                border.color: theme.borderSubtle
+                                border.width: 1
+
+                                ColumnLayout {
+                                    id: customCol
+                                    anchors.fill: parent
+                                    anchors.margins: 9
+                                    spacing: 6
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 8
+
+                                        Rectangle {
+                                            Layout.fillWidth: true
+                                            Layout.preferredHeight: 28
+                                            radius: settingsRoot.pillRadius
+                                            color: theme.keycap
+                                            border.color: customPathInput.activeFocus ? theme.accent : theme.keycapBorder
+                                            border.width: 1
+
+                                            TextInput {
+                                                id: customPathInput
+                                                anchors.fill: parent
+                                                anchors.leftMargin: 8
+                                                anchors.rightMargin: 8
+                                                verticalAlignment: TextInput.AlignVCenter
+                                                color: theme.foregroundBright
+                                                selectionColor: theme.pill
+                                                selectedTextColor: theme.foregroundBright
+                                                font.family: theme.monoFontFamily
+                                                font.pixelSize: 11
+                                                clip: true
+
+                                                Text {
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    visible: customPathInput.text.length === 0
+                                                    text: "~/.config/my-browser or /path/to/Bookmarks"
+                                                    textFormat: Text.PlainText
+                                                    color: theme.dim
+                                                    font.family: theme.monoFontFamily
+                                                    font.pixelSize: 10
+                                                }
+                                            }
+                                        }
+
+                                        ActionChip {
+                                            label: "Add"
+                                            onClicked: {
+                                                if (backend.addCustomBookmarkPath(customPathInput.text)) {
+                                                    customPathInput.text = ""
+                                                    settingsRoot.customPathError = ""
+                                                } else {
+                                                    settingsRoot.customPathError = "Path must exist and be absolute (or ~/...)"
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Text {
+                                        visible: settingsRoot.customPathError.length > 0
+                                        text: settingsRoot.customPathError
+                                        textFormat: Text.PlainText
+                                        color: theme.warning
+                                        font.family: theme.uiFontFamily
+                                        font.pixelSize: 10
+                                    }
+
+                                    Repeater {
+                                        model: backend.customBookmarkPaths
+                                        delegate: RowLayout {
+                                            required property string modelData
+                                            Layout.fillWidth: true
+                                            spacing: 8
+
+                                            Text {
+                                                Layout.fillWidth: true
+                                                text: modelData
+                                                textFormat: Text.PlainText
+                                                color: theme.muted
+                                                font.family: theme.monoFontFamily
+                                                font.pixelSize: 10
+                                                elide: Text.ElideMiddle
+                                            }
+
+                                            ActionChip {
+                                                label: "Remove"
+                                                onClicked: backend.removeCustomBookmarkPath(modelData)
+                                            }
                                         }
                                     }
                                 }

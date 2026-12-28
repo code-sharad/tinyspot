@@ -8,10 +8,13 @@
 
 #include <QClipboard>
 #include <QDir>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QHash>
+#include <QPointer>
 #include <QProcess>
 #include <QStandardPaths>
+#include <QThreadPool>
 #include <QVariantMap>
 #include <algorithm>
 #include <chrono>
@@ -55,12 +58,12 @@ Backend::Backend(const QString &backendName, Mode mode, QObject *parent)
     , m_backendName(backendName) {
     if (m_mode == Mode::Sample) {
         // Initialize browser metadata list for Settings UI without reading user profiles in tests.
-        for (const QString &id : LauncherSettings::allowedBrowserIds()) {
+        for (const QString &id : LauncherSettings::legacyKnownBrowserIds()) {
             BrowserBookmarkSource src;
             src.id = id;
             src.displayName = BookmarksImporter::browserDisplayName(id);
             src.shortName = BookmarksImporter::browserShortName(id);
-            src.enabled = m_settings->settings().enabledBrowsers.contains(id);
+            src.enabled = !m_settings->settings().disabledBrowsers.contains(id);
             m_bookmarkSources.push_back(std::move(src));
         }
         rebuildBookmarkSourcesVariant();
@@ -68,6 +71,20 @@ Backend::Backend(const QString &backendName, Mode mode, QObject *parent)
         recomputeFilter(false);
     } else {
         m_settings->load();
+        m_bookmarkWatcher = new QFileSystemWatcher(this);
+        m_bookmarkWatchTimer = new QTimer(this);
+        m_bookmarkWatchTimer->setSingleShot(true);
+        m_bookmarkWatchTimer->setInterval(1000);
+        connect(m_bookmarkWatchTimer, &QTimer::timeout, this, &Backend::rescanBookmarks);
+        connect(m_bookmarkWatcher, &QFileSystemWatcher::fileChanged, this, [this](const QString &) {
+            if (m_bookmarkWatchTimer)
+                m_bookmarkWatchTimer->start();
+        });
+        connect(m_bookmarkWatcher, &QFileSystemWatcher::directoryChanged, this, [this](const QString &) {
+            if (m_bookmarkWatchTimer)
+                m_bookmarkWatchTimer->start();
+        });
+
         connect(m_hyprland, &HyprlandAdapter::windowsChanged, this, [this]() {
             const QStringList pruned = m_worktrees->pruneStaleLinks(m_hyprland->windows());
             if (!pruned.isEmpty())
@@ -87,13 +104,15 @@ Backend::Backend(const QString &backendName, Mode mode, QObject *parent)
         });
         m_worktrees->load();
         reloadDesktopApps();
-        rescanBookmarks();
         refreshLiveState();
         rebuildEntries(false);
+        // Kick off non-blocking background bookmark discovery & scan.
+        rescanBookmarks();
     }
 }
 
 Backend::~Backend() {
+    m_bookmarkScanGen.fetch_add(1, std::memory_order_relaxed);
     delete m_worktrees;
     m_worktrees = nullptr;
     delete m_settings;
@@ -423,6 +442,8 @@ void Backend::setWorktreeConfigPathForTest(const QString &path) {
 void Backend::setSettingsConfigPathForTest(const QString &path) {
     delete m_settings;
     m_settings = new SettingsStore(path);
+    m_rawBookmarksByBrowser.clear();
+    m_bookmarkCache.clear();
     if (m_mode == Mode::Live) {
         m_settings->load();
         rescanBookmarks();
@@ -433,6 +454,8 @@ void Backend::setSettingsConfigPathForTest(const QString &path) {
 
 void Backend::setBookmarkSearchRootsForTest(const QHash<QString, QStringList> &roots) {
     m_bookmarkRootsOverride = roots;
+    m_rawBookmarksByBrowser.clear();
+    m_bookmarkCache.clear();
     if (m_mode == Mode::Live) {
         rescanBookmarks();
         rebuildEntries(false);
@@ -461,28 +484,16 @@ int Backend::totalEntryCount() const {
 
 void Backend::rebuildBookmarkSourcesVariant() {
     m_bookmarkSourcesVariant.clear();
-    QVector<BrowserBookmarkSource> visible;
-    visible.reserve(m_bookmarkSources.size());
+    m_bookmarkSourcesVariant.reserve(m_bookmarkSources.size());
     for (const BrowserBookmarkSource &src : m_bookmarkSources) {
         if (m_mode == Mode::Live && !src.installed && !src.detected)
             continue;
-        visible.push_back(src);
-    }
-    if (m_mode == Mode::Live) {
-        std::stable_sort(visible.begin(), visible.end(), [](const BrowserBookmarkSource &a, const BrowserBookmarkSource &b) {
-            if (a.detected != b.detected)
-                return a.detected > b.detected;
-            if (a.bookmarkCount != b.bookmarkCount)
-                return a.bookmarkCount > b.bookmarkCount;
-            return a.displayName.compare(b.displayName, Qt::CaseInsensitive) < 0;
-        });
-    }
-    m_bookmarkSourcesVariant.reserve(visible.size());
-    for (const BrowserBookmarkSource &src : visible) {
         m_bookmarkSourcesVariant.push_back(QVariantMap{
             {QStringLiteral("id"), src.id},
+            {QStringLiteral("family"), src.family},
             {QStringLiteral("displayName"), src.displayName},
             {QStringLiteral("shortName"), src.shortName},
+            {QStringLiteral("iconUrl"), src.iconUrl},
             {QStringLiteral("installed"), src.installed},
             {QStringLiteral("detected"), src.detected},
             {QStringLiteral("enabled"), src.enabled},
@@ -493,8 +504,87 @@ void Backend::rebuildBookmarkSourcesVariant() {
     }
 }
 
+void Backend::rebuildMergedBookmarksFromMemory() {
+    QHash<QString, QString> iconByBrowser;
+    QVector<BookmarkEntry> allEnabled;
+    const bool enabledGlobal = !m_settings || m_settings->settings().bookmarksEnabled;
+    const QStringList disabled = m_settings ? m_settings->settings().disabledBrowsers : QStringList{};
+
+    for (const BrowserBookmarkSource &src : m_bookmarkSources) {
+        if (!src.iconUrl.isEmpty())
+            iconByBrowser.insert(src.id, src.iconUrl);
+        if (!enabledGlobal || disabled.contains(src.id))
+            continue;
+        auto it = m_rawBookmarksByBrowser.constFind(src.id);
+        if (it != m_rawBookmarksByBrowser.constEnd())
+            allEnabled.append(*it);
+    }
+
+    m_bookmarks = BookmarksImporter::mergeAndSort(allEnabled, iconByBrowser);
+    m_bookmarkEntries.clear();
+    m_bookmarkEntries.reserve(m_bookmarks.size());
+    for (const BookmarkEntry &bm : m_bookmarks)
+        m_bookmarkEntries.push_back(makeBookmarkEntry(bm));
+}
+
+void Backend::updateBookmarkWatcher(const QStringList &paths) {
+    if (!m_bookmarkWatcher)
+        return;
+    const QStringList existingFiles = m_bookmarkWatcher->files();
+    if (!existingFiles.isEmpty())
+        m_bookmarkWatcher->removePaths(existingFiles);
+    const QStringList existingDirs = m_bookmarkWatcher->directories();
+    if (!existingDirs.isEmpty())
+        m_bookmarkWatcher->removePaths(existingDirs);
+
+    // Keep watch list bounded so we never approach inotify limits.
+    int count = 0;
+    for (const QString &p : paths) {
+        if (count++ >= 64)
+            break;
+        if (QFileInfo::exists(p))
+            m_bookmarkWatcher->addPath(p);
+    }
+}
+
+QString Backend::verifiedExecutableForBrowser(const QString &browserId) const {
+    for (const BrowserBookmarkSource &src : m_bookmarkSources) {
+        if (src.id == browserId && !src.executable.isEmpty())
+            return src.executable;
+    }
+    return {};
+}
+
+void Backend::applyBookmarkScanResult(const BrowserBookmarkResult &res, quint64 gen) {
+    if (gen != m_bookmarkScanGen.load(std::memory_order_relaxed))
+        return;
+    m_bookmarksScanning = false;
+    m_bookmarkSources = res.sources;
+    m_bookmarkCache = res.cache;
+    m_rawBookmarksByBrowser = res.rawByBrowser;
+    m_bookmarks = res.bookmarks;
+
+    m_bookmarkEntries.clear();
+    m_bookmarkEntries.reserve(m_bookmarks.size());
+    for (const BookmarkEntry &bm : m_bookmarks)
+        m_bookmarkEntries.push_back(makeBookmarkEntry(bm));
+
+    rebuildBookmarkSourcesVariant();
+    updateBookmarkWatcher(res.watchedFiles);
+    emit bookmarksChanged();
+    if (m_bookmarkMode || (m_settings && m_settings->settings().includeBookmarksInGlobalSearch))
+        recomputeFilter(true);
+}
+
 Entry Backend::makeBookmarkEntry(const BookmarkEntry &bm) const {
-    const QString bLabel = bm.browserName.isEmpty() ? bm.browserId : bm.browserName;
+    const QStringList bNames = !bm.browserNames.isEmpty()
+        ? bm.browserNames
+        : QStringList{bm.browserName.isEmpty() ? bm.browserId : bm.browserName};
+    const QStringList bIds = !bm.browserIds.isEmpty()
+        ? bm.browserIds
+        : QStringList{bm.browserId};
+    const QString bLabel = bNames.join(QStringLiteral(", "));
+
     QStringList subParts;
     subParts.push_back(bm.displayUrl);
     if (!bm.folder.isEmpty())
@@ -505,18 +595,22 @@ Entry Backend::makeBookmarkEntry(const BookmarkEntry &bm) const {
     const bool openInSource = m_settings && m_settings->settings().openBookmarksInSourceBrowser;
     actions.push_back({QStringLiteral("open-bookmark"),
                        openInSource
-                           ? QStringLiteral("Open in %1").arg(bLabel)
+                           ? QStringLiteral("Open in %1").arg(bNames.constFirst())
                            : QStringLiteral("Open bookmark"),
                        bm.displayUrl,
                        QStringLiteral("Enter"),
                        {},
                        {}});
-    actions.push_back({QStringLiteral("open-in-browser"),
-                       QStringLiteral("Open in %1").arg(bLabel),
-                       QStringLiteral("Launch source browser"),
-                       QStringLiteral("Alt+O"),
-                       {},
-                       {}});
+    for (int i = 0; i < bIds.size(); ++i) {
+        const QString bid = bIds.at(i);
+        const QString bname = i < bNames.size() ? bNames.at(i) : bid;
+        actions.push_back({QStringLiteral("open-in-browser"),
+                           QStringLiteral("Open in %1").arg(bname),
+                           QStringLiteral("Launch source browser"),
+                           i == 0 ? QStringLiteral("Alt+O") : QString(),
+                           bid,
+                           {}});
+    }
     actions.push_back({QStringLiteral("copy-url"),
                        QStringLiteral("Copy URL"),
                        bm.url,
@@ -540,8 +634,9 @@ Entry Backend::makeBookmarkEntry(const BookmarkEntry &bm) const {
     e.keywords = QStringLiteral("%1 %2 %3 %4 bookmark").arg(bm.url, bm.displayUrl, bm.folder, bLabel);
     e.sourcePriority = 40;
     e.actions = std::move(actions);
+    e.iconUrl = bm.iconUrl;
     e.url = bm.url;
-    e.browserId = bm.browserId;
+    e.browserId = bIds.constFirst();
     return e;
 }
 
@@ -578,8 +673,23 @@ void Backend::setBookmarksEnabled(bool on) {
     if (!m_settings || m_settings->settings().bookmarksEnabled == on)
         return;
     m_settings->settings().bookmarksEnabled = on;
-    saveAndNotifySettings(false, on);
-    recomputeFilter(true);
+    if (m_mode == Mode::Live)
+        m_settings->save();
+    if (!on) {
+        rebuildMergedBookmarksFromMemory();
+        emit settingsChanged();
+        emit bookmarksChanged();
+        recomputeFilter(true);
+        return;
+    }
+    emit settingsChanged();
+    if (!m_rawBookmarksByBrowser.isEmpty()) {
+        rebuildMergedBookmarksFromMemory();
+        emit bookmarksChanged();
+        recomputeFilter(true);
+    } else if (m_mode == Mode::Live) {
+        rescanBookmarks();
+    }
 }
 
 void Backend::setBookmarkPrefix(const QString &prefix) {
@@ -728,32 +838,106 @@ void Backend::setBrowserEnabled(const QString &browserId, bool enabled) {
     if (!m_settings)
         return;
     const QString id = browserId.trimmed().toLower();
-    if (!LauncherSettings::allowedBrowserIds().contains(id))
+    if (!LauncherSettings::isSafeBrowserId(id))
         return;
 
-    QStringList list = m_settings->settings().enabledBrowsers;
-    const bool currently = list.contains(id);
-    if (currently == enabled)
+    QStringList disabled = m_settings->settings().disabledBrowsers;
+    const bool currentlyEnabled = !disabled.contains(id);
+    if (currentlyEnabled == enabled)
         return;
+
     if (enabled)
-        list.push_back(id);
+        disabled.removeAll(id);
     else
-        list.removeAll(id);
-    m_settings->settings().enabledBrowsers = list;
+        disabled.push_back(id);
+    m_settings->settings().disabledBrowsers = disabled;
+
+    for (BrowserBookmarkSource &src : m_bookmarkSources) {
+        if (src.id == id)
+            src.enabled = enabled;
+    }
 
     if (m_mode == Mode::Sample) {
-        for (BrowserBookmarkSource &src : m_bookmarkSources) {
-            if (src.id == id)
-                src.enabled = enabled;
-        }
         rebuildBookmarkSourcesVariant();
         emit bookmarksChanged();
         emit settingsChanged();
         return;
     }
 
+    m_settings->save();
+    emit settingsChanged();
+
+    // Instant in-memory filter when disabling or when already cached!
+    if (!enabled || m_rawBookmarksByBrowser.contains(id)) {
+        rebuildMergedBookmarksFromMemory();
+        rebuildBookmarkSourcesVariant();
+        emit bookmarksChanged();
+        recomputeFilter(true);
+        return;
+    }
+
+    // Enabling a browser not yet parsed: scan in background (reusing cache for unchanged browsers).
+    rebuildBookmarkSourcesVariant();
+    emit bookmarksChanged();
+    rescanBookmarks();
+}
+
+bool Backend::addCustomBookmarkPath(const QString &path) {
+    if (!m_settings)
+        return false;
+    QString p = path.trimmed();
+    if (p.isEmpty())
+        return false;
+    if (p == QLatin1Char('~'))
+        p = QDir::homePath();
+    else if (p.startsWith(QLatin1String("~/")))
+        p = QDir::homePath() + p.mid(1);
+    if (!QDir::isAbsolutePath(p))
+        return false;
+    p = QDir::cleanPath(p);
+    if (!QFileInfo::exists(p))
+        return false;
+
+    QStringList list = m_settings->settings().customBookmarkPaths;
+    if (list.contains(p) || list.size() >= 20)
+        return false;
+    list.push_back(p);
+    m_settings->settings().customBookmarkPaths = list;
     saveAndNotifySettings(false, true);
-    recomputeFilter(true);
+    return true;
+}
+
+void Backend::removeCustomBookmarkPath(const QString &path) {
+    if (!m_settings)
+        return;
+    QStringList list = m_settings->settings().customBookmarkPaths;
+    if (list.removeAll(path) == 0)
+        return;
+    m_settings->settings().customBookmarkPaths = list;
+    saveAndNotifySettings(false, true);
+}
+
+void Backend::rescanBookmarksSync() {
+    if (!m_settings || m_mode == Mode::Sample) {
+        emit bookmarksChanged();
+        return;
+    }
+    const quint64 gen = m_bookmarkScanGen.fetch_add(1, std::memory_order_relaxed) + 1;
+    const bool enabledGlobal = m_settings->settings().bookmarksEnabled;
+    QStringList disabled = m_settings->settings().disabledBrowsers;
+    if (!enabledGlobal) {
+        for (const BrowserBookmarkSource &src : m_bookmarkSources) {
+            if (!disabled.contains(src.id))
+                disabled.push_back(src.id);
+        }
+    }
+    const BrowserBookmarkResult res = BookmarksImporter::scan(
+        disabled,
+        m_settings->settings().customBookmarkPaths,
+        m_apps,
+        m_bookmarkCache,
+        m_bookmarkRootsOverride);
+    applyBookmarkScanResult(res, gen);
 }
 
 void Backend::rescanBookmarks() {
@@ -763,23 +947,40 @@ void Backend::rescanBookmarks() {
         emit bookmarksChanged();
         return;
     }
+    if (m_syncBookmarksForTest) {
+        rescanBookmarksSync();
+        return;
+    }
 
-    const QStringList enabled = m_settings->settings().bookmarksEnabled
-        ? m_settings->settings().enabledBrowsers
-        : QStringList{};
-    const BrowserBookmarkResult res = BookmarksImporter::scan(enabled, m_bookmarkRootsOverride);
-    m_bookmarkSources = res.sources;
-    m_bookmarks = res.bookmarks;
+    const quint64 gen = m_bookmarkScanGen.fetch_add(1, std::memory_order_relaxed) + 1;
+    const bool enabledGlobal = m_settings->settings().bookmarksEnabled;
+    QStringList disabled = m_settings->settings().disabledBrowsers;
+    if (!enabledGlobal) {
+        // When bookmarks are disabled globally, still discover present sources without parsing files.
+        for (const BrowserBookmarkSource &src : m_bookmarkSources) {
+            if (!disabled.contains(src.id))
+                disabled.push_back(src.id);
+        }
+    }
+    const QStringList customPaths = m_settings->settings().customBookmarkPaths;
+    const QVector<DesktopApp> appsCopy = m_apps;
+    const BookmarkFileCache cacheCopy = m_bookmarkCache;
+    const QHash<QString, QStringList> rootsCopy = m_bookmarkRootsOverride;
 
-    m_bookmarkEntries.clear();
-    m_bookmarkEntries.reserve(m_bookmarks.size());
-    for (const BookmarkEntry &bm : m_bookmarks)
-        m_bookmarkEntries.push_back(makeBookmarkEntry(bm));
-
-    rebuildBookmarkSourcesVariant();
+    m_bookmarksScanning = true;
     emit bookmarksChanged();
-    if (m_bookmarkMode || m_settings->settings().includeBookmarksInGlobalSearch)
-        recomputeFilter(true);
+
+    QPointer<Backend> self(this);
+    QThreadPool::globalInstance()->start([self, gen, disabled, customPaths, appsCopy, cacheCopy, rootsCopy, enabledGlobal]() {
+        BrowserBookmarkResult res = BookmarksImporter::scan(disabled, customPaths, appsCopy, cacheCopy, rootsCopy);
+        if (!enabledGlobal)
+            res.bookmarks.clear();
+        QMetaObject::invokeMethod(QCoreApplication::instance(), [self, res = std::move(res), gen]() {
+            if (!self)
+                return;
+            self->applyBookmarkScanResult(res, gen);
+        }, Qt::QueuedConnection);
+    });
 }
 
 void Backend::resetSettings() {
@@ -788,11 +989,13 @@ void Backend::resetSettings() {
     m_settings->reset();
     if (m_mode == Mode::Live) {
         m_settings->save();
+        m_rawBookmarksByBrowser.clear();
+        m_bookmarkCache.clear();
         rescanBookmarks();
         rebuildEntries(true);
     } else {
         for (BrowserBookmarkSource &src : m_bookmarkSources)
-            src.enabled = m_settings->settings().enabledBrowsers.contains(src.id);
+            src.enabled = !m_settings->settings().disabledBrowsers.contains(src.id);
         rebuildBookmarkSourcesVariant();
         emit bookmarksChanged();
     }
@@ -1973,12 +2176,15 @@ bool Backend::executeAction(const Entry &entry, const ItemAction &action, bool i
     if (action.id == QStringLiteral("open-bookmark") || action.id == QStringLiteral("open-in-browser")) {
         const bool useSource = (action.id == QStringLiteral("open-in-browser")) ||
                                (m_settings && m_settings->settings().openBookmarksInSourceBrowser);
-        const QString preferred = useSource ? entry.browserId : QString();
+        const QString preferred = useSource
+            ? (!action.targetAddress.isEmpty() ? action.targetAddress : entry.browserId)
+            : QString();
         m_lastOpenedUrl = entry.url;
         m_lastOpenedBrowserId = preferred;
         if (!m_openUrlDisabledForTest) {
             QString err;
-            if (!BookmarksImporter::openUrl(entry.url, preferred, &err)) {
+            const QString verifiedExe = preferred.isEmpty() ? QString() : verifiedExecutableForBrowser(preferred);
+            if (!BookmarksImporter::openUrl(entry.url, preferred, verifiedExe, &err)) {
                 const QString msg = err.isEmpty() ? QStringLiteral("Failed to open URL") : err;
                 setStatusBanner(msg);
                 m_lastStatus = msg;

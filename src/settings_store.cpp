@@ -34,6 +34,19 @@ bool isSafeThemeId(const QString &id) {
     return true;
 }
 
+QString sanitizeCustomPath(const QString &raw) {
+    QString p = raw.trimmed();
+    if (p.isEmpty() || p.size() > 1024)
+        return {};
+    if (p == QLatin1Char('~'))
+        p = QDir::homePath();
+    else if (p.startsWith(QLatin1String("~/")))
+        p = QDir::homePath() + p.mid(1);
+    if (!QDir::isAbsolutePath(p))
+        return {};
+    return QDir::cleanPath(p);
+}
+
 } // namespace
 
 QString LauncherSettings::normalizeBookmarkPrefix(const QString &raw) {
@@ -49,7 +62,21 @@ QString LauncherSettings::normalizeBookmarkPrefix(const QString &raw) {
     return out.isEmpty() ? QStringLiteral("br") : out;
 }
 
-QStringList LauncherSettings::allowedBrowserIds() {
+bool LauncherSettings::isSafeBrowserId(const QString &id) {
+    if (id.isEmpty() || id.size() > 80)
+        return false;
+    for (QChar ch : id) {
+        const bool ok = (ch >= QLatin1Char('a') && ch <= QLatin1Char('z')) ||
+                        (ch >= QLatin1Char('0') && ch <= QLatin1Char('9')) ||
+                        ch == QLatin1Char('-') || ch == QLatin1Char('_') ||
+                        ch == QLatin1Char(':') || ch == QLatin1Char('.');
+        if (!ok)
+            return false;
+    }
+    return !id.contains(QLatin1String(".."));
+}
+
+QStringList LauncherSettings::legacyKnownBrowserIds() {
     return {
         QStringLiteral("brave"),
         QStringLiteral("brave-origin"),
@@ -103,7 +130,7 @@ bool SettingsStore::load(QString *errorOut) {
 
     const QJsonObject root = doc.object();
     const int version = root.value(QStringLiteral("version")).toInt(1);
-    if (version != 1) {
+    if (version != 1 && version != 2) {
         if (errorOut)
             *errorOut = QStringLiteral("Unsupported settings version: %1").arg(version);
         return false;
@@ -120,20 +147,45 @@ bool SettingsStore::load(QString *errorOut) {
     if (root.contains(QStringLiteral("openBookmarksInSourceBrowser")))
         s.openBookmarksInSourceBrowser = root.value(QStringLiteral("openBookmarksInSourceBrowser")).toBool(s.openBookmarksInSourceBrowser);
 
-    if (root.value(QStringLiteral("enabledBrowsers")).isArray()) {
-        const QStringList allowedList = LauncherSettings::allowedBrowserIds();
-        const QSet<QString> allowed(allowedList.begin(), allowedList.end());
-        QStringList browsers;
+    if (root.value(QStringLiteral("disabledBrowsers")).isArray()) {
+        QStringList disabled;
         QSet<QString> seen;
-        const QJsonArray arr = root.value(QStringLiteral("enabledBrowsers")).toArray();
-        for (const QJsonValue &v : arr) {
+        for (const QJsonValue &v : root.value(QStringLiteral("disabledBrowsers")).toArray()) {
             const QString id = v.toString().trimmed().toLower();
-            if (allowed.contains(id) && !seen.contains(id)) {
+            if (LauncherSettings::isSafeBrowserId(id) && !seen.contains(id)) {
                 seen.insert(id);
-                browsers.push_back(id);
+                disabled.push_back(id);
             }
         }
-        s.enabledBrowsers = browsers;
+        s.disabledBrowsers = disabled;
+    } else if (root.value(QStringLiteral("enabledBrowsers")).isArray()) {
+        // Migrate legacy v1 allowlist into opt-out disabledBrowsers for previously known IDs only,
+        // so newly discovered browsers default to enabled instead of getting stuck OFF.
+        QSet<QString> enabled;
+        for (const QJsonValue &v : root.value(QStringLiteral("enabledBrowsers")).toArray()) {
+            const QString id = v.toString().trimmed().toLower();
+            if (LauncherSettings::isSafeBrowserId(id))
+                enabled.insert(id);
+        }
+        QStringList disabled;
+        for (const QString &knownId : LauncherSettings::legacyKnownBrowserIds()) {
+            if (!enabled.contains(knownId))
+                disabled.push_back(knownId);
+        }
+        s.disabledBrowsers = disabled;
+    }
+
+    if (root.value(QStringLiteral("customBookmarkPaths")).isArray()) {
+        QStringList paths;
+        QSet<QString> seen;
+        for (const QJsonValue &v : root.value(QStringLiteral("customBookmarkPaths")).toArray()) {
+            const QString p = sanitizeCustomPath(v.toString());
+            if (!p.isEmpty() && !seen.contains(p) && paths.size() < 20) {
+                seen.insert(p);
+                paths.push_back(p);
+            }
+        }
+        s.customBookmarkPaths = paths;
     }
 
     if (root.contains(QStringLiteral("themeId"))) {
@@ -182,18 +234,27 @@ bool SettingsStore::save(QString *errorOut) const {
         return false;
     }
 
-    QJsonArray browsersArr;
-    for (const QString &b : m_settings.enabledBrowsers)
-        browsersArr.append(b);
+    QJsonArray disabledArr;
+    for (const QString &b : m_settings.disabledBrowsers) {
+        if (LauncherSettings::isSafeBrowserId(b))
+            disabledArr.append(b);
+    }
+    QJsonArray customArr;
+    for (const QString &p : m_settings.customBookmarkPaths) {
+        const QString clean = sanitizeCustomPath(p);
+        if (!clean.isEmpty())
+            customArr.append(clean);
+    }
 
     QJsonObject root;
-    root.insert(QStringLiteral("version"), 1);
+    root.insert(QStringLiteral("version"), 2);
 
     root.insert(QStringLiteral("bookmarksEnabled"), m_settings.bookmarksEnabled);
     root.insert(QStringLiteral("bookmarkPrefix"), LauncherSettings::normalizeBookmarkPrefix(m_settings.bookmarkPrefix));
     root.insert(QStringLiteral("includeBookmarksInGlobalSearch"), m_settings.includeBookmarksInGlobalSearch);
     root.insert(QStringLiteral("openBookmarksInSourceBrowser"), m_settings.openBookmarksInSourceBrowser);
-    root.insert(QStringLiteral("enabledBrowsers"), browsersArr);
+    root.insert(QStringLiteral("disabledBrowsers"), disabledArr);
+    root.insert(QStringLiteral("customBookmarkPaths"), customArr);
 
     root.insert(QStringLiteral("themeId"), isSafeThemeId(m_settings.themeId) ? m_settings.themeId : QStringLiteral("system"));
     root.insert(QStringLiteral("cornerRadiusOverride"),
@@ -257,4 +318,24 @@ void SettingsStore::setSettings(const LauncherSettings &settings) {
     m_settings.maxVisibleResults = std::clamp(m_settings.maxVisibleResults, 5, 50);
     if (!isSafeThemeId(m_settings.themeId))
         m_settings.themeId = QStringLiteral("system");
+    QStringList disabled;
+    QSet<QString> seenDisabled;
+    for (const QString &b : m_settings.disabledBrowsers) {
+        const QString clean = b.trimmed().toLower();
+        if (LauncherSettings::isSafeBrowserId(clean) && !seenDisabled.contains(clean)) {
+            seenDisabled.insert(clean);
+            disabled.push_back(clean);
+        }
+    }
+    m_settings.disabledBrowsers = disabled;
+    QStringList customPaths;
+    QSet<QString> seenPaths;
+    for (const QString &raw : m_settings.customBookmarkPaths) {
+        const QString clean = sanitizeCustomPath(raw);
+        if (!clean.isEmpty() && !seenPaths.contains(clean) && customPaths.size() < 20) {
+            seenPaths.insert(clean);
+            customPaths.push_back(clean);
+        }
+    }
+    m_settings.customBookmarkPaths = customPaths;
 }

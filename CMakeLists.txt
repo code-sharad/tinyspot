@@ -26,7 +26,6 @@ target_link_libraries(omarchy_launcher_lib PUBLIC
     Qt6::Quick
     Qt6::QuickControls2
     LayerShellQt::Interface
-    SQLite3::SQLite3
 )
 
 add_executable(omarchy-launcher

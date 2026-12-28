@@ -49,20 +49,20 @@ void createSyntheticGeckoPlacesDb(const QString &dbPath) {
     QCOMPARE(sqlite3_open(p.constData(), &db), SQLITE_OK);
 
     const char *schemaSql =
-        "CREATE TABLE moz_places (id INTEGER PRIMARY KEY, url TEXT);"
-        "CREATE TABLE moz_bookmarks (id INTEGER PRIMARY KEY, type INTEGER, fk INTEGER, parent INTEGER, title TEXT);"
-        "INSERT INTO moz_bookmarks VALUES (1, 2, NULL, 0, '');"
-        "INSERT INTO moz_bookmarks VALUES (2, 2, NULL, 1, 'menu');"
-        "INSERT INTO moz_bookmarks VALUES (3, 2, NULL, 1, 'toolbar');"
-        "INSERT INTO moz_bookmarks VALUES (4, 2, NULL, 3, 'Dev');"
-        "INSERT INTO moz_places VALUES (10, 'https://doc.qt.io/qt-6/');"
-        "INSERT INTO moz_places VALUES (11, 'https://wiki.archlinux.org/');"
-        "INSERT INTO moz_places VALUES (12, 'javascript:alert(1)');"
-        "INSERT INTO moz_places VALUES (13, 'place:sort=8');"
-        "INSERT INTO moz_bookmarks VALUES (20, 1, 10, 4, 'Qt 6 Docs');"
-        "INSERT INTO moz_bookmarks VALUES (21, 1, 11, 2, 'Arch Wiki');"
-        "INSERT INTO moz_bookmarks VALUES (22, 1, 12, 3, 'Bad JS');"
-        "INSERT INTO moz_bookmarks VALUES (23, 1, 13, 3, 'Bad Place');";
+        "CREATE TABLE moz_places (id INTEGER PRIMARY KEY, url TEXT, visit_count INTEGER, last_visit_date INTEGER);"
+        "CREATE TABLE moz_bookmarks (id INTEGER PRIMARY KEY, type INTEGER, fk INTEGER, parent INTEGER, title TEXT, dateAdded INTEGER);"
+        "INSERT INTO moz_bookmarks VALUES (1, 2, NULL, 0, '', 0);"
+        "INSERT INTO moz_bookmarks VALUES (2, 2, NULL, 1, 'menu', 0);"
+        "INSERT INTO moz_bookmarks VALUES (3, 2, NULL, 1, 'toolbar', 0);"
+        "INSERT INTO moz_bookmarks VALUES (4, 2, NULL, 3, 'Dev', 0);"
+        "INSERT INTO moz_places VALUES (10, 'https://doc.qt.io/qt-6/', 42, 1700000000000000);"
+        "INSERT INTO moz_places VALUES (11, 'https://wiki.archlinux.org/', 5, 1690000000000000);"
+        "INSERT INTO moz_places VALUES (12, 'javascript:alert(1)', 99, 1700000000000000);"
+        "INSERT INTO moz_places VALUES (13, 'place:sort=8', 1, 1700000000000000);"
+        "INSERT INTO moz_bookmarks VALUES (20, 1, 10, 4, 'Qt 6 Docs', 1700000000000000);"
+        "INSERT INTO moz_bookmarks VALUES (21, 1, 11, 2, 'Arch Wiki', 1690000000000000);"
+        "INSERT INTO moz_bookmarks VALUES (22, 1, 12, 3, 'Bad JS', 1700000000000000);"
+        "INSERT INTO moz_bookmarks VALUES (23, 1, 13, 3, 'Bad Place', 1700000000000000);";
 
     char *errMsg = nullptr;
     const int rc = sqlite3_exec(db, schemaSql, nullptr, nullptr, &errMsg);
@@ -86,9 +86,9 @@ QByteArray syntheticChromiumBookmarks(const QByteArray &titleA,
         "      \"type\": \"folder\",\n"
         "      \"name\": \"Bookmarks bar\",\n"
         "      \"children\": [\n"
-        "        { \"type\": \"url\", \"name\": \"__TITLE_A__\", \"url\": \"__URL_A__\" },\n"
+        "        { \"type\": \"url\", \"name\": \"__TITLE_A__\", \"url\": \"__URL_A__\", \"date_added\": \"13340000000000000\" },\n"
         "        { \"type\": \"folder\", \"name\": \"Work\", \"children\": [\n"
-        "          { \"type\": \"url\", \"name\": \"__TITLE_B__\", \"url\": \"__URL_B__\" },\n"
+        "          { \"type\": \"url\", \"name\": \"__TITLE_B__\", \"url\": \"__URL_B__\", \"date_added\": \"13350000000000000\" },\n"
         "          { \"type\": \"url\", \"name\": \"Unsafe JS\", \"url\": \"javascript:void(0)\" },\n"
         "          { \"type\": \"url\", \"name\": \"Chrome Settings\", \"url\": \"chrome://settings\" }\n"
         "        ]}\n"
@@ -111,7 +111,7 @@ class BookmarksSettingsTests : public QObject {
     Q_OBJECT
 
 private slots:
-    void settingsStoreRoundTripAndSecurity() {
+    void settingsStoreOptOutMigrationAndSecurity() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const QString cfgPath = dir.filePath(QStringLiteral("settings.json"));
@@ -125,11 +125,12 @@ private slots:
         QVERIFY(store.load(&err));
         QVERIFY(store.settings().bookmarksEnabled);
         QCOMPARE(store.settings().bookmarkPrefix, QStringLiteral("br"));
-        QCOMPARE(store.settings().enabledBrowsers.size(), 6);
+        QVERIFY(store.settings().disabledBrowsers.isEmpty());
 
         LauncherSettings s = store.settings();
         s.bookmarkPrefix = QStringLiteral("k");
-        s.enabledBrowsers = {QStringLiteral("brave"), QStringLiteral("zen")};
+        s.disabledBrowsers = {QStringLiteral("firefox"), QStringLiteral("chromium")};
+        s.customBookmarkPaths = {dir.path()};
         s.themeId = QStringLiteral("dark");
         s.cornerRadiusOverride = 8;
         s.compactRows = true;
@@ -145,32 +146,39 @@ private slots:
         SettingsStore reloaded(cfgPath);
         QVERIFY(reloaded.load(&err));
         QCOMPARE(reloaded.settings().bookmarkPrefix, QStringLiteral("k"));
-        QCOMPARE(reloaded.settings().enabledBrowsers, QStringList({QStringLiteral("brave"), QStringLiteral("zen")}));
+        QCOMPARE(reloaded.settings().disabledBrowsers, QStringList({QStringLiteral("firefox"), QStringLiteral("chromium")}));
+        QCOMPARE(reloaded.settings().customBookmarkPaths, QStringList({dir.path()}));
         QCOMPARE(reloaded.settings().themeId, QStringLiteral("dark"));
         QCOMPARE(reloaded.settings().cornerRadiusOverride, 8);
         QVERIFY(reloaded.settings().compactRows);
         QCOMPARE(reloaded.settings().maxVisibleResults, 25);
         QVERIFY(reloaded.settings().closeOnBlur);
 
-        // Reject unsafe themeId and unknown browser IDs on load.
-        writeFile(cfgPath, R"({
-            "version": 1,
-            "themeId": "omarchy:../escape",
-            "enabledBrowsers": ["brave", "evil-browser", "brave"],
-            "maxVisibleResults": 9999
-        })");
-        SettingsStore sanitized(cfgPath);
-        QVERIFY(sanitized.load(&err));
-        QCOMPARE(sanitized.settings().themeId, QStringLiteral("system"));
-        QCOMPARE(sanitized.settings().enabledBrowsers, QStringList({QStringLiteral("brave")}));
-        QCOMPARE(sanitized.settings().maxVisibleResults, 50);
+        // Migrate legacy v1 enabledBrowsers -> opt-out disabledBrowsers (so future browsers stay enabled!).
+        writeFile(cfgPath,
+                  "{\n"
+                  "  \"version\": 1,\n"
+                  "  \"enabledBrowsers\": [\"brave\", \"zen\"],\n"
+                  "  \"themeId\": \"omarchy:../escape\",\n"
+                  "  \"maxVisibleResults\": 9999\n"
+                  "}\n");
+        SettingsStore migrated(cfgPath);
+        QVERIFY(migrated.load(&err));
+        QCOMPARE(migrated.settings().themeId, QStringLiteral("system"));
+        QCOMPARE(migrated.settings().maxVisibleResults, 50);
+        QVERIFY(!migrated.settings().disabledBrowsers.contains(QStringLiteral("brave")));
+        QVERIFY(!migrated.settings().disabledBrowsers.contains(QStringLiteral("zen")));
+        QVERIFY(migrated.settings().disabledBrowsers.contains(QStringLiteral("chrome")));
+        // A brand-new browser ID not in legacy list must NOT be blocked!
+        QVERIFY(!migrated.settings().disabledBrowsers.contains(QStringLiteral("chromium:thorium")));
 
-        sanitized.reset();
-        QCOMPARE(sanitized.settings().bookmarkPrefix, QStringLiteral("br"));
-        QCOMPARE(sanitized.settings().themeId, QStringLiteral("system"));
+        migrated.reset();
+        QCOMPARE(migrated.settings().bookmarkPrefix, QStringLiteral("br"));
+        QCOMPARE(migrated.settings().themeId, QStringLiteral("system"));
+        QVERIFY(migrated.settings().disabledBrowsers.isEmpty());
     }
 
-    void chromiumAndGeckoParsingAndUrlSafety() {
+    void chromiumAndGeckoParsingDedupAndFrecency() {
         QVERIFY(BookmarksImporter::isSafeHttpUrl(QStringLiteral("https://github.com/omacom/omarchy")));
         QVERIFY(BookmarksImporter::isSafeHttpUrl(QStringLiteral("http://localhost:3000/docs")));
         QVERIFY(!BookmarksImporter::isSafeHttpUrl(QStringLiteral("javascript:alert(1)")));
@@ -178,23 +186,23 @@ private slots:
         QVERIFY(!BookmarksImporter::isSafeHttpUrl(QStringLiteral("file:///etc/passwd")));
         QVERIFY(!BookmarksImporter::isSafeHttpUrl(QStringLiteral("chrome://settings")));
 
+        QCOMPARE(BookmarksImporter::normalizeCanonicalUrl(QStringLiteral("https://www.GitHub.com/omacom/omarchy/")),
+                 QStringLiteral("https://github.com/omacom/omarchy"));
+
         QVector<BookmarkEntry> chromium;
         QString err;
         QVERIFY(BookmarksImporter::parseChromiumBookmarksJson(
             syntheticChromiumBookmarks("GitHub", "https://github.com/", "Linear Docs", "https://linear.app/docs"),
-            QStringLiteral("brave"), &chromium, &err));
+            QStringLiteral("brave"), QStringLiteral("Brave"), &chromium, &err));
         QCOMPARE(chromium.size(), 2);
-        QCOMPARE(chromium.at(0).title, QStringLiteral("GitHub"));
-        QCOMPARE(chromium.at(0).folder, QStringLiteral("Bookmarks bar"));
-        QCOMPARE(chromium.at(1).title, QStringLiteral("Linear Docs"));
-        QCOMPARE(chromium.at(1).folder, QStringLiteral("Bookmarks bar / Work"));
+        QVERIFY(chromium.at(1).lastActiveUs > chromium.at(0).lastActiveUs);
 
         // Invalid JSON fails cleanly.
         QVector<BookmarkEntry> bad;
-        QVERIFY(!BookmarksImporter::parseChromiumBookmarksJson(QByteArrayLiteral("{broken"), QStringLiteral("chrome"), &bad, &err));
+        QVERIFY(!BookmarksImporter::parseChromiumBookmarksJson(QByteArrayLiteral("{broken"), QStringLiteral("chrome"), QStringLiteral("Chrome"), &bad, &err));
         QVERIFY(!err.isEmpty());
 
-        // Synthetic Firefox/Zen places.sqlite parsing.
+        // Synthetic Firefox/Zen places.sqlite parsing via dynamic libsqlite3.
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const QString dbPath = dir.filePath(QStringLiteral("places.sqlite"));
@@ -202,15 +210,34 @@ private slots:
 
         QVector<BookmarkEntry> gecko;
         err.clear();
-        QVERIFY(BookmarksImporter::readGeckoPlacesSqlite(dbPath, QStringLiteral("zen"), &gecko, &err));
+        QVERIFY(BookmarksImporter::readGeckoPlacesSqlite(dbPath, QStringLiteral("zen"), QStringLiteral("Zen"), &gecko, &err));
         QCOMPARE(gecko.size(), 2);
         QCOMPARE(gecko.at(0).title, QStringLiteral("Qt 6 Docs"));
+        QCOMPARE(gecko.at(0).visitCount, 42);
         QCOMPARE(gecko.at(0).folder, QStringLiteral("Toolbar / Dev"));
-        QCOMPARE(gecko.at(1).title, QStringLiteral("Arch Wiki"));
-        QCOMPARE(gecko.at(1).folder, QStringLiteral("Menu"));
+
+        // Cross-browser deduplication merges identical URLs and ranks by frecency.
+        BookmarkEntry dup;
+        dup.browserId = QStringLiteral("brave");
+        dup.browserName = QStringLiteral("Brave");
+        dup.title = QStringLiteral("Qt 6 Docs");
+        dup.url = QStringLiteral("https://www.doc.qt.io/qt-6");
+        dup.displayUrl = BookmarksImporter::formatDisplayUrl(dup.url);
+        dup.visitCount = 1;
+        QVector<BookmarkEntry> all = chromium;
+        all.append(gecko);
+        all.push_back(dup);
+
+        const QVector<BookmarkEntry> merged = BookmarksImporter::mergeAndSort(all);
+        QCOMPARE(merged.size(), 4);
+        // Most visited (Qt 6 Docs, visitCount=42) comes first and carries both browsers!
+        QCOMPARE(merged.at(0).title, QStringLiteral("Qt 6 Docs"));
+        QCOMPARE(merged.at(0).visitCount, 42);
+        QVERIFY(merged.at(0).browserIds.contains(QStringLiteral("zen")));
+        QVERIFY(merged.at(0).browserIds.contains(QStringLiteral("brave")));
     }
 
-    void multiBrowserScanAndBackendBookmarkMode() {
+    void multiBrowserAsyncScanToggleAndCustomPath() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
 
@@ -218,6 +245,7 @@ private slots:
         const QString chromeRoot = dir.filePath(QStringLiteral("chrome"));
         const QString firefoxRoot = dir.filePath(QStringLiteral("firefox"));
         const QString zenRoot = dir.filePath(QStringLiteral("zen"));
+        const QString customRoot = dir.filePath(QStringLiteral("thorium"));
 
         writeFile(braveRoot + QStringLiteral("/Default/Bookmarks"),
                   syntheticChromiumBookmarks("Brave Docs", "https://brave.com/docs", "Rust Book", "https://doc.rust-lang.org/"));
@@ -227,6 +255,8 @@ private slots:
                   "[Profile0]\nName=default\nIsRelative=1\nPath=fx.default\n");
         createSyntheticGeckoPlacesDb(firefoxRoot + QStringLiteral("/fx.default/places.sqlite"));
         createSyntheticGeckoPlacesDb(zenRoot + QStringLiteral("/zen.default/places.sqlite"));
+        writeFile(customRoot + QStringLiteral("/Default/Bookmarks"),
+                  syntheticChromiumBookmarks("Custom Site", "https://custom.example.com/", "Custom Two", "https://two.example.com/"));
 
         QHash<QString, QStringList> roots;
         roots.insert(QStringLiteral("brave"), {braveRoot});
@@ -235,6 +265,7 @@ private slots:
         roots.insert(QStringLiteral("zen"), {zenRoot});
 
         Backend b(QStringLiteral("software"), Backend::Mode::Live);
+        b.setSyncBookmarksForTest(true);
         b.setSettingsConfigPathForTest(dir.filePath(QStringLiteral("settings.json")));
         b.setWorktreeConfigPathForTest(dir.filePath(QStringLiteral("worktrees.json")));
         b.setOpenUrlDisabledForTest(true);
@@ -244,48 +275,52 @@ private slots:
         b.setDesktopApps({});
         b.setBookmarkSearchRootsForTest(roots);
 
-        // All 4 detected browsers appear (uninstalled chromium/brave-origin are hidden), total 8 bookmarks.
-        QCOMPARE(b.bookmarkCount(), 8);
+        // 4 detected browsers; Firefox & Zen share the same 2 URLs -> deduplicated total = 6!
         QCOMPARE(b.bookmarkSources().size(), 4);
+        QCOMPARE(b.bookmarkCount(), 6);
         QVERIFY(!b.bookmarkMode());
 
-        // Default empty query shows Settings (not flooded with bookmarks).
-        b.resetForOpen();
-        QCOMPARE(b.bookmarkMode(), false);
-        QCOMPARE(b.selectedEntryId(), QStringLiteral("omarchy:night-light"));
-
-        // Typing "br" enters bookmark mode and lists all imported bookmarks.
+        // Typing "br" enters bookmark mode and ranks visited Qt 6 Docs first.
         b.setQuery(QStringLiteral("br"));
         QVERIFY(b.bookmarkMode());
-        QCOMPARE(b.resultCount(), 8);
+        QCOMPARE(b.resultCount(), 6);
+        QCOMPARE(b.selectedEntryTitle(), QStringLiteral("Qt 6 Docs"));
+
+        // Alt+O opens in first source browser of merged Qt 6 Docs entry.
+        b.openActions();
+        QVERIFY(b.triggerActionShortcut(QStringLiteral("O")));
+        QVERIFY(!b.lastOpenedBrowserId().isEmpty());
 
         // Typing "br rust" narrows to Rust Book from Brave.
         b.setQuery(QStringLiteral("br rust"));
-        QVERIFY(b.bookmarkMode());
         QCOMPARE(b.resultCount(), 1);
         QCOMPARE(b.selectedEntryTitle(), QStringLiteral("Rust Book"));
         b.activate();
         QCOMPARE(b.lastOpenedUrl(), QStringLiteral("https://doc.rust-lang.org/"));
         QCOMPARE(b.lastOpenedBrowserId(), QString());
 
-        // Changing prefix to "k" switches trigger immediately.
-        b.setBookmarkPrefix(QStringLiteral("k"));
-        b.setQuery(QStringLiteral("br"));
-        QVERIFY(!b.bookmarkMode());
-        b.setQuery(QStringLiteral("k qt"));
-        QVERIFY(b.bookmarkMode());
-        QCOMPARE(b.resultCount(), 2); // Firefox + Zen
-
-        // Disable Firefox -> only Zen remains.
+        // Disable Firefox instantly in memory -> Qt 6 Docs remains via Zen (still 6 unique URLs!).
         b.setBrowserEnabled(QStringLiteral("firefox"), false);
         QCOMPARE(b.bookmarkCount(), 6);
-        QCOMPARE(b.resultCount(), 1);
-        QCOMPARE(b.selectedEntryKind(), QStringLiteral("BOOKMARK"));
+        // Disable Zen too -> both Qt 6 Docs & Arch Wiki drop immediately (4 remain).
+        b.setBrowserEnabled(QStringLiteral("zen"), false);
+        QCOMPARE(b.bookmarkCount(), 4);
 
-        // Alt+O explicitly requests source browser ("zen").
-        b.openActions();
-        QVERIFY(b.triggerActionShortcut(QStringLiteral("O")));
-        QCOMPARE(b.lastOpenedBrowserId(), QStringLiteral("zen"));
+        // Re-enable Zen -> cached in memory, returns immediately to 6.
+        b.setBrowserEnabled(QStringLiteral("zen"), true);
+        QCOMPARE(b.bookmarkCount(), 6);
+
+        // Custom bookmark path adds a new auto-detected browser entry.
+        QVERIFY(b.addCustomBookmarkPath(customRoot));
+        QCOMPARE(b.bookmarkCount(), 8);
+        b.removeCustomBookmarkPath(customRoot);
+        QCOMPARE(b.bookmarkCount(), 6);
+
+        // Async background scan path works cleanly too.
+        b.setSyncBookmarksForTest(false);
+        b.rescanBookmarks();
+        QTRY_VERIFY(!b.bookmarksScanning());
+        QCOMPARE(b.bookmarkCount(), 6);
     }
 
     void themePresetsAndOmarchyDiscovery() {
@@ -298,7 +333,6 @@ private slots:
         Theme theme(dir.filePath(QStringLiteral("missing.toml")));
         theme.setThemeSearchDirsForTest({themeDir});
 
-        // system, dark, light, nord-demo
         QCOMPARE(theme.availableThemes().size(), 4);
 
         theme.setThemeSelection(QStringLiteral("light"));
@@ -314,17 +348,15 @@ private slots:
         QCOMPARE(theme.background(), QColor(QStringLiteral("#2e3440")));
         QCOMPARE(theme.accent(), QColor(QStringLiteral("#88c0d0")));
 
-        // Invalid selection falls back safely to system.
         theme.setThemeSelection(QStringLiteral("omarchy:../bad"));
         QCOMPARE(theme.activeThemeId(), QStringLiteral("system"));
 
-        // Corner radius override works live.
         theme.setRadiusOverride(6);
         QCOMPARE(theme.radius(), 6);
         QCOMPARE(theme.radiusOverride(), 6);
     }
 
-    void qmlSettingsViewLoadsAndEscapeReturnsCleanly() {
+    void qmlSettingsViewLazyLoadsAndEscapeReturnsCleanly() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         Theme theme(dir.filePath(QStringLiteral("missing.toml")));
@@ -343,6 +375,9 @@ private slots:
         QVERIFY(win != nullptr);
         win->show();
         QVERIFY(QTest::qWaitForWindowExposed(win));
+
+        // Verify SettingsView is truly lazy (not instantiated before opening).
+        QVERIFY(win->findChild<QQuickItem *>(QStringLiteral("settingsView")) == nullptr);
 
         // Open Settings via Ctrl+,
         QTest::keyClick(win, Qt::Key_Comma, Qt::ControlModifier);

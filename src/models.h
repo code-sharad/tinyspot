@@ -15,8 +15,8 @@ struct ItemAction {
 
 struct Entry {
     QString id;
-    QString kind;          // WORKTREE, WINDOW, TERMINAL, APP, OMARCHY, FILE, LAUNCHER
-    QString badge;         // WT, WIN, TERM, APP, SYS, FILE, CFG
+    QString kind;          // WORKTREE, WINDOW, TERMINAL, APP, BOOKMARK, OMARCHY, FILE, LAUNCHER
+    QString badge;         // WT, WIN, TERM, APP, BM, SYS, FILE, CFG
     QString title;
     QString subtitle;
     QString verb;          // Focus, Launch, Open, Toggle, Switch
@@ -31,7 +31,7 @@ struct Entry {
     QVector<ItemAction> actions;
     QString iconUrl = {};  // resolved file:// app icon URL when available
     QString url = {};      // validated http/https URL when bookmark-backed
-    QString browserId = {}; // source browser id when bookmark-backed
+    QString browserId = {}; // primary source browser id when bookmark-backed
 };
 
 struct DesktopApp {
@@ -86,22 +86,32 @@ struct NightLightState {
 };
 
 struct BookmarkEntry {
-    QString id;          // stable id: "bookmark:<browserId>:<hash>"
-    QString browserId;   // "brave", "chrome", "chromium", "firefox", "zen"
-    QString browserName; // "Brave", "Chrome", "Chromium", "Firefox", "Zen"
+    QString id;             // stable id: "bookmark:<hash>"
+    QString canonicalUrl;   // normalized URL used for cross-browser deduplication
+    QString browserId;      // primary source browser id
+    QString browserName;    // primary source browser short name
+    QStringList browserIds;   // all source browser ids containing this bookmark
+    QStringList browserNames; // all source browser short names
     QString title;
     QString url;
-    QString displayUrl;  // host + path without scheme for clean row rendering
-    QString folder;      // e.g. "Bookmarks bar / Dev"
+    QString displayUrl;     // host + path without scheme for clean row rendering
+    QString folder;         // e.g. "Bookmarks bar / Dev"
+    QString iconUrl;        // resolved file:// icon URL of primary source browser
+    int visitCount = 0;     // Gecko visit_count when available
+    qint64 lastActiveUs = 0; // Unix epoch microseconds (max of last_visit_date / date_added)
 };
 
 struct BrowserBookmarkSource {
-    QString id;           // "brave", "brave-origin", "chrome", "chromium", "firefox", "zen"
-    QString displayName;  // "Brave Browser", "Brave Origin", "Google Chrome", ...
-    QString shortName;    // "Brave", "Brave Origin", "Chrome", ...
+    QString id;           // e.g. "brave", "brave-origin", "zen", "chromium:thorium"
+    QString family;       // "chromium" or "gecko"
+    QString displayName;  // "Brave Browser", "Brave Origin", "Zen Browser", ...
+    QString shortName;    // "Brave", "Brave Origin", "Zen", ...
+    QString iconUrl;      // resolved file:// browser icon URL from XDG DesktopApps
+    QString desktopId;    // matched DesktopApp id if available
+    QString executable;   // matched allowlisted/verified browser binary if available
     bool installed = false; // executable or profile dir present on the OS
     bool detected = false;  // at least one bookmarks file found
-    bool enabled = false;
+    bool enabled = true;    // opt-out: enabled unless listed in disabledBrowsers
     int profileCount = 0;
     int bookmarkCount = 0;
     QString lastError;
