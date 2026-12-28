@@ -168,7 +168,7 @@ private slots:
                  "result scroll thumb must not spill into the footer strip");
         QVERIFY(scrollThumb->y() >= resultList->y() + 6.0 - 0.01);
         resultList->setProperty("contentY", 0.0);
-        // Touchpad pixelDelta is scaled by WheelScroll (3.0x to offset Hyprland's 0.4 default),
+        // Touchpad pixelDelta is scaled by WheelScroll (2.5x to offset Hyprland's 0.4 default),
         // and dragging resultScrollThumb downward must scroll down (never inverted).
         const qreal resultOriginY = resultList->property("originY").toReal();
         resultList->setProperty("contentY", resultOriginY);
@@ -186,8 +186,8 @@ private slots:
             QCoreApplication::sendEvent(win, &ev);
         };
         sendWheel(listCenter, QPoint(0, -20), QPoint(0, -120));
-        QTRY_VERIFY2(qAbs((resultList->property("contentY").toReal() - resultOriginY) - 60.0) < 1.0,
-                     "touchpad pixelDelta should scale by 3x on resultList");
+        QTRY_VERIFY2(qAbs((resultList->property("contentY").toReal() - resultOriginY) - 50.0) < 1.0,
+                     "touchpad pixelDelta should scale by 2.5x on resultList");
         const qreal afterWheelY = resultList->property("contentY").toReal();
         sendWheel(listCenter, QPoint(0, 0), QPoint(0, -120));
         QTRY_VERIFY2(qAbs((resultList->property("contentY").toReal() - afterWheelY) - 108.0) < 1.0,
@@ -256,11 +256,11 @@ private slots:
         QTRY_VERIFY(qAbs(paneScroll->property("contentY").toReal()) < 0.5);
         const QPointF paneCenter = paneScroll->mapToScene(QPointF(paneScroll->width() / 2.0, paneScroll->height() / 2.0));
         sendWheel(paneCenter, QPoint(0, -20), QPoint(0, -120));
-        QTRY_VERIFY2(qAbs(paneScroll->property("contentY").toReal() - 60.0) < 1.0,
-                     "touchpad pixelDelta should scale by 3x in Settings");
+        QTRY_VERIFY2(qAbs(paneScroll->property("contentY").toReal() - 50.0) < 1.0,
+                     "touchpad pixelDelta should scale by 2.5x in Settings");
         sendWheel(paneCenter, QPoint(0, 10), QPoint(0, 60));
-        QTRY_VERIFY2(qAbs(paneScroll->property("contentY").toReal() - 30.0) < 1.0,
-                     "reverse touchpad pixelDelta should scale by 3x in Settings");
+        QTRY_VERIFY2(qAbs(paneScroll->property("contentY").toReal() - 25.0) < 1.0,
+                     "reverse touchpad pixelDelta should scale by 2.5x in Settings");
         paneScroll->setProperty("contentY", 0.0);
         settingsView->setProperty("activeTab", 0);
 

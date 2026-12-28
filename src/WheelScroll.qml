@@ -3,14 +3,14 @@ import QtQuick
 // Touchpad and mouse-wheel scrolling helper for Flickable/ListView/GridView.
 // Omarchy's Hyprland default sets input:touchpad:scroll_factor = 0.4, so
 // layer-shell surfaces receive touchpad pixelDelta at 40% without the
-// per-window scroll_touchpad boost terminals get. Scaling pixelDelta by 3.0
-// matches Omarchy's own shell layers (effective ~1.2×) and keeps mouse-wheel
+// per-window scroll_touchpad boost terminals get. Scaling pixelDelta by 2.5
+// restores an exact 1.0× effective rate (0.4 × 2.5) and keeps mouse-wheel
 // angleDelta scrolling responsive across every scrollable surface.
 WheelHandler {
     id: wheelScroll
 
     required property Flickable flickable
-    property real touchpadFactor: 3.0
+    property real touchpadFactor: 2.5
     property real wheelStep: 108
 
     acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
