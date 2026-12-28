@@ -283,6 +283,13 @@ bool WorktreeStore::upsertWorktree(const QString &path,
         return false;
     }
 
+    const QFileInfo info(canon);
+    if (!info.exists() || !info.isDir()) {
+        if (errorOut)
+            *errorOut = QStringLiteral("Worktree path must be an existing directory: %1").arg(canon);
+        return false;
+    }
+
     QString effectiveName = name.trimmed();
     if (effectiveName.isEmpty())
         effectiveName = QFileInfo(canon).fileName();
@@ -419,6 +426,10 @@ QStringList WorktreeStore::pruneStaleLinks(const QVector<HyprlandWindow> &liveWi
 void WorktreeStore::refreshBranches() {
     for (WorktreeEntry &entry : m_entries)
         entry.branch = detectGitBranch(entry.canonicalPath);
+}
+
+void WorktreeStore::restoreEntries(const QVector<WorktreeEntry> &entries) {
+    m_entries = entries;
 }
 
 void WorktreeStore::setEntriesForTest(const QVector<WorktreeEntry> &entries) {

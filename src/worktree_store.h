@@ -38,6 +38,7 @@ public:
     // Returns human-readable descriptions of pruned stale associations.
     QStringList pruneStaleLinks(const QVector<HyprlandWindow> &liveWindows);
     void refreshBranches();
+    void restoreEntries(const QVector<WorktreeEntry> &entries);
     void setEntriesForTest(const QVector<WorktreeEntry> &entries);
 
 private:

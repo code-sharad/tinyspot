@@ -725,16 +725,27 @@ QString BookmarksImporter::normalizeCanonicalUrl(const QString &url) {
 }
 
 QString BookmarksImporter::formatDisplayUrl(const QString &url) {
-    const QUrl parsed(url.trimmed());
-    if (!parsed.isValid())
-        return url;
+    const QString trimmed = url.trimmed();
+    const QUrl parsed(trimmed);
+    if (!parsed.isValid()) {
+        return trimmed.size() > 96 ? (trimmed.left(93) + QStringLiteral("...")) : trimmed;
+    }
+    const QString scheme = parsed.scheme().toLower();
     QString host = parsed.host();
     if (host.startsWith(QLatin1String("www.")))
         host = host.mid(4);
     QString path = parsed.path();
     if (path == QLatin1String("/"))
         path.clear();
-    QString out = host + path;
+    QString out = host;
+    const int port = parsed.port();
+    const bool isDefaultPort = (scheme == QLatin1String("http") && port == 80) ||
+                               (scheme == QLatin1String("https") && port == 443);
+    if (port > 0 && !isDefaultPort)
+        out += QLatin1Char(':') + QString::number(port);
+    out += path;
+    if (parsed.hasQuery())
+        out += QLatin1Char('?') + parsed.query();
     if (out.size() > 96)
         out = out.left(93) + QStringLiteral("...");
     return out;

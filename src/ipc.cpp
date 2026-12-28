@@ -57,7 +57,19 @@ bool IpcServer::start(QString *errorOut) {
 void IpcServer::onNewConnection() {
     constexpr qint64 kMaxMessageBytes = 4096;
     while (QLocalSocket *sock = m_server.nextPendingConnection()) {
-        connect(sock, &QLocalSocket::readyRead, sock, [this, sock]() {
+        auto dispatchLine = [this, sock](const QByteArray &rawLine) {
+            if (sock->property("handled").toBool())
+                return;
+            sock->setProperty("handled", true);
+            const QString cmd = QString::fromUtf8(rawLine.trimmed());
+            const QString reply = m_handler ? m_handler(cmd) : QStringLiteral("error no_handler");
+            sock->write(reply.toUtf8());
+            sock->write("\n");
+            sock->flush();
+            sock->disconnectFromServer();
+        };
+
+        connect(sock, &QLocalSocket::readyRead, sock, [sock, dispatchLine]() {
             if (sock->property("handled").toBool())
                 return;
             QByteArray buf = sock->property("buf").toByteArray();
@@ -70,14 +82,20 @@ void IpcServer::onNewConnection() {
                 return;
             }
             const qsizetype nl = buf.indexOf('\n');
-            const QByteArray line = (nl >= 0 ? buf.left(nl) : buf).trimmed();
-            sock->setProperty("handled", true);
-            const QString cmd = QString::fromUtf8(line);
-            const QString reply = m_handler ? m_handler(cmd) : QStringLiteral("error no_handler");
-            sock->write(reply.toUtf8());
-            sock->write("\n");
-            sock->flush();
-            sock->disconnectFromServer();
+            if (nl < 0) {
+                sock->setProperty("buf", buf);
+                return;
+            }
+            dispatchLine(buf.left(nl));
+        });
+        connect(sock, &QLocalSocket::readChannelFinished, sock, [sock, dispatchLine]() {
+            if (sock->property("handled").toBool())
+                return;
+            const QByteArray buf = sock->property("buf").toByteArray();
+            if (!buf.trimmed().isEmpty())
+                dispatchLine(buf);
+            else
+                sock->disconnectFromServer();
         });
         connect(sock, &QLocalSocket::disconnected, sock, &QObject::deleteLater);
     }
@@ -103,7 +121,18 @@ int IpcServer::sendCommand(const QString &socketPath, const QString &cmd) {
         if (reply.contains('\n'))
             break;
     }
-    if (!reply.isEmpty())
-        QTextStream(stdout) << QString::fromUtf8(reply);
+    if (reply.isEmpty()) {
+        QTextStream(stderr) << "error: empty reply from launcher socket at " << socketPath << '\n';
+        return 1;
+    }
+    const QString replyText = QString::fromUtf8(reply);
+    QTextStream(stdout) << replyText;
+    const qsizetype nl = replyText.indexOf(QLatin1Char('\n'));
+    const QString firstLine = (nl >= 0 ? replyText.left(nl) : replyText).trimmed();
+    if (firstLine == QLatin1String("error") ||
+        firstLine.startsWith(QLatin1String("error ")) ||
+        firstLine.startsWith(QLatin1String("error:"))) {
+        return 1;
+    }
     return 0;
 }

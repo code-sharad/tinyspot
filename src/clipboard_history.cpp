@@ -17,25 +17,31 @@ QString ClipboardHistory::defaultHistoryPath() {
 }
 
 QString ClipboardHistory::makePreview(const QString &text, int maxLen) {
+    if (maxLen <= 0)
+        return {};
     QString out;
     out.reserve(qMin(static_cast<int>(text.size()), maxLen + 4));
-    bool prevSpace = false;
+    bool pendingSpace = false;
     for (QChar ch : text) {
         if (ch == QLatin1Char('\n') || ch == QLatin1Char('\r') || ch == QLatin1Char('\t') || ch.isSpace()) {
-            if (!out.isEmpty() && !prevSpace) {
-                out.append(QLatin1Char(' '));
-                prevSpace = true;
-            }
+            if (!out.isEmpty())
+                pendingSpace = true;
         } else if (ch.unicode() >= 32) {
+            if (pendingSpace) {
+                if (out.size() + 1 >= maxLen) {
+                    out.append(QChar(0x2026)); // …
+                    return out;
+                }
+                out.append(QLatin1Char(' '));
+                pendingSpace = false;
+            } else if (out.size() >= maxLen) {
+                out.append(QChar(0x2026)); // …
+                return out;
+            }
             out.append(ch);
-            prevSpace = false;
-        }
-        if (out.size() >= maxLen) {
-            out.append(QChar(0x2026)); // …
-            break;
         }
     }
-    return out.trimmed();
+    return out;
 }
 
 bool ClipboardHistory::parseJson(const QByteArray &json,

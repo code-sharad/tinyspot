@@ -1,18 +1,23 @@
 #include "backend.h"
+#include "bookmarks.h"
 #include "calculator.h"
 #include "clipboard_history.h"
 #include "emoji_catalog.h"
 #include "file_index.h"
 #include "google_search.h"
+#include "ipc.h"
 #include "omarchy_controls.h"
 #include "settings_store.h"
 #include "theme.h"
 #include "usage_store.h"
+#include "worktree_store.h"
 
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QHostAddress>
+#include <QLocalSocket>
+#include <QSignalSpy>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
@@ -20,7 +25,9 @@
 #include <QUrlQuery>
 #include <QtTest>
 #include <atomic>
+#include <chrono>
 #include <cmath>
+#include <future>
 
 class FeaturesTests : public QObject {
     Q_OBJECT
@@ -100,6 +107,49 @@ private slots:
 
         r = Calculator::evaluate(QStringLiteral("= 2^99999"));
         QVERIFY(r.valid && r.isError);
+
+        // Strict thousands grouping & function argument commas.
+        r = Calculator::evaluate(QStringLiteral("1,234.5 + 1"));
+        QVERIFY(r.valid && !r.isError);
+        QCOMPARE(r.formatted, QStringLiteral("1235.5"));
+
+        r = Calculator::evaluate(QStringLiteral("1_000 + 1"));
+        QVERIFY(r.valid && !r.isError);
+        QCOMPARE(r.formatted, QStringLiteral("1001"));
+
+        r = Calculator::evaluate(QStringLiteral("max(2,8,5)"));
+        QVERIFY(r.valid && !r.isError);
+        QCOMPARE(r.formatted, QStringLiteral("8"));
+
+        r = Calculator::evaluate(QStringLiteral("1,000 km to m"));
+        QVERIFY(r.valid && !r.isError);
+        QCOMPARE(r.formatted, QStringLiteral("1000000 m"));
+
+        r = Calculator::evaluate(QStringLiteral("1,234.5 m to cm"));
+        QVERIFY(r.valid && !r.isError);
+        QCOMPARE(r.formatted, QStringLiteral("123450 cm"));
+
+        QVERIFY(!Calculator::evaluate(QStringLiteral("1,23 + 1")).valid);
+        QVERIFY(!Calculator::evaluate(QStringLiteral("1,5 + 1")).valid);
+        QVERIFY(!Calculator::evaluate(QStringLiteral("1,5")).valid);
+        QVERIFY(!Calculator::evaluate(QStringLiteral("1,00,0 + 1")).valid);
+        QVERIFY(!Calculator::evaluate(QStringLiteral("1_2 + 1")).valid);
+        QVERIFY(!Calculator::evaluate(QStringLiteral("1,2345 + 1")).valid);
+        QVERIFY(!Calculator::evaluate(QStringLiteral("1000,000 + 1")).valid);
+        QVERIFY(!Calculator::evaluate(QStringLiteral("1,000_000 + 1")).valid);
+        QVERIFY(!Calculator::evaluate(QStringLiteral("1,5 km to m")).valid);
+        QVERIFY(!Calculator::evaluate(QStringLiteral("1,23 kg to g")).valid);
+
+        r = Calculator::evaluate(QStringLiteral("= 1,5"));
+        QVERIFY(r.valid && r.isError);
+
+        // Bare "e" stays non-calc to avoid hijacking single-letter launcher searches.
+        QVERIFY(!Calculator::evaluate(QStringLiteral("e")).valid);
+        r = Calculator::evaluate(QStringLiteral("= e"));
+        QVERIFY(r.valid && !r.isError);
+        QCOMPARE(r.formatted, QStringLiteral("2.71828182846"));
+        r = Calculator::evaluate(QStringLiteral("2 * e"));
+        QVERIFY(r.valid && !r.isError);
     }
 
     void usageStorePrivacyDecayAndPersistence() {
@@ -713,6 +763,228 @@ private slots:
         QFile::remove(linkPath);
         QVERIFY(QFile::link(themeB, linkPath));
         QTRY_COMPARE_WITH_TIMEOUT(theme.background().name(), QStringLiteral("#332211"), 2000);
+    }
+
+    void googleSuggestionsRetryAfterFailure() {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+
+        QByteArray mode = "500";
+        int requestCount = 0;
+        connect(&server, &QTcpServer::newConnection, &server, [&]() {
+            while (QTcpSocket *sock = server.nextPendingConnection()) {
+                ++requestCount;
+                connect(sock, &QTcpSocket::readyRead, sock, [sock, &mode]() {
+                    sock->readAll();
+                    QByteArray resp;
+                    if (mode == "500") {
+                        resp = "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                    } else if (mode == "badjson") {
+                        const QByteArray body = "not json";
+                        resp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+                               + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body;
+                    } else if (mode == "empty") {
+                        const QByteArray body = R"(["retry",[]])";
+                        resp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+                               + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body;
+                    } else {
+                        const QByteArray body = R"(["retry",["retry one","retry two"]])";
+                        resp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+                               + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body;
+                    }
+                    sock->write(resp);
+                    sock->flush();
+                    sock->disconnectFromHost();
+                });
+                connect(sock, &QTcpSocket::disconnected, sock, &QObject::deleteLater);
+            }
+        });
+
+        const QUrl endpoint(QStringLiteral("http://127.0.0.1:%1/complete/search").arg(server.serverPort()));
+
+        // Client-level signal behavior: error and bad JSON emit suggestionsFailed; valid empty does not.
+        GoogleSearchClient client;
+        client.setEndpointForTest(endpoint, 0);
+        QSignalSpy readySpy(&client, &GoogleSearchClient::suggestionsReady);
+        QSignalSpy failSpy(&client, &GoogleSearchClient::suggestionsFailed);
+
+        client.request(QStringLiteral("retry"));
+        QTRY_COMPARE_WITH_TIMEOUT(failSpy.count(), 1, 2000);
+        mode = "badjson";
+        client.request(QStringLiteral("retry"));
+        QTRY_COMPARE_WITH_TIMEOUT(failSpy.count(), 2, 2000);
+        mode = "empty";
+        const int reqBeforeEmpty = requestCount;
+        client.request(QStringLiteral("retry"));
+        QTRY_COMPARE_WITH_TIMEOUT(requestCount, reqBeforeEmpty + 1, 2000);
+        QTest::qWait(100);
+        QCOMPARE(failSpy.count(), 2);
+        QCOMPARE(readySpy.count(), 0);
+
+        // Backend-level retry: 500 clears query key so a subsequent recompute/reopen retries.
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        Backend backend(QStringLiteral("software"), Backend::Mode::Live);
+        backend.setLaunchDisabledForTest(true);
+        backend.setSyncBookmarksForTest(true);
+        backend.setSettingsConfigPathForTest(dir.filePath(QStringLiteral("settings.json")));
+        backend.setWorktreeConfigPathForTest(dir.filePath(QStringLiteral("worktrees.json")));
+        backend.setUsageStatePathForTest(dir.filePath(QStringLiteral("usage.json")));
+        backend.setGoogleSuggestEndpointForTest(endpoint, 0);
+        backend.setGoogleSearchEnabled(true);
+        backend.setGoogleSuggestionsEnabled(true);
+        backend.setClearQueryOnOpen(false);
+
+        mode = "500";
+        const int beforeBackend500 = requestCount;
+        backend.setQuery(QStringLiteral("gg retry"));
+        QTRY_COMPARE_WITH_TIMEOUT(requestCount, beforeBackend500 + 1, 2000);
+        QTest::qWait(100);
+
+        // Retry with same query now succeeds after prior 500.
+        mode = "ok";
+        backend.resetForOpen();
+        QTRY_COMPARE_WITH_TIMEOUT(backend.resultCount(), 3, 2000);
+        QCOMPARE(requestCount, beforeBackend500 + 2);
+    }
+
+    void ipcFramingAndExitCodes() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString sockPath = dir.filePath(QStringLiteral("launcher.sock"));
+
+        QStringList received;
+        IpcServer server(sockPath, [&](const QString &cmd) -> QString {
+            received.append(cmd);
+            if (cmd == QLatin1String("fail"))
+                return QStringLiteral("error usage fail");
+            if (cmd == QLatin1String("silent"))
+                return {};
+            return QStringLiteral("ok:%1").arg(cmd);
+        });
+        QString err;
+        QVERIFY(server.start(&err));
+
+        auto runSend = [&](const QString &cmd) -> int {
+            auto fut = std::async(std::launch::async, [sockPath, cmd]() {
+                return IpcServer::sendCommand(sockPath, cmd);
+            });
+            QElapsedTimer timer;
+            timer.start();
+            while (fut.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready &&
+                   timer.elapsed() < 3000) {
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+            }
+            return fut.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready
+                       ? fut.get()
+                       : -1;
+        };
+
+        QCOMPARE(runSend(QStringLiteral("fail")), 1);
+        QCOMPARE(runSend(QStringLiteral("okcmd")), 0);
+
+        // Fragmented write must wait for newline before dispatching.
+        QLocalSocket cli;
+        cli.connectToServer(sockPath);
+        QVERIFY(cli.waitForConnected(500));
+        cli.write("tog");
+        cli.flush();
+        QTest::qWait(50);
+        cli.write("gle\n");
+        cli.flush();
+        QTRY_COMPARE_WITH_TIMEOUT(received.last(), QStringLiteral("toggle"), 1000);
+        QTRY_VERIFY_WITH_TIMEOUT(cli.waitForReadyRead(100) || cli.bytesAvailable() > 0, 1000);
+        QCOMPARE(QString::fromUtf8(cli.readAll()).trimmed(), QStringLiteral("ok:toggle"));
+
+        // Write without trailing newline dispatches on EOF.
+        QLocalSocket eofCli;
+        eofCli.connectToServer(sockPath);
+        QVERIFY(eofCli.waitForConnected(500));
+        eofCli.write("ping");
+        eofCli.flush();
+        eofCli.disconnectFromServer();
+        QTRY_COMPARE_WITH_TIMEOUT(received.last(), QStringLiteral("ping"), 1000);
+    }
+
+    void bookmarkDisplayUrlPreservesPortAndQuery() {
+        QCOMPARE(BookmarksImporter::formatDisplayUrl(QStringLiteral("http://localhost:3000/docs?x=1")),
+                 QStringLiteral("localhost:3000/docs?x=1"));
+        QCOMPARE(BookmarksImporter::formatDisplayUrl(QStringLiteral("http://localhost:8080/docs?x=2")),
+                 QStringLiteral("localhost:8080/docs?x=2"));
+        QCOMPARE(BookmarksImporter::formatDisplayUrl(QStringLiteral("http://example.com:80/a")),
+                 QStringLiteral("example.com/a"));
+        QCOMPARE(BookmarksImporter::formatDisplayUrl(QStringLiteral("https://example.com:443/b")),
+                 QStringLiteral("example.com/b"));
+        QCOMPARE(BookmarksImporter::formatDisplayUrl(QStringLiteral("http://example.com:443/a")),
+                 QStringLiteral("example.com:443/a"));
+        QCOMPARE(BookmarksImporter::formatDisplayUrl(QStringLiteral("https://www.example.com/search?q=qt")),
+                 QStringLiteral("example.com/search?q=qt"));
+    }
+
+    void worktreeValidationAndPersistenceErrors() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString regFile = dir.filePath(QStringLiteral("file.txt"));
+        {
+            QFile f(regFile);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("x");
+        }
+        const QString missingDir = dir.filePath(QStringLiteral("does-not-exist"));
+        const QString validDir = dir.filePath(QStringLiteral("repo"));
+        QVERIFY(QDir().mkpath(validDir));
+
+        WorktreeStore store(dir.filePath(QStringLiteral("worktrees.json")));
+        QString err;
+        QVERIFY(!store.upsertWorktree(missingDir, QStringLiteral("Missing"), {}, &err));
+        QVERIFY(!err.isEmpty());
+        err.clear();
+        QVERIFY(!store.upsertWorktree(regFile, QStringLiteral("File"), {}, &err));
+        QVERIFY(!err.isEmpty());
+        QVERIFY(store.entries().isEmpty());
+
+        // Sample mode must not persist to disk.
+        const QString sampleWtCfg = dir.filePath(QStringLiteral("sample-wt.json"));
+        Backend sampleBackend(QStringLiteral("software"), Backend::Mode::Sample);
+        sampleBackend.setWorktreeConfigPathForTest(sampleWtCfg);
+        QVERIFY(sampleBackend.registerWorktree(validDir, QStringLiteral("Repo"), &err));
+        QVERIFY(!QFileInfo::exists(sampleWtCfg));
+
+        // Live mode must fail and avoid mutating in-memory state when save() fails.
+        Backend liveBackend(QStringLiteral("software"), Backend::Mode::Live);
+        liveBackend.setLaunchDisabledForTest(true);
+        liveBackend.setSyncBookmarksForTest(true);
+        liveBackend.setSettingsConfigPathForTest(regFile + QStringLiteral("/settings.json"));
+        liveBackend.setWorktreeConfigPathForTest(regFile + QStringLiteral("/worktrees.json"));
+        liveBackend.setUsageStatePathForTest(dir.filePath(QStringLiteral("usage.json")));
+        err.clear();
+        QVERIFY(!liveBackend.registerWorktree(validDir, QStringLiteral("Repo"), &err));
+        QVERIFY(!err.isEmpty());
+
+        // Failed settings save surfaces an error banner.
+        liveBackend.setBookmarksEnabled(false);
+        QVERIFY(!liveBackend.statusBanner().isEmpty());
+    }
+
+    void clipboardPreviewBoundary() {
+        const QString s119(119, QLatin1Char('a'));
+        const QString s119sp = s119 + QStringLiteral("   b");
+        const QString s120(120, QLatin1Char('a'));
+        const QString s120ws = s120 + QStringLiteral("   \n\t  ");
+        const QString s121(121, QLatin1Char('a'));
+
+        QCOMPARE(ClipboardHistory::makePreview(s119, 120), s119);
+        QCOMPARE(ClipboardHistory::makePreview(s120, 120), s120);
+        QCOMPARE(ClipboardHistory::makePreview(s120ws, 120), s120);
+
+        const QString p119sp = ClipboardHistory::makePreview(s119sp, 120);
+        QCOMPARE(p119sp.size(), 120);
+        QVERIFY(p119sp.endsWith(QChar(0x2026)));
+        QVERIFY(!p119sp.endsWith(QStringLiteral(" \u2026")));
+
+        const QString p121 = ClipboardHistory::makePreview(s121, 120);
+        QCOMPARE(p121.size(), 121);
+        QVERIFY(p121.endsWith(QChar(0x2026)));
     }
 };
 

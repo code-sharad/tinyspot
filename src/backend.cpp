@@ -102,6 +102,11 @@ Backend::Backend(const QString &backendName, Mode mode, QObject *parent)
         m_googleSuggestions = suggestions;
         recomputeFilter(true);
     });
+    connect(m_googleClient, &GoogleSearchClient::suggestionsFailed, this,
+            [this](const QString &query) {
+        if (query == m_googleSuggestionsQuery)
+            m_googleSuggestionsQuery.clear();
+    });
 
     if (m_mode == Mode::Sample) {
         m_usage->setAutoSaveEnabled(false);
@@ -979,8 +984,11 @@ void Backend::recordUsageIfEligible(const Entry &entry) {
 }
 
 void Backend::saveAndNotifySettings(bool rebuild, bool rescan) {
-    if (m_mode == Mode::Live && m_settings)
-        m_settings->save();
+    if (m_mode == Mode::Live && m_settings) {
+        QString saveErr;
+        if (!m_settings->save(&saveErr))
+            setStatusBanner(saveErr.isEmpty() ? QStringLiteral("Failed to save settings") : saveErr);
+    }
     if (rescan && m_mode == Mode::Live)
         rescanBookmarks();
     if (rebuild) {
@@ -998,8 +1006,11 @@ void Backend::setBookmarksEnabled(bool on) {
     if (!m_settings || m_settings->settings().bookmarksEnabled == on)
         return;
     m_settings->settings().bookmarksEnabled = on;
-    if (m_mode == Mode::Live)
-        m_settings->save();
+    if (m_mode == Mode::Live) {
+        QString saveErr;
+        if (!m_settings->save(&saveErr))
+            setStatusBanner(saveErr.isEmpty() ? QStringLiteral("Failed to save settings") : saveErr);
+    }
     if (!on) {
         rebuildMergedBookmarksFromMemory();
         emit settingsChanged();
@@ -1049,8 +1060,11 @@ void Backend::setThemeId(const QString &id) {
     copy.themeId = id;
     m_settings->setSettings(copy);
     const QString effective = m_settings->settings().themeId;
-    if (m_mode == Mode::Live)
-        m_settings->save();
+    if (m_mode == Mode::Live) {
+        QString saveErr;
+        if (!m_settings->save(&saveErr))
+            setStatusBanner(saveErr.isEmpty() ? QStringLiteral("Failed to save settings") : saveErr);
+    }
     emit settingsChanged();
     emit themeSettingChanged(effective);
 }
@@ -1062,8 +1076,11 @@ void Backend::setCornerRadiusOverride(int r) {
     if (m_settings->settings().cornerRadiusOverride == norm)
         return;
     m_settings->settings().cornerRadiusOverride = norm;
-    if (m_mode == Mode::Live)
-        m_settings->save();
+    if (m_mode == Mode::Live) {
+        QString saveErr;
+        if (!m_settings->save(&saveErr))
+            setStatusBanner(saveErr.isEmpty() ? QStringLiteral("Failed to save settings") : saveErr);
+    }
     emit settingsChanged();
     emit cornerRadiusSettingChanged(norm);
 }
@@ -1132,8 +1149,11 @@ void Backend::setCloseOnBlur(bool on) {
     if (!m_settings || m_settings->settings().closeOnBlur == on)
         return;
     m_settings->settings().closeOnBlur = on;
-    if (m_mode == Mode::Live)
-        m_settings->save();
+    if (m_mode == Mode::Live) {
+        QString saveErr;
+        if (!m_settings->save(&saveErr))
+            setStatusBanner(saveErr.isEmpty() ? QStringLiteral("Failed to save settings") : saveErr);
+    }
     emit settingsChanged();
     emit closeOnBlurChanged(on);
 }
@@ -1164,8 +1184,11 @@ void Backend::setFileSearchEnabled(bool on) {
     if (!m_settings || m_settings->settings().fileSearchEnabled == on)
         return;
     m_settings->settings().fileSearchEnabled = on;
-    if (m_mode == Mode::Live)
-        m_settings->save();
+    if (m_mode == Mode::Live) {
+        QString saveErr;
+        if (!m_settings->save(&saveErr))
+            setStatusBanner(saveErr.isEmpty() ? QStringLiteral("Failed to save settings") : saveErr);
+    }
     emit settingsChanged();
     if (!on) {
         m_fileScanGen.fetch_add(1, std::memory_order_relaxed);
@@ -1570,7 +1593,9 @@ void Backend::setBrowserEnabled(const QString &browserId, bool enabled) {
         return;
     }
 
-    m_settings->save();
+    QString saveErr;
+    if (!m_settings->save(&saveErr))
+        setStatusBanner(saveErr.isEmpty() ? QStringLiteral("Failed to save settings") : saveErr);
     emit settingsChanged();
 
     // Instant in-memory filter when disabling or when already cached!
@@ -1707,7 +1732,9 @@ void Backend::resetSettings() {
     m_googleSuggestionsQuery.clear();
     m_googleSuggestions.clear();
     if (m_mode == Mode::Live) {
-        m_settings->save();
+        QString saveErr;
+        if (!m_settings->save(&saveErr))
+            setStatusBanner(saveErr.isEmpty() ? QStringLiteral("Failed to save settings") : saveErr);
         m_rawBookmarksByBrowser.clear();
         m_bookmarkCache.clear();
         rescanBookmarks();
@@ -2199,12 +2226,19 @@ void Backend::rebuildEntries(bool preserveSelection) {
 }
 
 bool Backend::registerWorktree(const QString &path, const QString &name, QString *errorOut) {
+    const QVector<WorktreeEntry> prev = m_worktrees->entries();
     if (!m_worktrees->upsertWorktree(path, name, {}, errorOut))
         return false;
-    QString saveErr;
-    m_worktrees->save(&saveErr);
-    if (m_mode == Mode::Live)
+    if (m_mode == Mode::Live) {
+        QString saveErr;
+        if (!m_worktrees->save(&saveErr)) {
+            m_worktrees->restoreEntries(prev);
+            if (errorOut)
+                *errorOut = saveErr.isEmpty() ? QStringLiteral("Failed to save worktree config") : saveErr;
+            return false;
+        }
         rebuildEntries(true);
+    }
     return true;
 }
 
@@ -3746,6 +3780,9 @@ void Backend::resetForOpen() {
         if (m_googleClient)
             m_googleClient->cancel();
         m_googleSuggestions.clear();
+        m_googleSuggestionsQuery.clear();
+    } else if (m_googleSuggestions.isEmpty()) {
+        // Allow retry on reopen when the previous lookup failed or returned nothing.
         m_googleSuggestionsQuery.clear();
     }
     if (m_mode == Mode::Live) {

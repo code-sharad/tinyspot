@@ -40,6 +40,7 @@ public slots:
 
 signals:
     void suggestionsReady(const QString &query, const QStringList &suggestions);
+    void suggestionsFailed(const QString &query);
 
 private slots:
     void dispatch();

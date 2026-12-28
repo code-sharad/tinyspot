@@ -110,6 +110,33 @@ bool tryParseBaseLiteral(EvalState &st, double *out) {
     return true;
 }
 
+bool isValidGroupedInteger(QStringView raw) {
+    if (raw.isEmpty())
+        return false;
+    QChar sep;
+    bool hasSep = false;
+    int groupLen = 0;
+    for (QChar c : raw) {
+        if (c.isDigit()) {
+            ++groupLen;
+            continue;
+        }
+        if (c != QLatin1Char(',') && c != QLatin1Char('_'))
+            return false;
+        if (!hasSep) {
+            if (groupLen < 1 || groupLen > 3)
+                return false;
+            hasSep = true;
+            sep = c;
+        } else {
+            if (c != sep || groupLen != 3)
+                return false;
+        }
+        groupLen = 0;
+    }
+    return !hasSep || groupLen == 3;
+}
+
 double parseNumber(EvalState &st) {
     double baseVal = 0.0;
     if (tryParseBaseLiteral(st, &baseVal))
@@ -121,24 +148,59 @@ double parseNumber(EvalState &st) {
     bool hasDigit = false;
     bool hasDot = false;
 
-    while (st.pos < st.input.size()) {
-        const QChar c = st.input.at(st.pos);
-        if (c.isDigit()) {
-            hasDigit = true;
-            num.append(c);
-            ++st.pos;
-        } else if (c == QLatin1Char('.') && !hasDot) {
-            hasDot = true;
-            num.append(c);
-            ++st.pos;
-        } else if ((c == QLatin1Char(',') || c == QLatin1Char('_')) && hasDigit && !hasDot &&
-                   st.pos + 1 < st.input.size() && st.input.at(st.pos + 1).isDigit()) {
-            // Allow thousands separators inside integer part (e.g. 1,000 or 1_000).
-            ++st.pos;
-        } else {
-            break;
+    // Parse integer part first, accepting ',' or '_' ONLY as strict 3-digit
+    // thousands separators using a single consistent separator character.
+    // This keeps expressions like "1,23 + 1" rejected and "max(2,8,5)" working.
+    qsizetype p = st.pos;
+    while (p < st.input.size() && st.input.at(p).isDigit())
+        ++p;
+    const qsizetype plainIntEnd = p;
+    if (p > st.pos && p < st.input.size() &&
+        (st.input.at(p) == QLatin1Char(',') || st.input.at(p) == QLatin1Char('_'))) {
+        const QChar sep = st.input.at(p);
+        qsizetype g = p;
+        bool validGroups = (plainIntEnd - st.pos) >= 1 && (plainIntEnd - st.pos) <= 3;
+        while (validGroups && g < st.input.size() && st.input.at(g) == sep) {
+            ++g;
+            qsizetype d = 0;
+            while (g + d < st.input.size() && st.input.at(g + d).isDigit())
+                ++d;
+            if (d != 3) {
+                validGroups = false;
+                break;
+            }
+            g += d;
+        }
+        if (validGroups && g > p) {
+            const QStringView rawInt = QStringView(st.input).mid(st.pos, g - st.pos);
+            if (isValidGroupedInteger(rawInt)) {
+                for (QChar ch : rawInt) {
+                    if (ch.isDigit())
+                        num.append(ch);
+                }
+                hasDigit = true;
+                st.pos = g;
+            }
         }
     }
+
+    if (!hasDigit && plainIntEnd > st.pos) {
+        num.append(QStringView(st.input).mid(st.pos, plainIntEnd - st.pos));
+        hasDigit = true;
+        st.pos = plainIntEnd;
+    }
+
+    if (st.pos < st.input.size() && st.input.at(st.pos) == QLatin1Char('.')) {
+        hasDot = true;
+        num.append(QLatin1Char('.'));
+        ++st.pos;
+        while (st.pos < st.input.size() && st.input.at(st.pos).isDigit()) {
+            hasDigit = true;
+            num.append(st.input.at(st.pos));
+            ++st.pos;
+        }
+    }
+    Q_UNUSED(hasDot);
 
     if (!hasDigit) {
         st.pos = start;
@@ -287,6 +349,8 @@ double parsePrimary(EvalState &st) {
             st.hasOperatorOrFunc = true;
             val = kPi;
         } else if (ident == QLatin1String("e")) {
+            // Keep bare "e" from hijacking single-letter launcher searches (score 100000);
+            // use "= e" or an expression like "2*e" or "e + 0".
             val = kE;
         } else if (ident == QLatin1String("tau")) {
             st.hasOperatorOrFunc = true;
@@ -748,38 +812,54 @@ CalcResult Calculator::evaluate(const QString &rawQuery) {
         QRegularExpression::CaseInsensitiveOption);
     if (const auto m = kUnitRe.match(q); m.hasMatch()) {
         QString numStr = m.captured(1);
-        numStr.remove(QLatin1Char(','));
-        numStr.remove(QLatin1Char('_'));
-        bool ok = false;
-        const double amount = numStr.toDouble(&ok);
-        if (ok && std::isfinite(amount)) {
-            const QString fromU = m.captured(2);
-            const QString toU = m.captured(3);
-            double converted = 0.0;
-            QString label;
-            if (tryTempConvert(amount, fromU, toU, &converted, &label)) {
-                CalcResult res;
-                res.valid = true;
-                res.value = converted;
-                res.unitSuffix = label;
-                res.expression = q;
-                res.formatted = QStringLiteral("%1 %2").arg(formatNumber(converted), label);
-                res.detail = QStringLiteral("Temperature · %1").arg(q);
-                return res;
-            }
-            const UnitDef *uf = findUnit(fromU);
-            const UnitDef *ut = findUnit(toU);
-            if (uf && ut && qstrcmp(uf->group, ut->group) == 0) {
-                converted = (amount * uf->toBase) / ut->toBase;
-                if (std::isfinite(converted)) {
+        QStringView unsignedNum(numStr);
+        if (unsignedNum.startsWith(QLatin1Char('+')) || unsignedNum.startsWith(QLatin1Char('-')))
+            unsignedNum = unsignedNum.mid(1);
+        const qsizetype dotPos = unsignedNum.indexOf(QLatin1Char('.'));
+        const qsizetype expPos = unsignedNum.indexOf(QLatin1Char('e'), 0, Qt::CaseInsensitive);
+        qsizetype intEnd = unsignedNum.size();
+        if (dotPos >= 0)
+            intEnd = std::min(intEnd, dotPos);
+        if (expPos >= 0)
+            intEnd = std::min(intEnd, expPos);
+        const QStringView intPart = unsignedNum.left(intEnd);
+        const QStringView fracAndExp = unsignedNum.mid(intEnd);
+        const bool validInt = intPart.isEmpty() || isValidGroupedInteger(intPart);
+        const bool badFracSep = fracAndExp.contains(QLatin1Char(',')) || fracAndExp.contains(QLatin1Char('_'));
+        if (validInt && !badFracSep) {
+            numStr.remove(QLatin1Char(','));
+            numStr.remove(QLatin1Char('_'));
+            bool ok = false;
+            const double amount = numStr.toDouble(&ok);
+            if (ok && std::isfinite(amount)) {
+                const QString fromU = m.captured(2);
+                const QString toU = m.captured(3);
+                double converted = 0.0;
+                QString label;
+                if (tryTempConvert(amount, fromU, toU, &converted, &label)) {
                     CalcResult res;
                     res.valid = true;
                     res.value = converted;
-                    res.unitSuffix = QString::fromLatin1(ut->display);
+                    res.unitSuffix = label;
                     res.expression = q;
-                    res.formatted = QStringLiteral("%1 %2").arg(formatNumber(converted), res.unitSuffix);
-                    res.detail = QStringLiteral("Unit conversion · %1").arg(q);
+                    res.formatted = QStringLiteral("%1 %2").arg(formatNumber(converted), label);
+                    res.detail = QStringLiteral("Temperature · %1").arg(q);
                     return res;
+                }
+                const UnitDef *uf = findUnit(fromU);
+                const UnitDef *ut = findUnit(toU);
+                if (uf && ut && qstrcmp(uf->group, ut->group) == 0) {
+                    converted = (amount * uf->toBase) / ut->toBase;
+                    if (std::isfinite(converted)) {
+                        CalcResult res;
+                        res.valid = true;
+                        res.value = converted;
+                        res.unitSuffix = QString::fromLatin1(ut->display);
+                        res.expression = q;
+                        res.formatted = QStringLiteral("%1 %2").arg(formatNumber(converted), res.unitSuffix);
+                        res.detail = QStringLiteral("Unit conversion · %1").arg(q);
+                        return res;
+                    }
                 }
             }
         }

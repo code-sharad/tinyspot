@@ -16,6 +16,50 @@ QUrl defaultSuggestEndpoint() {
     return QUrl(QStringLiteral("https://suggestqueries.google.com/complete/search"));
 }
 
+QStringList parseSuggestionsImpl(const QByteArray &payload, int maxCount, bool *validOut) {
+    if (validOut)
+        *validOut = false;
+    QStringList out;
+    if (payload.isEmpty() || payload.size() > GoogleSearchClient::kMaxResponseBytes || maxCount <= 0)
+        return out;
+
+    QByteArray trimmed = payload.trimmed();
+    if (!trimmed.startsWith('[')) {
+        const qsizetype firstArray = trimmed.indexOf('[');
+        if (firstArray < 0)
+            return out;
+        trimmed = trimmed.mid(firstArray);
+    }
+
+    QJsonParseError parseError;
+    const QJsonDocument doc = QJsonDocument::fromJson(trimmed, &parseError);
+    if (parseError.error != QJsonParseError::NoError || !doc.isArray())
+        return out;
+
+    const QJsonArray root = doc.array();
+    if (root.size() < 2 || !root.at(1).isArray())
+        return out;
+
+    if (validOut)
+        *validOut = true;
+
+    QSet<QString> seen;
+    for (const QJsonValue &value : root.at(1).toArray()) {
+        if (!value.isString())
+            continue;
+        const QString suggestion = value.toString().simplified();
+        if (suggestion.isEmpty() || suggestion.size() > GoogleSearchClient::kMaxSuggestionChars)
+            continue;
+        if (seen.contains(suggestion))
+            continue;
+        seen.insert(suggestion);
+        out.push_back(suggestion);
+        if (out.size() >= maxCount)
+            break;
+    }
+    return out;
+}
+
 } // namespace
 
 GoogleSearchClient::GoogleSearchClient(QObject *parent)
@@ -53,42 +97,7 @@ QUrl GoogleSearchClient::searchUrl(const QString &query) {
 }
 
 QStringList GoogleSearchClient::parseSuggestions(const QByteArray &payload, int maxCount) {
-    QStringList out;
-    if (payload.isEmpty() || payload.size() > kMaxResponseBytes || maxCount <= 0)
-        return out;
-
-    QByteArray trimmed = payload.trimmed();
-    if (!trimmed.startsWith('[')) {
-        const qsizetype firstArray = trimmed.indexOf('[');
-        if (firstArray < 0)
-            return out;
-        trimmed = trimmed.mid(firstArray);
-    }
-
-    QJsonParseError parseError;
-    const QJsonDocument doc = QJsonDocument::fromJson(trimmed, &parseError);
-    if (parseError.error != QJsonParseError::NoError || !doc.isArray())
-        return out;
-
-    const QJsonArray root = doc.array();
-    if (root.size() < 2 || !root.at(1).isArray())
-        return out;
-
-    QSet<QString> seen;
-    for (const QJsonValue &value : root.at(1).toArray()) {
-        if (!value.isString())
-            continue;
-        const QString suggestion = value.toString().simplified();
-        if (suggestion.isEmpty() || suggestion.size() > kMaxSuggestionChars)
-            continue;
-        if (seen.contains(suggestion))
-            continue;
-        seen.insert(suggestion);
-        out.push_back(suggestion);
-        if (out.size() >= maxCount)
-            break;
-    }
-    return out;
+    return parseSuggestionsImpl(payload, maxCount, nullptr);
 }
 
 void GoogleSearchClient::request(const QString &query) {
@@ -165,10 +174,13 @@ void GoogleSearchClient::onReplyReadyRead() {
         return;
     const QByteArray chunk = m_reply->readAll();
     if (!appendChunk(chunk)) {
+        const QString failedQuery = m_activeQuery;
         abortActive();
         m_activeQuery.clear();
         m_buffer.clear();
         m_pendingQuery.clear();
+        if (!failedQuery.isEmpty())
+            emit suggestionsFailed(failedQuery);
     }
 }
 
@@ -193,10 +205,18 @@ void GoogleSearchClient::onReplyFinished() {
     m_buffer.clear();
     reply->deleteLater();
 
-    if (!ok || query.isEmpty() || payload.size() > m_maxResponseBytes)
+    if (!ok || query.isEmpty() || payload.size() > m_maxResponseBytes) {
+        if (!query.isEmpty())
+            emit suggestionsFailed(query);
         return;
+    }
 
-    const QStringList suggestions = parseSuggestions(payload, kMaxSuggestions);
+    bool validJson = false;
+    const QStringList suggestions = parseSuggestionsImpl(payload, kMaxSuggestions, &validJson);
+    if (!validJson) {
+        emit suggestionsFailed(query);
+        return;
+    }
     if (!suggestions.isEmpty())
         emit suggestionsReady(query, suggestions);
 }
