@@ -324,6 +324,8 @@ bool SettingsStore::load(QString *errorOut) {
         s.calculatorEnabled = root.value(QStringLiteral("calculatorEnabled")).toBool(s.calculatorEnabled);
     if (root.contains(QStringLiteral("fileSearchEnabled")))
         s.fileSearchEnabled = root.value(QStringLiteral("fileSearchEnabled")).toBool(s.fileSearchEnabled);
+    if (root.contains(QStringLiteral("filePreviewEnabled")))
+        s.filePreviewEnabled = root.value(QStringLiteral("filePreviewEnabled")).toBool(s.filePreviewEnabled);
     if (root.contains(QStringLiteral("filePrefix")))
         s.filePrefix = LauncherSettings::normalizePrefix(root.value(QStringLiteral("filePrefix")).toString(), QStringLiteral("f"));
     if (root.contains(QStringLiteral("includeFilesInGlobalSearch")))
@@ -440,6 +442,7 @@ bool SettingsStore::save(QString *errorOut) const {
 
     root.insert(QStringLiteral("calculatorEnabled"), m_settings.calculatorEnabled);
     root.insert(QStringLiteral("fileSearchEnabled"), m_settings.fileSearchEnabled);
+    root.insert(QStringLiteral("filePreviewEnabled"), m_settings.filePreviewEnabled);
     root.insert(QStringLiteral("filePrefix"), LauncherSettings::normalizePrefix(m_settings.filePrefix, QStringLiteral("f")));
     root.insert(QStringLiteral("includeFilesInGlobalSearch"), m_settings.includeFilesInGlobalSearch);
     root.insert(QStringLiteral("fileSearchRootsConfigured"), m_settings.fileSearchRootsConfigured);

@@ -1,0 +1,570 @@
+#include "backend.h"
+#include "file_index.h"
+#include "file_preview.h"
+#include "hyprland.h"
+#include "omarchy_controls.h"
+#include "settings_store.h"
+#include "theme.h"
+
+#include <QCoreApplication>
+#include <QColor>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QImage>
+#include <QImageReader>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QQuickImageProvider>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QScopeGuard>
+#include <QTemporaryDir>
+#include <QTest>
+
+namespace {
+
+int g_qmlWarnings = 0;
+QtMessageHandler g_prevHandler = nullptr;
+
+void warningCounter(QtMsgType type, const QMessageLogContext &ctx, const QString &msg) {
+    if (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg) {
+        if (msg.contains(QLatin1String("QML"), Qt::CaseInsensitive) ||
+            msg.contains(QLatin1String("qrc:/Main.qml"), Qt::CaseInsensitive) ||
+            msg.contains(QLatin1String("qrc:/PreviewPane.qml"), Qt::CaseInsensitive) ||
+            msg.contains(QLatin1String("qrc:/SettingsView.qml"), Qt::CaseInsensitive)) {
+            ++g_qmlWarnings;
+        }
+    }
+    if (g_prevHandler)
+        g_prevHandler(type, ctx, msg);
+}
+
+void writeFile(const QString &path, const QByteArray &data) {
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile f(path);
+    QVERIFY2(f.open(QIODevice::WriteOnly | QIODevice::Truncate), qPrintable(path));
+    f.write(data);
+    f.close();
+}
+
+bool writeImage(const QString &path, int width, int height, const QColor &color, const char *format) {
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QImage image(width, height, QImage::Format_RGB32);
+    image.fill(color);
+    return image.save(path, format);
+}
+
+void configureLiveBackend(Backend &backend, const QString &dirPath) {
+    static int counter = 0;
+    const QString suffix = QStringLiteral("-%1").arg(++counter);
+    backend.hyprland()->setTestMode(true);
+    backend.hyprland()->setSnapshot({}, {});
+    backend.omarchyControls()->setStateForTest({false, false, 0, {}});
+    backend.setLaunchDisabledForTest(true);
+    backend.setSyncBookmarksForTest(true);
+    backend.setSettingsConfigPathForTest(dirPath + QStringLiteral("/settings%1.json").arg(suffix));
+    backend.setWorktreeConfigPathForTest(dirPath + QStringLiteral("/worktrees%1.json").arg(suffix));
+    backend.setUsageStatePathForTest(dirPath + QStringLiteral("/usage%1.json").arg(suffix));
+    backend.setClipboardHistoryPathForTest(dirPath + QStringLiteral("/clipboard%1.json").arg(suffix));
+}
+
+int selectTitle(Backend &backend, const QString &title) {
+    const QVariantList rows = backend.results();
+    for (int i = 0; i < rows.size(); ++i) {
+        const QVariantMap row = rows.at(i).toMap();
+        if (row.value(QStringLiteral("primaryTitle")).toString() == title) {
+            backend.setSelectedIndex(i);
+            return i;
+        }
+    }
+    return -1;
+}
+
+QByteArray tinyGif() {
+    // 1x1 GIF89a, one frame, black pixel.
+    static const unsigned char bytes[] = {
+        0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00, 0x80, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0x21, 0xf9, 0x04, 0x01, 0x00, 0x00, 0x00,
+        0x00, 0x2c, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x02, 0x02,
+        0x44, 0x01, 0x00, 0x3b,
+    };
+    return QByteArray(reinterpret_cast<const char *>(bytes), sizeof(bytes));
+}
+
+} // namespace
+
+class PreviewTests : public QObject {
+    Q_OBJECT
+
+private slots:
+    void previewBudgetsMatchRefinements() {
+        QCOMPARE(FilePreviewService::kThumbnailMaxDimension, 384);
+        QCOMPARE(FilePreviewService::kDecodedImageCacheBytes, qint64(2 * 1024 * 1024));
+        QCOMPARE(FilePreviewService::kTextReadBytes, 16 * 1024);
+        QCOMPARE(FilePreviewService::kMaxDisplayChars, 4096);
+        QCOMPARE(FilePreviewService::kMaxDisplayLines, 120);
+        QCOMPARE(FilePreviewService::kMaxCacheEntries, 128);
+        QCOMPARE(FilePreviewService::kDefaultDebounceMs, 70);
+        QVERIFY(FilePreviewService::kMaxDecoderTempBytes == 64LL * 1024LL * 1024LL);
+    }
+
+    void settingsPersistPreviewToggle() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(QStringLiteral("settings.json"));
+
+        SettingsStore fresh(path);
+        QVERIFY(fresh.load());
+        QVERIFY(fresh.settings().filePreviewEnabled);
+        QVERIFY(LauncherSettings::defaults().filePreviewEnabled);
+
+        fresh.settings().filePreviewEnabled = false;
+        QVERIFY(fresh.save());
+
+        SettingsStore reloaded(path);
+        QVERIFY(reloaded.load());
+        QVERIFY(!reloaded.settings().filePreviewEnabled);
+
+        // Existing v2 files without the new field keep previews enabled.
+        writeFile(path,
+                  "{\n  \"version\": 2,\n  \"fileSearchEnabled\": true\n}\n");
+        SettingsStore legacy(path);
+        QVERIFY(legacy.load());
+        QVERIFY(legacy.settings().filePreviewEnabled);
+    }
+
+    void textPreviewIsImmediateThenBounded() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString docsDir = dir.filePath(QStringLiteral("Docs"));
+        QVERIFY(QDir().mkpath(docsDir));
+
+        QByteArray content;
+        content.append("first line\r\nsecond\tline\r\n");
+        for (int i = 0; i < 1400; ++i)
+            content.append(QByteArray("line-") + QByteArray::number(i) + " abcdefghijklmnopqrstuvwxyz\n");
+        const QString textPath = docsDir + QStringLiteral("/notes.txt");
+        writeFile(textPath, content);
+
+        Backend backend(QStringLiteral("software"), Backend::Mode::Live);
+        configureLiveBackend(backend, dir.path());
+        backend.setFileIndexSnapshotForTest(FileIndex::build({docsDir}));
+        backend.setPanelVisible(true);
+
+        backend.setQuery(QStringLiteral("f notes"));
+        QVERIFY(backend.fileMode());
+        QCOMPARE(backend.selectedEntryTitle(), QStringLiteral("notes.txt"));
+
+        // Metadata is available immediately, before the debounce/worker.
+        const QVariantMap immediate = backend.preview();
+        QCOMPARE(immediate.value(QStringLiteral("kind")).toString(), QStringLiteral("text"));
+        QCOMPARE(immediate.value(QStringLiteral("name")).toString(), QStringLiteral("notes.txt"));
+        QCOMPARE(immediate.value(QStringLiteral("typeLabel")).toString(), QStringLiteral("Text file"));
+        QCOMPARE(immediate.value(QStringLiteral("displayPath")).toString(),
+                 textPath);
+        QVERIFY(immediate.value(QStringLiteral("textReady")).toBool() == false);
+        QVERIFY(immediate.value(QStringLiteral("loading")).toBool());
+        QCOMPARE(backend.filePreviewWorkerRunsForTest(), 0);
+
+        // The default debounce delays the worker by roughly 70 ms.
+        QTest::qWait(20);
+        QCOMPARE(backend.filePreviewWorkerRunsForTest(), 0);
+
+        QTRY_VERIFY_WITH_TIMEOUT(backend.preview().value(QStringLiteral("textReady")).toBool(), 2000);
+        const QVariantMap loaded = backend.preview();
+        QCOMPARE(loaded.value(QStringLiteral("kind")).toString(), QStringLiteral("text"));
+        QVERIFY(loaded.value(QStringLiteral("textTruncated")).toBool());
+        QVERIFY(loaded.value(QStringLiteral("loading")).toBool() == false);
+        const QString text = loaded.value(QStringLiteral("text")).toString();
+        QVERIFY(text.startsWith(QStringLiteral("first line\nsecond\tline\n")));
+        QVERIFY(text.size() <= FilePreviewService::kMaxDisplayChars);
+        QVERIFY(text.count(QLatin1Char('\n')) < FilePreviewService::kMaxDisplayLines);
+        QVERIFY(!text.contains(QLatin1Char('\r')));
+    }
+
+    void foldersUnsupportedMissingAndImages() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString docsDir = dir.filePath(QStringLiteral("Docs"));
+        QVERIFY(QDir().mkpath(docsDir + QStringLiteral("/Subfolder")));
+        writeFile(docsDir + QStringLiteral("/report.pdf"), QByteArray("not really a pdf"));
+        writeFile(docsDir + QStringLiteral("/vanishing.txt"), QByteArray("gone soon"));
+        writeFile(docsDir + QStringLiteral("/empty.txt"), QByteArray());
+        writeFile(docsDir + QStringLiteral("/binary.txt"), QByteArray("abc\0def", 7));
+        QVERIFY(writeImage(docsDir + QStringLiteral("/wide.png"), 800, 400, QColor(30, 120, 210), "PNG"));
+        writeFile(docsDir + QStringLiteral("/first.gif"), tinyGif());
+
+        Backend backend(QStringLiteral("software"), Backend::Mode::Live);
+        configureLiveBackend(backend, dir.path());
+        backend.setFileIndexSnapshotForTest(FileIndex::build({docsDir}));
+        backend.setFilePreviewDebounceMsForTest(0);
+        backend.setPanelVisible(true);
+
+        const auto waitLoaded = [&](const QString &kind) {
+            QTRY_VERIFY_WITH_TIMEOUT(
+                backend.preview().value(QStringLiteral("kind")).toString() == kind &&
+                    !backend.preview().value(QStringLiteral("loading")).toBool(),
+                2000);
+        };
+
+        backend.setQuery(QStringLiteral("f Subfolder"));
+        waitLoaded(QStringLiteral("folder"));
+        QCOMPARE(backend.preview().value(QStringLiteral("typeLabel")).toString(), QStringLiteral("Folder"));
+        QVERIFY(backend.preview().value(QStringLiteral("displayPath")).toString().endsWith(QStringLiteral("/Subfolder")));
+
+        backend.setQuery(QStringLiteral("f report"));
+        waitLoaded(QStringLiteral("unsupported"));
+        QCOMPARE(backend.preview().value(QStringLiteral("typeLabel")).toString(), QStringLiteral("PDF document"));
+        QVERIFY(backend.preview().value(QStringLiteral("message")).toString().contains(QStringLiteral("not available")));
+        QVERIFY(!backend.preview().value(QStringLiteral("sizeLabel")).toString().isEmpty());
+
+        // Build the snapshot while the file exists, then remove it before selection.
+        QVERIFY(QFile::remove(docsDir + QStringLiteral("/vanishing.txt")));
+        backend.setQuery(QStringLiteral("f vanishing"));
+        waitLoaded(QStringLiteral("unavailable"));
+        QVERIFY(backend.preview().value(QStringLiteral("message")).toString().contains(QStringLiteral("unavailable")));
+
+        backend.setQuery(QStringLiteral("f wide"));
+        QTRY_VERIFY_WITH_TIMEOUT(backend.preview().value(QStringLiteral("imageReady")).toBool(), 2000);
+        const QString url = backend.preview().value(QStringLiteral("imageUrl")).toString();
+        QVERIFY(url.startsWith(QStringLiteral("image://filepreview/")));
+        QVERIFY(!backend.preview().value(QStringLiteral("sizeLabel")).toString().isEmpty());
+        auto provider = std::unique_ptr<QQuickImageProvider>(backend.createFilePreviewImageProvider());
+        QVERIFY(provider != nullptr);
+        QSize reported;
+        const QImage thumb = provider->requestImage(url.mid(QStringLiteral("image://filepreview/").size()),
+                                                    &reported, QSize());
+        QVERIFY(!thumb.isNull());
+        QCOMPARE(thumb.size(), reported);
+        QCOMPARE(thumb.width(), 384);
+        QCOMPARE(thumb.height(), 192);
+        QVERIFY(thumb.width() <= FilePreviewService::kThumbnailMaxDimension);
+        QVERIFY(thumb.height() <= FilePreviewService::kThumbnailMaxDimension);
+
+        backend.setQuery(QStringLiteral("f first"));
+        QTRY_VERIFY_WITH_TIMEOUT(backend.preview().value(QStringLiteral("imageReady")).toBool(), 2000);
+        QCOMPARE(backend.preview().value(QStringLiteral("typeLabel")).toString(), QStringLiteral("GIF image"));
+
+        backend.setQuery(QStringLiteral("f empty"));
+        waitLoaded(QStringLiteral("text"));
+        QVERIFY(backend.preview().value(QStringLiteral("textReady")).toBool());
+        QVERIFY(backend.preview().value(QStringLiteral("text")).toString().isEmpty());
+        QCOMPARE(backend.preview().value(QStringLiteral("message")).toString(), QStringLiteral("Empty file"));
+
+        backend.setQuery(QStringLiteral("f binary"));
+        waitLoaded(QStringLiteral("unsupported"));
+        QCOMPARE(backend.preview().value(QStringLiteral("message")).toString(),
+                 QStringLiteral("No preview for binary files"));
+    }
+
+    void oversizedImagesAreRejectedBeforeDecoding() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString docsDir = dir.filePath(QStringLiteral("Docs"));
+        QVERIFY(QDir().mkpath(docsDir));
+
+        // Sparse 33 MiB file exceeds the encoded image file cap.
+        const QString hugeFile = docsDir + QStringLiteral("/huge.png");
+        {
+            QFile f(hugeFile);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QVERIFY(f.resize(33LL * 1024LL * 1024LL));
+        }
+
+        Backend backend(QStringLiteral("software"), Backend::Mode::Live);
+        configureLiveBackend(backend, dir.path());
+        backend.setFileIndexSnapshotForTest(FileIndex::build({docsDir}));
+        backend.setFilePreviewDebounceMsForTest(0);
+        backend.setPanelVisible(true);
+
+        backend.setQuery(QStringLiteral("f huge"));
+        QTRY_COMPARE_WITH_TIMEOUT(backend.preview().value(QStringLiteral("kind")).toString(),
+                                  QStringLiteral("unsupported"), 2000);
+        QCOMPARE(backend.preview().value(QStringLiteral("message")).toString(),
+                 QStringLiteral("Image is too large to preview"));
+        QVERIFY(!backend.preview().value(QStringLiteral("imageReady")).toBool());
+    }
+
+    void cacheIsBoundedAndCachedSelectionIsSynchronous() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString docsDir = dir.filePath(QStringLiteral("Docs"));
+        QVERIFY(QDir().mkpath(docsDir));
+        for (int i = 0; i < 5; ++i) {
+            QVERIFY(writeImage(docsDir + QStringLiteral("/photo%1.png").arg(i),
+                               640, 640, QColor(20 * i, 80, 200 - 20 * i), "PNG"));
+        }
+
+        Backend backend(QStringLiteral("software"), Backend::Mode::Live);
+        configureLiveBackend(backend, dir.path());
+        backend.setFileIndexSnapshotForTest(FileIndex::build({docsDir}));
+        backend.setFilePreviewDebounceMsForTest(0);
+        backend.setPanelVisible(true);
+        backend.setQuery(QStringLiteral("f photo"));
+
+        const auto waitForTitle = [&](const QString &title) {
+            QVERIFY(selectTitle(backend, title) >= 0);
+            QTRY_VERIFY_WITH_TIMEOUT(backend.preview().value(QStringLiteral("imageReady")).toBool(), 3000);
+            QCOMPARE(backend.preview().value(QStringLiteral("name")).toString(), title);
+            QVERIFY(backend.filePreviewCacheImageBytesForTest() > 0);
+            QVERIFY(backend.filePreviewCacheImageBytesForTest() <=
+                    FilePreviewService::kDecodedImageCacheBytes);
+            QVERIFY(backend.filePreviewCacheEntriesForTest() <=
+                    FilePreviewService::kMaxCacheEntries);
+        };
+        waitForTitle(QStringLiteral("photo0.png"));
+        waitForTitle(QStringLiteral("photo1.png"));
+        waitForTitle(QStringLiteral("photo2.png"));
+        waitForTitle(QStringLiteral("photo3.png"));
+        waitForTitle(QStringLiteral("photo4.png"));
+
+        // Select a still-cached image again: content is available without a worker round-trip.
+        QVERIFY(selectTitle(backend, QStringLiteral("photo3.png")) >= 0);
+        QVERIFY(backend.preview().value(QStringLiteral("imageReady")).toBool());
+        QCOMPARE(backend.preview().value(QStringLiteral("name")).toString(), QStringLiteral("photo3.png"));
+        const int runs = backend.filePreviewWorkerRunsForTest();
+        QTest::qWait(120);
+        QCOMPARE(backend.filePreviewWorkerRunsForTest(), runs);
+    }
+
+    void textCacheIsBounded() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString docsDir = dir.filePath(QStringLiteral("Docs"));
+        QVERIFY(QDir().mkpath(docsDir));
+        QByteArray content;
+        for (int line = 0; line < 700; ++line)
+            content.append("0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuv\n");
+        for (int i = 0; i < 20; ++i)
+            writeFile(docsDir + QStringLiteral("/doc%1.txt").arg(i), content);
+
+        Backend backend(QStringLiteral("software"), Backend::Mode::Live);
+        configureLiveBackend(backend, dir.path());
+        backend.setFileIndexSnapshotForTest(FileIndex::build({docsDir}));
+        backend.setFilePreviewDebounceMsForTest(0);
+        backend.setPanelVisible(true);
+        backend.setQuery(QStringLiteral("f doc"));
+        QTRY_COMPARE(backend.resultCount(), 20);
+        for (int i = 0; i < 20; ++i) {
+            QVERIFY(selectTitle(backend, QStringLiteral("doc%1.txt").arg(i)) >= 0);
+            QTRY_VERIFY_WITH_TIMEOUT(backend.preview().value(QStringLiteral("textReady")).toBool(), 2000);
+            QVERIFY(backend.filePreviewCacheTextCharsForTest() <=
+                    FilePreviewService::kTextCacheMaxChars);
+        }
+        QVERIFY(backend.filePreviewCacheTextCharsForTest() > 0);
+        backend.setPanelVisible(false);
+        QCOMPARE(backend.filePreviewCacheTextCharsForTest(), 0);
+    }
+
+    void rapidSelectionUsesOneWorkerAndLatestWins() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString docsDir = dir.filePath(QStringLiteral("Docs"));
+        QVERIFY(QDir().mkpath(docsDir));
+        for (const QString &name : {QStringLiteral("a.txt"), QStringLiteral("b.txt"), QStringLiteral("c.txt")}) {
+            writeFile(docsDir + QLatin1Char('/') + name, QByteArray("content for ") + name.toUtf8());
+        }
+
+        Backend backend(QStringLiteral("software"), Backend::Mode::Live);
+        configureLiveBackend(backend, dir.path());
+        backend.setFileIndexSnapshotForTest(FileIndex::build({docsDir}));
+        backend.setFilePreviewDebounceMsForTest(5);
+        backend.setFilePreviewWorkerDelayMsForTest(150);
+        backend.setPanelVisible(true);
+        backend.setQuery(QStringLiteral("f txt"));
+        QTRY_COMPARE(backend.resultCount(), 3);
+
+        QVERIFY(selectTitle(backend, QStringLiteral("a.txt")) >= 0);
+        QTRY_COMPARE_WITH_TIMEOUT(backend.filePreviewWorkerRunsForTest(), 1, 1000);
+
+        QVERIFY(selectTitle(backend, QStringLiteral("b.txt")) >= 0);
+        QTest::qWait(25);
+        QCOMPARE(backend.filePreviewWorkerRunsForTest(), 1);
+
+        QVERIFY(selectTitle(backend, QStringLiteral("c.txt")) >= 0);
+        QTest::qWait(25);
+        QCOMPARE(backend.filePreviewWorkerRunsForTest(), 1);
+
+        QTRY_VERIFY_WITH_TIMEOUT(backend.preview().value(QStringLiteral("textReady")).toBool(), 3000);
+        QCOMPARE(backend.preview().value(QStringLiteral("name")).toString(), QStringLiteral("c.txt"));
+        QVERIFY(backend.preview().value(QStringLiteral("text")).toString().contains(QStringLiteral("c.txt")));
+        QCOMPARE(backend.filePreviewWorkerRunsForTest(), 2);
+
+        backend.setFilePreviewWorkerDelayMsForTest(0);
+    }
+
+    void hiddenPanelDoesNoBackgroundWorkAndClearsCache() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString docsDir = dir.filePath(QStringLiteral("Docs"));
+        QVERIFY(QDir().mkpath(docsDir));
+        QVERIFY(writeImage(docsDir + QStringLiteral("/one.png"), 500, 500, QColor(200, 30, 30), "PNG"));
+        writeFile(docsDir + QStringLiteral("/two.txt"), QByteArray("second file"));
+
+        Backend backend(QStringLiteral("software"), Backend::Mode::Live);
+        configureLiveBackend(backend, dir.path());
+        backend.setFileIndexSnapshotForTest(FileIndex::build({docsDir}));
+        backend.setFilePreviewDebounceMsForTest(0);
+        backend.setPanelVisible(true);
+        backend.setQuery(QStringLiteral("f one"));
+        QTRY_VERIFY_WITH_TIMEOUT(backend.preview().value(QStringLiteral("imageReady")).toBool(), 3000);
+        QVERIFY(backend.filePreviewCacheImageBytesForTest() > 0);
+        const int runs = backend.filePreviewWorkerRunsForTest();
+
+        backend.setPanelVisible(false);
+        QCOMPARE(backend.preview().value(QStringLiteral("kind")).toString(), QStringLiteral("none"));
+        QCOMPARE(backend.filePreviewCacheEntriesForTest(), 0);
+        QCOMPARE(backend.filePreviewCacheImageBytesForTest(), 0);
+        QCOMPARE(backend.filePreviewCacheTextCharsForTest(), 0);
+
+        backend.setQuery(QStringLiteral("f two"));
+        QTest::qWait(150);
+        QCOMPARE(backend.filePreviewWorkerRunsForTest(), runs);
+        QCOMPARE(backend.preview().value(QStringLiteral("kind")).toString(), QStringLiteral("none"));
+
+        // Showing again resumes previews for the current file-mode selection.
+        backend.setPanelVisible(true);
+        QTRY_VERIFY_WITH_TIMEOUT(backend.preview().value(QStringLiteral("textReady")).toBool(), 2000);
+        QCOMPARE(backend.preview().value(QStringLiteral("name")).toString(), QStringLiteral("two.txt"));
+    }
+
+    void qmlOnlyExpandsInDedicatedFileModeAndTogglesWithShortcut() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString docsDir = dir.filePath(QStringLiteral("Docs"));
+        QVERIFY(QDir().mkpath(docsDir));
+        writeFile(docsDir + QStringLiteral("/note.txt"), QByteArray("hello preview text\n"));
+        writeFile(docsDir + QStringLiteral("/other.txt"), QByteArray("second preview text\n"));
+        writeFile(docsDir + QStringLiteral("/report.pdf"), QByteArray("pdf bytes"));
+        QVERIFY(writeImage(docsDir + QStringLiteral("/photo.png"), 600, 300, QColor(40, 100, 220), "PNG"));
+
+        Theme theme(dir.filePath(QStringLiteral("missing.toml")));
+        theme.setThemeSelection(QStringLiteral("t3-dark"));
+        Backend backend(QStringLiteral("software"), Backend::Mode::Live);
+        configureLiveBackend(backend, dir.path());
+        backend.setFileIndexSnapshotForTest(FileIndex::build({docsDir}));
+        backend.setFilePreviewDebounceMsForTest(0);
+
+        g_qmlWarnings = 0;
+        g_prevHandler = qInstallMessageHandler(warningCounter);
+        auto restoreHandler = qScopeGuard([&]() { qInstallMessageHandler(g_prevHandler); });
+
+        QQmlApplicationEngine engine;
+        engine.addImageProvider(QStringLiteral("filepreview"), backend.createFilePreviewImageProvider());
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *win = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+        QVERIFY(win != nullptr);
+        win->show();
+        QVERIFY(QTest::qWaitForWindowExposed(win));
+        backend.setPanelVisible(true);
+
+        auto *resultList = win->findChild<QQuickItem *>(QStringLiteral("resultList"));
+        auto *toggle = win->findChild<QQuickItem *>(QStringLiteral("previewToggleButton"));
+        QVERIFY(resultList && toggle);
+        QQuickItem *previewPane = nullptr;
+        QQuickItem *previewTitle = nullptr;
+        QQuickItem *previewText = nullptr;
+        QQuickItem *previewImage = nullptr;
+        QQuickItem *previewMessage = nullptr;
+
+        // Compact by default and during global search even when a file result matches.
+        QCOMPARE(win->width(), 750);
+        QVERIFY(win->findChild<QQuickItem *>(QStringLiteral("previewPane")) == nullptr);
+        backend.setQuery(QStringLiteral("note"));
+        QVERIFY(!backend.fileMode());
+        QVERIFY(backend.resultCount() > 0);
+        QCOMPARE(win->width(), 750);
+        QVERIFY(win->findChild<QQuickItem *>(QStringLiteral("previewPane")) == nullptr);
+
+        // Offscreen's virtual screen is narrow (800px): dedicated file mode stays compact without room.
+        backend.setQuery(QStringLiteral("f note"));
+        QVERIFY(backend.fileMode());
+        QCOMPARE(win->width(), 750);
+        QVERIFY(win->findChild<QQuickItem *>(QStringLiteral("previewPane")) == nullptr);
+        QVERIFY(!backend.preview().value(QStringLiteral("textReady")).toBool());
+
+        // Force the wide layout: the lazy preview pane loads and the launcher expands.
+        win->setProperty("forcePreviewPane", true);
+        QTRY_COMPARE(win->width(), 1000);
+        QTRY_VERIFY((previewPane = win->findChild<QQuickItem *>(QStringLiteral("previewPane"))) != nullptr);
+        QTRY_VERIFY(previewPane->isVisible());
+        previewTitle = win->findChild<QQuickItem *>(QStringLiteral("previewTitle"));
+        previewText = win->findChild<QQuickItem *>(QStringLiteral("previewText"));
+        previewImage = win->findChild<QQuickItem *>(QStringLiteral("previewImage"));
+        previewMessage = win->findChild<QQuickItem *>(QStringLiteral("previewMessage"));
+        QVERIFY(previewTitle && previewText && previewImage && previewMessage);
+        QVERIFY(toggle->isVisible());
+        QTRY_COMPARE(resultList->width(), 660.0);
+        QTRY_COMPARE(previewTitle->property("text").toString(), QStringLiteral("note.txt"));
+        QTRY_COMPARE(previewText->property("text").toString(), QStringLiteral("hello preview text\n"));
+        QTRY_VERIFY(previewText->isVisible());
+        QVERIFY(!previewImage->isVisible());
+
+        // Selecting another file hides the previous content before the next preview arrives.
+        backend.setFilePreviewDebounceMsForTest(200);
+        backend.setQuery(QStringLiteral("f txt"));
+        QVERIFY(backend.fileMode());
+        QVERIFY(selectTitle(backend, QStringLiteral("other.txt")) >= 0);
+        QVERIFY(!backend.preview().value(QStringLiteral("textReady")).toBool());
+        QVERIFY(backend.preview().value(QStringLiteral("text")).toString().isEmpty());
+        QCoreApplication::processEvents();
+        QTRY_VERIFY(!previewText->isVisible());
+        QTRY_COMPARE(previewTitle->property("text").toString(), QStringLiteral("other.txt"));
+        QTRY_COMPARE_WITH_TIMEOUT(previewText->property("text").toString(),
+                                  QStringLiteral("second preview text\n"), 2000);
+        QTRY_VERIFY(previewText->isVisible());
+
+        // Unsupported files keep icon and metadata with an explanation.
+        backend.setFilePreviewDebounceMsForTest(0);
+        backend.setQuery(QStringLiteral("f report"));
+        QTRY_COMPARE(previewTitle->property("text").toString(), QStringLiteral("report.pdf"));
+        QTRY_COMPARE(backend.preview().value(QStringLiteral("kind")).toString(), QStringLiteral("unsupported"));
+        QTRY_VERIFY(previewMessage->isVisible());
+        QVERIFY(previewMessage->property("text").toString().contains(QStringLiteral("not available")));
+        QVERIFY(!previewText->isVisible());
+        QVERIFY(!previewImage->isVisible());
+        QCOMPARE(win->width(), 1000);
+
+        // Image preview loads through the image provider and stays within the pane.
+        backend.setQuery(QStringLiteral("f photo"));
+        QTRY_VERIFY_WITH_TIMEOUT(backend.preview().value(QStringLiteral("imageReady")).toBool(), 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(previewImage->isVisible(), 2000);
+        QCOMPARE(previewImage->property("source").toUrl().scheme(), QStringLiteral("image"));
+        QVERIFY(!previewText->isVisible());
+        QVERIFY(!previewMessage->isVisible());
+
+        // Ctrl+Shift+P toggles previews off and back on, returning to compact width when off.
+        QTest::keyClick(win, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_VERIFY(!backend.filePreviewEnabled());
+        QTRY_COMPARE(win->width(), 750);
+        QTRY_VERIFY(win->findChild<QQuickItem *>(QStringLiteral("previewPane")) == nullptr);
+        QTest::keyClick(win, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_VERIFY(backend.filePreviewEnabled());
+        QTRY_COMPARE(win->width(), 1000);
+        QTRY_VERIFY((previewPane = win->findChild<QQuickItem *>(QStringLiteral("previewPane"))) != nullptr);
+        QTRY_VERIFY(previewPane->isVisible());
+
+        // Disabling previews returns to the existing compact launcher.
+        backend.setFilePreviewEnabled(false);
+        QTRY_COMPARE(win->width(), 750);
+        QTRY_VERIFY(win->findChild<QQuickItem *>(QStringLiteral("previewPane")) == nullptr);
+        backend.setFilePreviewEnabled(true);
+        QTRY_COMPARE(win->width(), 1000);
+        QTRY_VERIFY((previewPane = win->findChild<QQuickItem *>(QStringLiteral("previewPane"))) != nullptr);
+        QTRY_VERIFY(previewPane->isVisible());
+
+        // Leaving file mode always restores the compact launcher.
+        backend.setQuery(QStringLiteral("note"));
+        QTRY_COMPARE(win->width(), 750);
+        QTRY_VERIFY(win->findChild<QQuickItem *>(QStringLiteral("previewPane")) == nullptr);
+
+        QCOMPARE(g_qmlWarnings, 0);
+    }
+};
+
+QTEST_MAIN(PreviewTests)
+#include "preview_tests.moc"

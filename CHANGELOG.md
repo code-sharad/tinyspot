@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Search installed apps and open Hyprland windows, focus an existing window or launch a new instance.
+- Preview the selected file in dedicated file search: bounded image/text/folder states, one background worker, 2 MiB decoded cache, 70 ms debounce, no disk cache or watcher, compact outside file mode, `Ctrl+Shift+P` toggle.
 - Register Git worktrees and link editor and terminal windows for the current session.
 - Search filenames, bookmarks and emoji, evaluate expressions and run curated Omarchy controls.
 - Optionally search clipboard history or use Google search and suggestions.

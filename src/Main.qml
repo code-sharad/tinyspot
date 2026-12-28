@@ -10,12 +10,26 @@ import "icons.js" as Icons
 // a compact footer strip holding the unified Options menu.
 Window {
     id: root
-    width: 750
+    readonly property int compactWidth: 750
+    readonly property int expandedWidth: 1000
+    readonly property int previewPaneWidth: 340
+    // Test-only override for offscreen runs, whose virtual screen may be narrower than expandedWidth.
+    property bool forcePreviewPane: false
+    readonly property bool previewPaneFits: root.forcePreviewPane
+                                            || !root.screen || root.screen.width <= 0
+                                            || root.screen.width >= root.expandedWidth + 24
+    readonly property bool previewRequested: backend.fileMode && backend.filePreviewEnabled
+                                             && !backend.settingsOpen
+    readonly property bool previewPaneVisible: root.previewRequested && root.previewPaneFits
+    width: root.previewPaneVisible ? root.expandedWidth : root.compactWidth
     height: 475
     visible: false
     color: "transparent"
     title: "TinySpot"
     flags: Qt.FramelessWindowHint | Qt.Window
+
+    Component.onCompleted: backend.setFilePreviewPaneAvailable(root.previewPaneVisible)
+    onPreviewPaneVisibleChanged: backend.setFilePreviewPaneAvailable(root.previewPaneVisible)
 
     // Kept as the effective theme radius for diagnostics and existing settings;
     // the Tinycast palette itself defaults to its native 26px corner until the
@@ -864,6 +878,16 @@ Window {
         }
     }
 
+    Shortcut {
+        sequence: "Ctrl+Shift+P"
+        enabled: !backend.settingsOpen && !root.optionsOpen && !root.emojiMenuOpen
+                 && !backend.actionsOpen
+        onActivated: {
+            backend.markKeyEventStart()
+            backend.toggleFilePreview()
+        }
+    }
+
     Timer {
         id: hudTimer
         interval: 2400
@@ -972,7 +996,11 @@ Window {
             id: resultList
             objectName: "resultList"
             Accessible.name: "Results"
-            anchors.fill: parent
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.rightMargin: root.previewPaneVisible ? root.previewPaneWidth : 0
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
             anchors.topMargin: root.headerExtent
             anchors.bottomMargin: root.footerReservedHeight + 4
             clip: true
@@ -1310,7 +1338,7 @@ Window {
         Rectangle {
             objectName: "resultScrollThumb"
             visible: !backend.emojiMode && resultList.contentHeight > resultList.height + 2
-            anchors.right: parent.right
+            anchors.right: resultList.right
             anchors.rightMargin: root.scrollbarRightMargin
             y: resultList.y + resultList.visibleArea.yPosition * resultList.height + 6
             width: root.scrollbarWidth
@@ -1505,9 +1533,10 @@ Window {
 
         // Calm empty state.
         Column {
-            anchors.centerIn: parent
+            anchors.horizontalCenter: resultList.horizontalCenter
+            anchors.verticalCenter: parent.verticalCenter
             anchors.verticalCenterOffset: (root.headerExtent - root.footerReservedHeight) / 2
-            width: Math.min(360, parent.width - 64)
+            width: Math.min(360, Math.max(160, resultList.width - 64))
             spacing: 8
             visible: backend.resultCount === 0 && !root.optionsOpen
 
@@ -1541,6 +1570,22 @@ Window {
                 wrapMode: Text.Wrap
             }
         }
+    }
+
+    // ── File preview pane (lazy, dedicated file search only) ──────────────
+
+    Loader {
+        id: previewLoader
+        anchors.top: parent.top
+        anchors.topMargin: root.headerExtent
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: root.footerReservedHeight
+        anchors.right: parent.right
+        width: root.previewPaneWidth
+        visible: root.previewPaneVisible
+        active: root.previewPaneVisible
+        source: "qrc:/PreviewPane.qml"
+        z: 5
     }
 
     // ── Header overlay ────────────────────────────────────────────────────
@@ -1693,6 +1738,69 @@ Window {
                             backend.markKeyEventStart()
                             backend.moveSelection(-1)
                             event.accepted = true
+                        }
+                    }
+                }
+            }
+
+            // Preview on/off control in dedicated file search.
+            Item {
+                id: previewToggleBar
+                objectName: "previewToggleBar"
+                visible: backend.fileMode
+                Layout.preferredWidth: visible ? previewToggleButton.implicitWidth : 0
+                Layout.preferredHeight: root.headerHeight
+
+                Rectangle {
+                    id: previewToggleButton
+                    objectName: "previewToggleButton"
+                    anchors.verticalCenter: parent.verticalCenter
+                    height: 28
+                    implicitWidth: previewToggleRow.implicitWidth + 16
+                    radius: 8
+                    color: previewToggleHover.hovered ? theme.tinyHover : "transparent"
+
+                    Accessible.role: Accessible.Button
+                    Accessible.name: backend.filePreviewEnabled ? "Hide file previews" : "Show file previews"
+                    Accessible.description: "Toggle the file preview pane (Ctrl+Shift+P)"
+                    Accessible.onPressAction: backend.toggleFilePreview()
+
+                    HoverHandler {
+                        id: previewToggleHover
+                        cursorShape: Qt.PointingHandCursor
+                    }
+                    TapHandler {
+                        gesturePolicy: TapHandler.WithinBounds
+                        onTapped: {
+                            backend.toggleFilePreview()
+                            Qt.callLater(root.focusSearch)
+                        }
+                    }
+
+                    Row {
+                        id: previewToggleRow
+                        anchors.centerIn: parent
+                        spacing: 6
+
+                        IconView {
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "preview"
+                            color: backend.filePreviewEnabled
+                                   ? theme.tinyTextPrimary
+                                   : theme.tinyTextSecondary
+                            size: 14
+                            strokeWidth: 1.8
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "Preview"
+                            textFormat: Text.PlainText
+                            color: backend.filePreviewEnabled
+                                   ? theme.tinyTextPrimary
+                                   : theme.tinyTextSecondary
+                            font.family: theme.uiFontFamily
+                            font.pixelSize: 12
+                            font.weight: Font.Medium
                         }
                     }
                 }

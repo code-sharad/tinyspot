@@ -20,6 +20,69 @@ Use the 95th percentile (p95) for interactive latency. That means at least 95% o
 
 Record cold startup, time to first relevant filename, full index size, graphics memory, peak memory and energy use separately. Set budgets for these after getting a baseline. A million-file index and a warm GPU renderer may challenge the memory target. Publish results for both workloads. Do not hide a miss by excluding a helper process.
 
+## File preview requirements
+
+Dedicated file-search previews are a bounded optional enhancement. They must never delay input, opening or dismissal, and layout stays compact outside dedicated file search.
+
+| Metric | Target |
+| --- | ---: |
+| Warm launcher opening | < 30 ms p95 |
+| Local matching | < 5 ms p95 |
+| Typing response | < 25 ms p95 |
+| Hidden idle memory | < 40 MiB PSS |
+| Additional hidden idle memory | Ideally < 1 MiB |
+| Ordinary image preview | < 150 ms p95 |
+| Cached preview | < 16 ms |
+| Additional idle CPU when hidden | Effectively zero |
+
+Enforced implementation budgets (tests and constants in `src/file_preview.{h,cpp}`):
+
+| Parameter | Budget |
+| --- | --- |
+| Thumbnail resolution | 384 × 384 maximum, aspect preserved |
+| Decoded image cache | 2 MiB LRU (current decoded thumbnails counted by `QImage::sizeInBytes()`) |
+| Text excerpt cache | 64K chars (~128 KiB worst-case UTF-16; snippets cap at 4096 chars / 120 lines) |
+| Total cache entries | 128 (metadata/text/folder/unsupported entries included) |
+| Concurrent workers | 1 dedicated `QThreadPool` worker |
+| Pending requests | 1 latest-wins slot; obsolete results discarded by generation |
+| Selection debounce | 70 ms |
+| Text preview read | 16 KiB maximum from disk; rendered excerpt capped for UI responsiveness |
+| Temporary decoder memory | 32 MiB encoded image cap, 10,000 px side / 12M px source cap (~48 MiB RGBA), `QImageReader` allocation limit 64 MB; oversized/corrupt files fall back to icon + metadata |
+| Persistent disk cache | None |
+| Background work when hidden | None scheduled; pending requests cancel and in-flight results are discarded |
+| Filesystem watching | None; selection change is the refresh point |
+
+## File preview measurements (2026-12-28)
+
+**Preview latency (offscreen software, Release, default 70 ms debounce).** 24 distinct 1920×1080 JPEG fixtures (gradient + random lines), 8 text fixtures, then 100 cache-hit alternations. Timing is selection change to loaded preview state (`imageReady`/`textReady`), so it includes debounce and decode.
+
+| Case | Samples | Median | p95 | Max | Target |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ordinary image preview | 24 | 78.2 ms | **81.2 ms** | 81.4 ms | < 150 ms p95 |
+| Text preview | 8 | 71.8 ms | 74.8 ms | 74.8 ms | — |
+| Cached image preview | 100 | **3 µs** | **3 µs** | 17 µs | < 16 ms |
+
+Cache enforcement after the run: **1,990,656 bytes** decoded images (≤ 2,097,152), 14 total entries (≤ 128), 34 worker runs. Cached selection returned synchronously without spawning a worker.
+
+**Live Hyprland layer check (isolated live daemon, software backend, fixture roots in temp XDG config).** Compact panel mapped at `750×475`; typing `f ` expanded to `1000×475` and re-centered; `tinyspot stats` reported `previews=2`, `preview_p95_us=81228`; second `Escape` returned to `750×475`; `hide` unmapped the layer; daemon log contained only the `ready:` line. This checks layer mapping, resizing and preview execution; full interactive visual review and compositor presentation timing remain to run on the desktop.
+
+**Regression comparison against the pre-preview build (`main`, same session/workload/backend, alternating runs).**
+
+| Workload / metric | Before | After | Delta |
+| --- | ---: | ---: | ---: |
+| Live hidden PSS (3 alternating pairs, median) | 27,950 kB (27.3 MiB) | 28,515 kB (27.8 MiB) | +565 kB (+0.55 MiB) |
+| Live hidden Private_Dirty | 19,240 kB | 19,492 kB | +252 kB (+0.25 MiB) |
+| Offscreen sample hidden PSS (3 pairs, median) | 28,064 kB (27.4 MiB) | 28,643 kB (28.0 MiB) | +579 kB (+0.57 MiB) |
+| Offscreen sample hidden Private_Dirty | 17,896 kB | 18,156 kB | +260 kB (+0.25 MiB) |
+| Hidden CPU (live, 5 s quiet) | — | **0 ticks** | effectively zero |
+| Offscreen sample 80 show/hide cycles hidden PSS (2 pairs) | 34,781–34,855 kB | 36,049–36,154 kB | +~1.2 MiB; both under 40 MiB |
+| Offscreen sample warm open proxy (`frameSwapped`) | 118–122 µs med / 166–441 µs p95 | 117–127 µs med / 189–470 µs p95 | no regression; well under 30 ms |
+| Local matching, 250 apps + 50,000 filenames, 720 queries (3 runs) | 2.09–2.66 ms p95 | 2.23–2.25 ms p95 | no regression; under 5 ms |
+| Live typing proxy, normal search (100-char bursts) | 4.7–5.3 ms med / 8.7–10.6 ms p95 | 4.5–4.7 ms med / 8.5–11.0 ms p95 | no regression; under 25 ms |
+| Live typing proxy, file mode with preview pane (100-char bursts) | n/a | 5.3–6.3 ms med / 12.3–22.5 ms p95 | under 25 ms p95; occasional single-frame max ~25–32 ms |
+
+Notes: PSS includes shared file-backed pages and shifts with page cache and other running processes; Private_Dirty shows the private working-set delta (~0.25 MiB fresh). The lazy-loaded preview pane and moving `QImageReader` setup into the worker keep fresh hidden memory near the pre-feature baseline. Full 100-cycle focus/input checklist and compositor presentation feedback remain unverified for this change.
+
 ## Test cases
 
 Use synthetic data with a fixed generation seed and a versioned expected answer set. Publish the fixture generator and exact commands with the first results.

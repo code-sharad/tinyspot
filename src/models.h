@@ -35,6 +35,7 @@ struct Entry {
     QString iconGlyph = {}; // optional explicit Nerd Font glyph override
     QString rawText = {};   // transient in-memory text (calc result or clipboard entry; never persisted/logged)
     int historyIndex = -1;  // clipboard-history.json index when clipboard-backed
+    bool isDirectory = false; // FILE entries backed by a directory
 };
 
 struct DesktopApp {
