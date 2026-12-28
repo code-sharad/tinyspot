@@ -869,6 +869,68 @@ private slots:
         QCOMPARE(g_qmlWarnings, 0);
     }
 
+    void settingsSurfaceMatchesPanelCornerGeometry() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        Theme theme(dir.filePath(QStringLiteral("missing.toml")));
+        theme.setThemeSelection(QStringLiteral("t3-dark"));
+        Backend backend(QStringLiteral("software"));
+
+        g_qmlWarnings = 0;
+        g_prevHandler = qInstallMessageHandler(warningCounter);
+        auto restoreHandler = qScopeGuard([&]() { qInstallMessageHandler(g_prevHandler); });
+
+        QQmlApplicationEngine engine;
+        installIconImageProvider(engine);
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *win = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+        QVERIFY(win != nullptr);
+        win->show();
+        QVERIFY(QTest::qWaitForWindowExposed(win));
+
+        backend.openSettings();
+        auto *settingsView = win->findChild<QQuickItem *>(QStringLiteral("settingsView"));
+        QTRY_VERIFY(settingsView != nullptr);
+        QTRY_VERIFY(settingsView->isVisible());
+        QTest::qWait(40);
+
+        const QImage shot = win->grabWindow();
+        QVERIFY(!shot.isNull());
+        auto pixelAt = [&](qreal logicalX, qreal logicalY) {
+            const int x = qBound(0, int(logicalX * qreal(shot.width()) / win->width()), shot.width() - 1);
+            const int y = qBound(0, int(logicalY * qreal(shot.height()) / win->height()), shot.height() - 1);
+            return shot.pixelColor(x, y);
+        };
+        auto sameColor = [](const QColor &a, const QColor &b) {
+            return qAbs(a.alpha() - b.alpha()) <= 3
+                    && qAbs(a.red() - b.red()) <= 3
+                    && qAbs(a.green() - b.green()) <= 3
+                    && qAbs(a.blue() - b.blue()) <= 3;
+        };
+
+        // The Settings surface and sidebar must use matching superellipse corners.
+        // A circular Rectangle radius leaves the corner pixel transparent (or
+        // exposes the sibling surface) near the top edges.
+        const qreal probeY = 5.0;
+        const QColor surfaceInterior = pixelAt(win->width() - 50.0, probeY);
+        const QColor surfaceCorner = pixelAt(win->width() - 7.0, probeY);
+        QVERIFY2(sameColor(surfaceCorner, surfaceInterior),
+                 qPrintable(QStringLiteral("Settings corner %1 does not match surface %2")
+                                    .arg(surfaceCorner.name(QColor::HexArgb),
+                                         surfaceInterior.name(QColor::HexArgb))));
+
+        const QColor sidebarInterior = pixelAt(200.0, probeY);
+        const QColor sidebarCorner = pixelAt(6.0, probeY);
+        QVERIFY2(sameColor(sidebarCorner, sidebarInterior),
+                 qPrintable(QStringLiteral("Settings sidebar corner %1 does not match sidebar %2")
+                                    .arg(sidebarCorner.name(QColor::HexArgb),
+                                         sidebarInterior.name(QColor::HexArgb))));
+        QCOMPARE(g_qmlWarnings, 0);
+    }
+
     void tinycastPaletteGeometryAndMenus() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Match the Settings window and sidebar corners to the launcher's superellipse geometry and hide the launcher panel behind Settings, removing the broken corner crescents.
 - Fix result, emoji and Settings scrollbar thumbs: keep minimum-length thumbs clamped inside the viewport track instead of painting into the footer strip, and rasterize the pill with QPainter antialiasing so rounded ends stay smooth at fractional display scales.
 - Keep the first and last result rows crisp at rest, increase the list top inset, and never fade the selected row; edge dissolve now applies only while scrolling past an edge.
 - Add dimensional illustrated result icons for files, clipboard entries, system controls and launcher kinds, omitting redundant row type descriptors while icons are shown and restoring them when icons are disabled.

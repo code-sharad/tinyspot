@@ -650,15 +650,25 @@ FocusScope {
 
     // ── Window surface: sidebar + content pane ────────────────────────────
 
-    Rectangle {
+    Shape {
+        id: surfaceBg
+        objectName: "settingsSurface"
         anchors.fill: parent
-        radius: settingsRoot.panelRadius
-        color: theme.uiSettingsBackground
+        ShapePath {
+            fillColor: theme.uiSettingsBackground
+            strokeColor: "transparent"
+            strokeWidth: 0
+            PathSvg {
+                path: Icons.smoothRectPath(surfaceBg.width, surfaceBg.height,
+                                           settingsRoot.panelRadius, 0)
+            }
+        }
     }
 
-    // Sidebar background with rounded outer-left corners and a square inner edge.
+    // Sidebar background with superellipse outer-left corners and a square inner edge.
     Shape {
         id: sidebarBg
+        objectName: "settingsSidebar"
         x: 0
         y: 0
         width: settingsRoot.sidebarWidth
@@ -668,7 +678,7 @@ FocusScope {
             strokeColor: "transparent"
             strokeWidth: 0
             PathSvg {
-                path: Icons.roundedLeftRectPath(sidebarBg.width, sidebarBg.height,
+                path: Icons.smoothLeftRectPath(sidebarBg.width, sidebarBg.height,
                                                settingsRoot.panelRadius)
             }
         }

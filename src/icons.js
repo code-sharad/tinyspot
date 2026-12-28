@@ -91,16 +91,21 @@ function smoothRectPath(w, h, radius, inset) {
     return d + " Z";
 }
 
-// Sidebar silhouette: rounded outer-left corners, square inner-right edge.
-// Used by Settings so its translucent theme fill never overlaps filler rects.
-function roundedLeftRectPath(w, h, radius) {
+// Sidebar silhouette: superellipse outer-left corners, square inner-right edge.
+// Uses the same sampling as smoothRectPath so Settings sidebar and window
+// surfaces line up exactly at the left corners in every surface mode.
+function smoothLeftRectPath(w, h, radius) {
     const r = Math.min(radius || 0, w, h / 2);
     if (!(r > 0.5))
         return "M0 0H" + w + "V" + h + "H0Z";
-    return "M" + r + " 0 H" + w + " V" + h + " H" + r
-            + " A " + r + " " + r + " 0 0 1 0 " + (h - r)
-            + " V " + r
-            + " A " + r + " " + r + " 0 0 1 " + r + " 0 Z";
+    let d = "M" + smoothPoint(r, 0);
+    d += " L" + smoothPoint(w, 0);
+    d += " L" + smoothPoint(w, h);
+    d += " L" + smoothPoint(r, h);
+    d += smoothCorner(r, h - r, -1, -1, false, r);
+    d += " L" + smoothPoint(0, r);
+    d += smoothCorner(r, r, -1, 1, true, r);
+    return d + " Z";
 }
 
 // Bottom band clipped from the same superellipse silhouette as smoothRectPath.
