@@ -117,7 +117,7 @@ The one-command installer checks whether **Alt+Space** is already bound to anoth
 | `cb meeting` | Omarchy clipboard history, if enabled (including image/text previews) |
 | `gg wayland` | Google search, if enabled |
 
-Change prefixes, indexed folders and browser sources in **Settings**. Under **Appearance**, follow your Omarchy theme or choose a preset, adjust corner rounding and switch to compact rows. Use the footer’s **Options** button to open Settings or jump to a search mode. [Palette and Settings design](docs/TINYCAST-UI.md)
+Change prefixes, indexed folders and browser sources in **Settings**. Under **Appearance**, choose the default **TinySpot** theme (Light/Dark/System) or pick Follow Omarchy, a built-in preset or an installed Omarchy theme from miniature previews, switch between **Frosted Glass** and **Solid** surfaces, adjust corner rounding and display options, or reset appearance independently. Use the footer’s **Options** button to open Settings or jump to a search mode. [Palette and Settings design](docs/TINYCAST-UI.md)
 
 <details>
 <summary>See Settings in dark mode</summary>

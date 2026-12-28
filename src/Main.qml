@@ -82,6 +82,7 @@ Window {
 
     property bool optionsOpen: false
     property bool emojiMenuOpen: false
+    property var settingsViewRef: null
     property string optionsQuery: ""
     property string emojiMenuQuery: ""
     property int optionsSelected: 0
@@ -664,6 +665,10 @@ Window {
 
     function handleEscape() {
         if (backend.settingsOpen) {
+            const settingsItem = root.settingsViewRef
+            if (settingsItem && typeof settingsItem.handleEscape === "function"
+                && settingsItem.handleEscape())
+                return
             backend.pressEscape()
             return
         }
@@ -723,9 +728,9 @@ Window {
         implicitWidth: Math.max(narrowGlyph ? 15 : 18, capText.implicitWidth + 8)
         implicitHeight: 18
         radius: 6
-        color: filled ? theme.tinyControlSurface : "transparent"
+        color: filled ? theme.uiControlSurface : "transparent"
         border.width: filled ? 0 : 1
-        border.color: theme.tinyControlBorder
+        border.color: theme.uiControlBorder
 
         Text {
             id: capText
@@ -734,7 +739,7 @@ Window {
                                        : (keyCap.narrowGlyph ? -2 : 0)
             text: keyCap.label
             textFormat: Text.PlainText
-            color: keyCap.filled ? theme.tinyTextPrimary : theme.tinyTextSecondary
+            color: keyCap.filled ? theme.uiTextPrimary : theme.uiTextSecondary
             font.family: theme.uiFontFamily
             font.pixelSize: keyCap.filled ? 11 : 10
             font.weight: keyCap.filled ? Font.Medium : Font.Normal
@@ -778,8 +783,8 @@ Window {
 
     component MenuSurface: Rectangle {
         radius: 16
-        color: theme.tinyMenuBackground
-        border.color: theme.tinyMenuBorder
+        color: theme.uiPopoverBackground
+        border.color: theme.uiPopoverBorder
         border.width: 1
     }
 
@@ -948,10 +953,10 @@ Window {
     SmoothPanel {
         id: card
         anchors.fill: parent
-        visible: !backend.onboardingOpen
+        visible: !backend.onboardingOpen && !backend.settingsOpen
         radius: root.panelRadius
-        fillColor: theme.tinyScrim
-        strokeColor: theme.light ? Qt.rgba(0, 0, 0, 0.08) : Qt.rgba(1, 1, 1, 0.10)
+        fillColor: theme.uiPanelFill
+        strokeColor: theme.uiPanelStroke
         strokeWidth: 1
     }
 
@@ -1084,7 +1089,7 @@ Window {
                             verticalAlignment: Text.AlignVCenter
                             text: root.rowSectionTitle(rowWrap.modelData, rowWrap.isCalc)
                             textFormat: Text.PlainText
-                            color: theme.tinyTextSecondary
+                            color: theme.uiTextSecondary
                             font.family: theme.uiFontFamily
                             font.pixelSize: 11
                             font.weight: Font.Medium
@@ -1095,7 +1100,7 @@ Window {
                             verticalAlignment: Text.AlignVCenter
                             text: root.rowSectionCount(rowWrap.modelData, rowWrap.isCalc)
                             textFormat: Text.PlainText
-                            color: theme.tinyTextTertiary
+                            color: theme.uiTextTertiary
                             font.family: theme.uiFontFamily
                             font.pixelSize: 11
                             font.weight: Font.Medium
@@ -1112,7 +1117,7 @@ Window {
                     width: rowWrap.width - root.rowLeftInset - root.rowRightInset
                     height: root.calcCardHeight
                     radius: root.rowRadius
-                    color: theme.tinyCardFill
+                    color: theme.uiCardFill
 
                     Accessible.role: Accessible.ListItem
                     Accessible.name: rowWrap.modelData.primaryTitle
@@ -1124,8 +1129,8 @@ Window {
                     Rectangle {
                         anchors.fill: parent
                         radius: root.rowRadius
-                        color: rowWrap.isSelected ? theme.tinySelection
-                                                   : (resultList.showRowHover && calcHover.hovered ? theme.tinyHover : "transparent")
+                        color: rowWrap.isSelected ? theme.uiRowSelected
+                                                   : (resultList.showRowHover && calcHover.hovered ? theme.uiRowHover : "transparent")
                     }
 
                     RowLayout {
@@ -1147,7 +1152,7 @@ Window {
                                 Layout.fillWidth: true
                                 text: root.calcExpressionText()
                                 textFormat: Text.PlainText
-                                color: theme.tinyTextPrimary
+                                color: theme.uiTextPrimary
                                 font.family: theme.uiFontFamily
                                 font.pixelSize: 22
                                 font.weight: Font.Medium
@@ -1161,14 +1166,14 @@ Window {
                                 implicitWidth: exprBadge.implicitWidth + 12
                                 implicitHeight: 17
                                 radius: 6
-                                color: theme.tinyControlSurface
+                                color: theme.uiControlSurface
 
                                 Text {
                                     id: exprBadge
                                     anchors.centerIn: parent
                                     text: root.calcSourceBadge()
                                     textFormat: Text.PlainText
-                                    color: theme.tinyTextSecondary
+                                    color: theme.uiTextSecondary
                                     font.family: theme.uiFontFamily
                                     font.pixelSize: 10
                                     font.weight: Font.Normal
@@ -1178,7 +1183,7 @@ Window {
 
                         IconView {
                             name: "arrow-right"
-                            color: theme.tinyTextTertiary
+                            color: theme.uiTextTertiary
                             size: 15
                             strokeWidth: 1.7
                             Layout.alignment: Qt.AlignVCenter
@@ -1195,7 +1200,7 @@ Window {
                                 Layout.fillWidth: true
                                 text: rowWrap.modelData.title
                                 textFormat: Text.PlainText
-                                color: theme.tinyTextPrimary
+                                color: theme.uiTextPrimary
                                 font.family: theme.uiFontFamily
                                 font.pixelSize: 22
                                 font.weight: Font.DemiBold
@@ -1209,14 +1214,14 @@ Window {
                                 implicitWidth: resultBadge.implicitWidth + 12
                                 implicitHeight: 17
                                 radius: 6
-                                color: theme.tinyControlSurface
+                                color: theme.uiControlSurface
 
                                 Text {
                                     id: resultBadge
                                     anchors.centerIn: parent
                                     text: root.calcTargetBadge(rowWrap.modelData.detail)
                                     textFormat: Text.PlainText
-                                    color: theme.tinyTextSecondary
+                                    color: theme.uiTextSecondary
                                     font.family: theme.uiFontFamily
                                     font.pixelSize: 10
                                     font.weight: Font.Normal
@@ -1245,8 +1250,8 @@ Window {
                     height: root.rowHeight
                     radius: root.rowRadius
                     color: rowWrap.isSelected
-                           ? theme.tinySelection
-                           : (resultList.showRowHover && rowHover.hovered ? theme.tinyHover : "transparent")
+                           ? theme.uiRowSelected
+                           : (resultList.showRowHover && rowHover.hovered ? theme.uiRowHover : "transparent")
 
                     Accessible.role: Accessible.ListItem
                     Accessible.name: rowWrap.modelData.primaryTitle
@@ -1300,7 +1305,7 @@ Window {
                             Layout.maximumWidth: rowSurface.width * 0.52
                             text: rowWrap.modelData.primaryTitle
                             textFormat: Text.PlainText
-                            color: theme.tinyTextPrimary
+                            color: theme.uiTextPrimary
                             font.family: theme.uiFontFamily
                             font.pixelSize: 13
                             font.weight: Font.Normal
@@ -1315,7 +1320,7 @@ Window {
                             Layout.minimumWidth: 0
                             text: subText
                             textFormat: Text.PlainText
-                            color: theme.tinyTextSecondary
+                            color: theme.uiTextSecondary
                             font.family: theme.uiFontFamily
                             font.pixelSize: 12
                             elide: Text.ElideRight
@@ -1332,7 +1337,7 @@ Window {
                             Layout.alignment: Qt.AlignVCenter
                             text: root.kindLabelFor(rowWrap.modelData)
                             textFormat: Text.PlainText
-                            color: theme.tinyTextSecondary
+                            color: theme.uiTextSecondary
                             font.family: theme.uiFontFamily
                             font.pixelSize: 12
                             elide: Text.ElideRight
@@ -1354,7 +1359,7 @@ Window {
             anchors.right: resultList.right
             anchors.rightMargin: root.scrollbarRightMargin
             width: root.scrollbarWidth
-            color: theme.tinyTextPrimary
+            color: theme.uiTextPrimary
             visible: !root.emojiGridMode && hasOverflow
             opacity: root.scrollThumbActive ? 0.42 : 0.0
         }
@@ -1383,7 +1388,7 @@ Window {
                     verticalAlignment: Text.AlignVCenter
                     text: backend.emojiSearchActive ? "Results" : backend.emojiCategoryTitle
                     textFormat: Text.PlainText
-                    color: theme.tinyTextSecondary
+                    color: theme.uiTextSecondary
                     font.family: theme.uiFontFamily
                     font.pixelSize: 11
                     font.weight: Font.Medium
@@ -1393,7 +1398,7 @@ Window {
                     verticalAlignment: Text.AlignVCenter
                     text: String(backend.resultCount)
                     textFormat: Text.PlainText
-                    color: theme.tinyTextTertiary
+                    color: theme.uiTextTertiary
                     font.family: theme.uiFontFamily
                     font.pixelSize: 11
                     font.weight: Font.Medium
@@ -1479,12 +1484,12 @@ Window {
                     height: parent.height - root.emojiSpacing
                     radius: root.emojiCellRadius
                     color: emojiCell.isSelected
-                           ? theme.tinySelection
-                           : (emHover.hovered ? theme.tinyHover : theme.tinyEmojiCell)
+                           ? theme.uiRowSelected
+                           : (emHover.hovered ? theme.uiRowHover : theme.uiEmojiCell)
                     border.width: emojiCell.isSelected || emHover.hovered ? 2 : 0
                     border.color: emojiCell.isSelected
-                                  ? theme.tinyEmojiSelectionBorder
-                                  : theme.tinyEmojiHoverBorder
+                                  ? theme.uiEmojiSelectionBorder
+                                  : theme.uiEmojiHoverBorder
 
                     Rectangle {
                         visible: emojiCell.isSelected || emHover.hovered
@@ -1493,7 +1498,7 @@ Window {
                         radius: Math.max(0, root.emojiCellRadius - 2)
                         color: "transparent"
                         border.width: 1
-                        border.color: theme.tinyEmojiInnerBorder
+                        border.color: theme.uiEmojiInnerBorder
                     }
                 }
 
@@ -1538,7 +1543,7 @@ Window {
             anchors.right: parent.right
             anchors.rightMargin: root.scrollbarRightMargin
             width: root.scrollbarWidth
-            color: theme.tinyTextPrimary
+            color: theme.uiTextPrimary
             visible: root.emojiGridMode && hasOverflow
             opacity: root.emojiScrollActive ? 0.42 : 0.0
         }
@@ -1555,7 +1560,7 @@ Window {
             IconView {
                 anchors.horizontalCenter: parent.horizontalCenter
                 name: backend.windowsAvailable ? "search" : "warning"
-                color: theme.tinyTextTertiary
+                color: theme.uiTextTertiary
                 size: 26
                 strokeWidth: 1.7
             }
@@ -1565,7 +1570,7 @@ Window {
                 horizontalAlignment: Text.AlignHCenter
                 text: backend.emptyMessage
                 textFormat: Text.PlainText
-                color: theme.tinyTextSecondary
+                color: theme.uiTextSecondary
                 font.family: theme.uiFontFamily
                 font.pixelSize: 13
                 elide: Text.ElideMiddle
@@ -1576,7 +1581,7 @@ Window {
                 horizontalAlignment: Text.AlignHCenter
                 text: root.emptyDetailText()
                 textFormat: Text.PlainText
-                color: theme.tinyTextTertiary
+                color: theme.uiTextTertiary
                 font.family: theme.uiFontFamily
                 font.pixelSize: 12
                 wrapMode: Text.Wrap
@@ -1628,7 +1633,7 @@ Window {
             anchors.bottomMargin: 15
             width: 2
             radius: 1
-            color: theme.tinySeparator
+            color: theme.uiSeparator
             visible: resizeMouse.containsMouse || resizeMouse.pressed
         }
 
@@ -1685,8 +1690,8 @@ Window {
                     anchors.centerIn: parent
                     name: root.subScreen ? "chevron-left" : "search"
                     color: root.subScreen && headerIconHover.hovered
-                           ? theme.tinyTextPrimary
-                           : theme.tinyTextSecondary
+                           ? theme.uiTextPrimary
+                           : theme.uiTextSecondary
                     size: 18
                     strokeWidth: 1.6
                 }
@@ -1720,7 +1725,7 @@ Window {
                     visible: searchInput.text.length === 0
                     text: root.searchPlaceholder()
                     textFormat: Text.PlainText
-                    color: theme.tinyTextTertiary
+                    color: theme.uiTextTertiary
                     font.family: theme.uiFontFamily
                     font.pixelSize: 20
                     font.letterSpacing: -0.35
@@ -1733,9 +1738,9 @@ Window {
                     Accessible.name: "Search"
                     anchors.verticalCenter: parent.verticalCenter
                     width: parent.width
-                    color: theme.tinyTextPrimary
-                    selectionColor: theme.tinyControlHover
-                    selectedTextColor: theme.tinyTextPrimary
+                    color: theme.uiTextPrimary
+                    selectionColor: theme.uiControlHover
+                    selectedTextColor: theme.uiTextPrimary
                     font.family: theme.uiFontFamily
                     font.pixelSize: 20
                     font.weight: Font.Normal
@@ -1847,7 +1852,7 @@ Window {
                     height: 28
                     implicitWidth: previewToggleRow.implicitWidth + 16
                     radius: 8
-                    color: previewToggleHover.hovered ? theme.tinyHover : "transparent"
+                    color: previewToggleHover.hovered ? theme.uiRowHover : "transparent"
 
                     Accessible.role: Accessible.Button
                     Accessible.name: backend.filePreviewEnabled ? "Hide previews" : "Show previews"
@@ -1875,8 +1880,8 @@ Window {
                             anchors.verticalCenter: parent.verticalCenter
                             name: "preview"
                             color: backend.filePreviewEnabled
-                                   ? theme.tinyTextPrimary
-                                   : theme.tinyTextSecondary
+                                   ? theme.uiTextPrimary
+                                   : theme.uiTextSecondary
                             size: 14
                             strokeWidth: 1.8
                         }
@@ -1885,8 +1890,8 @@ Window {
                             text: "Preview"
                             textFormat: Text.PlainText
                             color: backend.filePreviewEnabled
-                                   ? theme.tinyTextPrimary
-                                   : theme.tinyTextSecondary
+                                   ? theme.uiTextPrimary
+                                   : theme.uiTextSecondary
                             font.family: theme.uiFontFamily
                             font.pixelSize: 12
                             font.weight: Font.Medium
@@ -1911,10 +1916,10 @@ Window {
                     implicitWidth: emojiCategoryRow.implicitWidth + 16
                     radius: 8
                     color: emojiCategoryHover.hovered || root.emojiMenuOpen
-                           ? theme.tinyHover
+                           ? theme.uiRowHover
                            : "transparent"
                     border.width: activeFocus ? 1 : 0
-                    border.color: theme.tinyAccent
+                    border.color: theme.uiAccent
                     activeFocusOnTab: true
 
                     Accessible.role: Accessible.Button
@@ -1942,7 +1947,7 @@ Window {
                         IconView {
                             anchors.verticalCenter: parent.verticalCenter
                             name: "grid"
-                            color: theme.tinyTextSecondary
+                            color: theme.uiTextSecondary
                             size: 13
                             strokeWidth: 1.8
                         }
@@ -1950,7 +1955,7 @@ Window {
                             anchors.verticalCenter: parent.verticalCenter
                             text: backend.emojiCategoryTitle
                             textFormat: Text.PlainText
-                            color: theme.tinyTextSecondary
+                            color: theme.uiTextSecondary
                             font.family: theme.uiFontFamily
                             font.pixelSize: 12
                             font.weight: Font.Medium
@@ -1958,7 +1963,7 @@ Window {
                         IconView {
                             anchors.verticalCenter: parent.verticalCenter
                             name: "chevron-down"
-                            color: theme.tinyTextSecondary
+                            color: theme.uiTextSecondary
                             size: 10
                             strokeWidth: 2.0
                         }
@@ -1989,7 +1994,7 @@ Window {
             anchors.fill: parent
 
             ShapePath {
-                fillColor: theme.light ? Qt.rgba(0, 0, 0, 0.045) : Qt.rgba(1, 1, 1, 0.07)
+                fillColor: theme.uiFooterFill
                 strokeColor: "transparent"
                 strokeWidth: 0
                 PathSvg {
@@ -2004,7 +2009,7 @@ Window {
             anchors.right: parent.right
             anchors.top: parent.top
             height: 1
-            color: theme.tinySeparator
+            color: theme.uiSeparator
         }
 
         // Emoji hover/selection label, left-aligned in the footer strip.
@@ -2022,7 +2027,7 @@ Window {
                      : (backend.resultCount > 0 ? backend.selectedEntryTitle : ""))
                   : ""
             textFormat: Text.PlainText
-            color: theme.tinyTextSecondary
+            color: theme.uiTextSecondary
             font.family: theme.uiFontFamily
             font.pixelSize: 12
             font.weight: Font.Medium
@@ -2041,7 +2046,7 @@ Window {
             height: 28
             implicitWidth: footerSettingsRow.implicitWidth + 22
             radius: 8
-            color: footerSettingsHover.hovered ? theme.tinyHover : "transparent"
+            color: footerSettingsHover.hovered ? theme.uiRowHover : "transparent"
 
             Accessible.role: Accessible.Button
             Accessible.name: "Settings"
@@ -2072,8 +2077,8 @@ Window {
                     text: "Settings"
                     textFormat: Text.PlainText
                     color: footerSettingsHover.hovered
-                           ? theme.tinyTextPrimary
-                           : theme.tinyTextSecondary
+                           ? theme.uiTextPrimary
+                           : theme.uiTextSecondary
                     font.family: theme.uiFontFamily
                     font.pixelSize: 12
                     font.weight: Font.Medium
@@ -2091,10 +2096,10 @@ Window {
             implicitWidth: optionsButtonRow.implicitWidth + 22
             radius: 8
             color: optionsButtonHover.hovered || root.optionsOpen
-                   ? theme.tinyHover
+                   ? theme.uiRowHover
                    : "transparent"
             border.width: activeFocus ? 1 : 0
-            border.color: theme.tinyAccent
+            border.color: theme.uiAccent
             activeFocusOnTab: true
 
             Accessible.role: Accessible.Button
@@ -2123,8 +2128,8 @@ Window {
                     anchors.verticalCenter: parent.verticalCenter
                     name: "sliders"
                     color: optionsButtonHover.hovered || root.optionsOpen
-                           ? theme.tinyTextPrimary
-                           : theme.tinyTextSecondary
+                           ? theme.uiTextPrimary
+                           : theme.uiTextSecondary
                     size: 14
                     strokeWidth: 1.8
                 }
@@ -2133,8 +2138,8 @@ Window {
                     text: "Options"
                     textFormat: Text.PlainText
                     color: optionsButtonHover.hovered || root.optionsOpen
-                           ? theme.tinyTextPrimary
-                           : theme.tinyTextSecondary
+                           ? theme.uiTextPrimary
+                           : theme.uiTextSecondary
                     font.family: theme.uiFontFamily
                     font.pixelSize: 12
                     font.weight: Font.Medium
@@ -2186,7 +2191,7 @@ Window {
                 height: 16
                 text: backend.selectedEntryTitle
                 textFormat: Text.PlainText
-                color: theme.tinyTextSecondary
+                color: theme.uiTextSecondary
                 font.family: theme.uiFontFamily
                 font.pixelSize: 11
                 font.weight: Font.Medium
@@ -2227,8 +2232,8 @@ Window {
                     width: actionList.width
                     height: root.menuRowHeight
                     radius: 10
-                    color: isSelected ? theme.tinyMenuHover
-                                      : (actHover.hovered ? theme.tinyHover : "transparent")
+                    color: isSelected ? theme.uiMenuHover
+                                      : (actHover.hovered ? theme.uiRowHover : "transparent")
 
                     Accessible.role: Accessible.ListItem
                     Accessible.name: actRow.modelData.title
@@ -2259,7 +2264,7 @@ Window {
                             IconView {
                                 anchors.centerIn: parent
                                 name: actRow.modelData.iconName || "gear"
-                                color: theme.tinyMenuSymbol
+                                color: theme.uiMenuSymbol
                                 size: 16
                                 strokeWidth: 1.7
                             }
@@ -2274,7 +2279,7 @@ Window {
                                 Layout.fillWidth: true
                                 text: actRow.modelData.title
                                 textFormat: Text.PlainText
-                                color: theme.tinyTextPrimary
+                                color: theme.uiTextPrimary
                                 font.family: theme.uiFontFamily
                                 font.pixelSize: 13
                                 font.weight: Font.Normal
@@ -2286,7 +2291,7 @@ Window {
                                 Layout.fillWidth: true
                                 text: actRow.modelData.detail || ""
                                 textFormat: Text.PlainText
-                                color: theme.tinyTextSecondary
+                                color: theme.uiTextSecondary
                                 font.family: theme.uiFontFamily
                                 font.pixelSize: 11
                                 elide: Text.ElideRight
@@ -2307,7 +2312,7 @@ Window {
                 anchors.verticalCenter: actionList.verticalCenter
                 text: "No Results"
                 textFormat: Text.PlainText
-                color: theme.tinyTextTertiary
+                color: theme.uiTextTertiary
                 font.family: theme.uiFontFamily
                 font.pixelSize: 13
             }
@@ -2318,7 +2323,7 @@ Window {
                 anchors.right: parent.right
                 anchors.bottom: actionSearchField.top
                 height: 1
-                color: theme.tinySeparator
+                color: theme.uiSeparator
             }
 
             Item {
@@ -2335,7 +2340,7 @@ Window {
                     visible: actionInput.text.length === 0
                     text: "Search for actions\u2026"
                     textFormat: Text.PlainText
-                    color: theme.tinyTextTertiary
+                    color: theme.uiTextTertiary
                     font.family: theme.uiFontFamily
                     font.pixelSize: 13
                 }
@@ -2349,9 +2354,9 @@ Window {
                     anchors.leftMargin: 18
                     anchors.rightMargin: 18
                     anchors.verticalCenter: parent.verticalCenter
-                    color: theme.tinyTextPrimary
-                    selectionColor: theme.tinyControlHover
-                    selectedTextColor: theme.tinyTextPrimary
+                    color: theme.uiTextPrimary
+                    selectionColor: theme.uiControlHover
+                    selectedTextColor: theme.uiTextPrimary
                     font.family: theme.uiFontFamily
                     font.pixelSize: 13
                     clip: true
@@ -2444,7 +2449,7 @@ Window {
                     visible: optionsInput.text.length === 0
                     text: "Search options and actions\u2026"
                     textFormat: Text.PlainText
-                    color: theme.tinyTextTertiary
+                    color: theme.uiTextTertiary
                     font.family: theme.uiFontFamily
                     font.pixelSize: 13
                 }
@@ -2458,9 +2463,9 @@ Window {
                     anchors.leftMargin: 18
                     anchors.rightMargin: 18
                     anchors.verticalCenter: parent.verticalCenter
-                    color: theme.tinyTextPrimary
-                    selectionColor: theme.tinyControlHover
-                    selectedTextColor: theme.tinyTextPrimary
+                    color: theme.uiTextPrimary
+                    selectionColor: theme.uiControlHover
+                    selectedTextColor: theme.uiTextPrimary
                     font.family: theme.uiFontFamily
                     font.pixelSize: 13
                     clip: true
@@ -2504,7 +2509,7 @@ Window {
                 anchors.right: parent.right
                 anchors.top: optionsSearchField.bottom
                 height: 1
-                color: theme.tinySeparator
+                color: theme.uiSeparator
             }
 
             ListView {
@@ -2566,7 +2571,7 @@ Window {
                                 Layout.alignment: Qt.AlignVCenter
                                 text: optionRow.modelData.title
                                 textFormat: Text.PlainText
-                                color: theme.tinyTextSecondary
+                                color: theme.uiTextSecondary
                                 font.family: theme.uiFontFamily
                                 font.pixelSize: 11
                                 font.weight: Font.Medium
@@ -2578,7 +2583,7 @@ Window {
                                 visible: String(optionRow.modelData.count || "").length > 0
                                 text: optionRow.modelData.count || ""
                                 textFormat: Text.PlainText
-                                color: theme.tinyTextTertiary
+                                color: theme.uiTextTertiary
                                 font.family: theme.uiFontFamily
                                 font.pixelSize: 11
                                 font.weight: Font.Medium
@@ -2603,7 +2608,7 @@ Window {
                                 Layout.minimumWidth: 0
                                 text: optionRow.modelData.title
                                 textFormat: Text.PlainText
-                                color: theme.tinyTextSecondary
+                                color: theme.uiTextSecondary
                                 font.family: theme.uiFontFamily
                                 font.pixelSize: 12
                                 elide: Text.ElideRight
@@ -2621,8 +2626,8 @@ Window {
                         anchors.fill: parent
                         radius: 10
                         color: optionRow.isSelected
-                               ? theme.tinyMenuHover
-                               : (optionHover.hovered ? theme.tinyHover : "transparent")
+                               ? theme.uiMenuHover
+                               : (optionHover.hovered ? theme.uiRowHover : "transparent")
 
                         Accessible.role: Accessible.ListItem
                         Accessible.name: optionRow.modelData.title
@@ -2654,7 +2659,7 @@ Window {
                                 IconView {
                                     anchors.centerIn: parent
                                     name: optionRow.modelData.iconName || "gear"
-                                    color: theme.tinyMenuSymbol
+                                    color: theme.uiMenuSymbol
                                     size: 16
                                     strokeWidth: 1.7
                                 }
@@ -2669,7 +2674,7 @@ Window {
                                     Layout.fillWidth: true
                                     text: optionRow.modelData.title
                                     textFormat: Text.PlainText
-                                    color: theme.tinyTextPrimary
+                                    color: theme.uiTextPrimary
                                     font.family: theme.uiFontFamily
                                     font.pixelSize: 13
                                     font.weight: Font.Normal
@@ -2680,7 +2685,7 @@ Window {
                                     visible: String(optionRow.modelData.detail || "").length > 0
                                     text: optionRow.modelData.detail || ""
                                     textFormat: Text.PlainText
-                                    color: theme.tinyTextSecondary
+                                    color: theme.uiTextSecondary
                                     font.family: theme.uiFontFamily
                                     font.pixelSize: 11
                                     elide: Text.ElideRight
@@ -2706,7 +2711,7 @@ Window {
                 anchors.rightMargin: 8
                 height: 18
                 gradient: Gradient {
-                    GradientStop { position: 0.0; color: theme.tinyMenuBackground }
+                    GradientStop { position: 0.0; color: theme.uiPopoverBackground }
                     GradientStop { position: 1.0; color: "transparent" }
                 }
             }
@@ -2722,7 +2727,7 @@ Window {
                 height: 18
                 gradient: Gradient {
                     GradientStop { position: 0.0; color: "transparent" }
-                    GradientStop { position: 1.0; color: theme.tinyMenuBackground }
+                    GradientStop { position: 1.0; color: theme.uiPopoverBackground }
                 }
             }
 
@@ -2733,7 +2738,7 @@ Window {
                 anchors.topMargin: 24
                 text: "No matching options"
                 textFormat: Text.PlainText
-                color: theme.tinyTextTertiary
+                color: theme.uiTextTertiary
                 font.family: theme.uiFontFamily
                 font.pixelSize: 13
             }
@@ -2772,7 +2777,7 @@ Window {
                     visible: emojiMenuInput.text.length === 0
                     text: "Search\u2026"
                     textFormat: Text.PlainText
-                    color: theme.tinyTextTertiary
+                    color: theme.uiTextTertiary
                     font.family: theme.uiFontFamily
                     font.pixelSize: 13
                 }
@@ -2786,9 +2791,9 @@ Window {
                     anchors.leftMargin: 18
                     anchors.rightMargin: 18
                     anchors.verticalCenter: parent.verticalCenter
-                    color: theme.tinyTextPrimary
-                    selectionColor: theme.tinyControlHover
-                    selectedTextColor: theme.tinyTextPrimary
+                    color: theme.uiTextPrimary
+                    selectionColor: theme.uiControlHover
+                    selectedTextColor: theme.uiTextPrimary
                     font.family: theme.uiFontFamily
                     font.pixelSize: 13
                     clip: true
@@ -2829,7 +2834,7 @@ Window {
                 anchors.right: parent.right
                 anchors.top: emojiSearchField.bottom
                 height: 1
-                color: theme.tinySeparator
+                color: theme.uiSeparator
             }
 
             ListView {
@@ -2866,8 +2871,8 @@ Window {
                     width: emojiMenuList.width
                     height: root.menuRowHeight
                     radius: 10
-                    color: isSelected ? theme.tinyMenuHover
-                                      : (catRowHover.hovered ? theme.tinyHover : "transparent")
+                    color: isSelected ? theme.uiMenuHover
+                                      : (catRowHover.hovered ? theme.uiRowHover : "transparent")
 
                     Accessible.role: Accessible.ListItem
                     Accessible.name: emojiCatRow.modelData.title
@@ -2897,7 +2902,7 @@ Window {
                             IconView {
                                 anchors.centerIn: parent
                                 name: emojiCatRow.modelData.iconName || "face"
-                                color: theme.tinyMenuSymbol
+                                color: theme.uiMenuSymbol
                                 size: 16
                                 strokeWidth: 1.7
                             }
@@ -2907,7 +2912,7 @@ Window {
                             Layout.minimumWidth: 0
                             text: emojiCatRow.modelData.title
                             textFormat: Text.PlainText
-                            color: theme.tinyTextPrimary
+                            color: theme.uiTextPrimary
                             font.family: theme.uiFontFamily
                             font.pixelSize: 13
                             elide: Text.ElideRight
@@ -2916,7 +2921,7 @@ Window {
                             visible: emojiCatRow.isCurrent
                             Layout.alignment: Qt.AlignVCenter
                             name: "check"
-                            color: theme.tinyTextSecondary
+                            color: theme.uiTextSecondary
                             size: 14
                             strokeWidth: 1.8
                         }
@@ -2930,7 +2935,7 @@ Window {
                 anchors.verticalCenter: emojiMenuList.verticalCenter
                 text: "No Results"
                 textFormat: Text.PlainText
-                color: theme.tinyTextTertiary
+                color: theme.uiTextTertiary
                 font.family: theme.uiFontFamily
                 font.pixelSize: 13
             }
@@ -2955,8 +2960,8 @@ Window {
         height: 34
         width: Math.min(420, pillRow.implicitWidth + 28)
         radius: 17
-        color: theme.tinyMenuBackground
-        border.color: isWarning ? theme.warningBorder : theme.tinyMenuBorder
+        color: theme.uiPopoverBackground
+        border.color: isWarning ? theme.uiWarningBorder : theme.uiPopoverBorder
         border.width: 1
 
         Row {
@@ -2967,7 +2972,7 @@ Window {
             IconView {
                 anchors.verticalCenter: parent.verticalCenter
                 name: statusPill.isWarning ? "warning" : "check"
-                color: statusPill.isWarning ? theme.warning : theme.tinyAccent
+                color: statusPill.isWarning ? theme.uiWarning : theme.uiAccent
                 size: 15
                 strokeWidth: 1.8
             }
@@ -2976,7 +2981,7 @@ Window {
                 width: Math.min(360, implicitWidth)
                 text: statusPill.message
                 textFormat: Text.PlainText
-                color: theme.tinyTextPrimary
+                color: theme.uiTextPrimary
                 font.family: theme.uiFontFamily
                 font.pixelSize: 12
                 font.weight: Font.Medium
@@ -2994,6 +2999,8 @@ Window {
         visible: backend.settingsOpen && !backend.onboardingOpen
         source: "qrc:/SettingsView.qml"
         z: 100
+        onLoaded: root.settingsViewRef = item
+        onActiveChanged: if (!active) root.settingsViewRef = null
     }
 
     // ── Lazy-loaded Welcome Guide / onboarding ────────────────────────────

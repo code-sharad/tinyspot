@@ -6,15 +6,19 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QImage>
 #include <QMetaType>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QScopeGuard>
 #include <QSet>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <algorithm>
+#include <cmath>
 
 namespace {
 
@@ -60,6 +64,42 @@ QStringList themeIds(const Theme &theme) {
     for (const QVariant &v : options)
         ids.push_back(v.toMap().value(QStringLiteral("id")).toString());
     return ids;
+}
+
+double testLuminance(const QColor &color) {
+    auto lin = [](double v) {
+        return v <= 0.03928 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * lin(color.redF()) + 0.7152 * lin(color.greenF()) + 0.0722 * lin(color.blueF());
+}
+
+double testContrast(const QColor &a, const QColor &b) {
+    const double l1 = testLuminance(a);
+    const double l2 = testLuminance(b);
+    return (std::max(l1, l2) + 0.05) / (std::min(l1, l2) + 0.05);
+}
+
+QColor testOpaque(const QColor &color) {
+    QColor out = color;
+    out.setAlpha(255);
+    return out;
+}
+
+QColor testComposite(const QColor &top, const QColor &bottom) {
+    const double ta = top.alphaF();
+    const double ba = bottom.alphaF();
+    const double outA = ta + ba * (1.0 - ta);
+    if (outA <= 0.0001)
+        return QColor(0, 0, 0, 0);
+    auto mix = [&](float t, float b) {
+        return static_cast<float>((double(t) * ta + double(b) * ba * (1.0 - ta)) / outA);
+    };
+    QColor out;
+    out.setRgbF(std::clamp(mix(top.redF(), bottom.redF()), 0.0f, 1.0f),
+                std::clamp(mix(top.greenF(), bottom.greenF()), 0.0f, 1.0f),
+                std::clamp(mix(top.blueF(), bottom.blueF()), 0.0f, 1.0f));
+    out.setAlphaF(static_cast<float>(std::clamp(outA, 0.0, 1.0)));
+    return out;
 }
 
 } // namespace
@@ -250,6 +290,509 @@ private slots:
         writeFile(themesDir + QStringLiteral("/solarized/colors.toml"),
                   "mode = \"light\"\nbackground = #fdf6e3\nforeground = #657b83\naccent = #268bd2\n");
         QTRY_VERIFY_WITH_TIMEOUT(themeIds(theme).contains(QStringLiteral("omarchy:solarized")), 2000);
+    }
+
+    void themeEngineContrastSurfaceModesAndDefaults() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString themesDir = dir.filePath(QStringLiteral("themes"));
+        writeFile(themesDir + QStringLiteral("/catppuccin-demo/colors.toml"),
+                  "mode = \"dark\"\nbackground = \"#1e1e2e\"\nforeground = \"#cdd6f4\"\naccent = \"#89b4fa\"\nred = \"#f38ba8\"\nyellow = \"#f9e2af\"\n");
+        writeFile(themesDir + QStringLiteral("/nord-demo/colors.toml"),
+                  "mode = \"dark\"\nbackground = \"#2e3440\"\nforeground = \"#d8dee9\"\naccent = \"#88c0d0\"\n");
+        writeFile(themesDir + QStringLiteral("/gruvbox-demo/colors.toml"),
+                  "mode = \"dark\"\nbackground = \"#282828\"\nforeground = \"#ebdbb2\"\naccent = \"#d79921\"\n");
+        writeFile(themesDir + QStringLiteral("/latte-demo/colors.toml"),
+                  "mode = \"light\"\nbackground = \"#eff1f5\"\nforeground = \"#4c4f69\"\naccent = \"#1e66f5\"\nred = \"#d20f39\"\norange = \"#fe640b\"\n");
+        writeFile(themesDir + QStringLiteral("/white-demo/colors.toml"),
+                  "mode = \"light\"\nbackground = \"#ffffff\"\nforeground = \"#111111\"\naccent = \"#0066cc\"\n");
+        writeFile(themesDir + QStringLiteral("/low-contrast-demo/colors.toml"),
+                  "mode = \"dark\"\nbackground = \"#242424\"\nforeground = \"#3a3a3a\"\naccent = \"#2c2c2c\"\n");
+
+        Theme theme(dir.filePath(QStringLiteral("missing.toml")));
+        theme.setThemeSearchDirsForTest({themesDir});
+        QVERIFY(themeIds(theme).contains(QStringLiteral("tinyspot")));
+        QVERIFY(themeIds(theme).contains(QStringLiteral("omarchy:low-contrast-demo")));
+
+        auto verifyCurrent = [&](const QString &id, const QString &mode) {
+            const QString context = id + QStringLiteral(" / ") + mode;
+            if (mode == QLatin1String("solid")) {
+                QCOMPARE(theme.uiPanelFill().alpha(), 255);
+                QCOMPARE(theme.uiSettingsBackground().alpha(), 255);
+                QCOMPARE(theme.uiSettingsSidebar().alpha(), 255);
+                QCOMPARE(theme.uiSettingsCard().alpha(), 255);
+                QCOMPARE(theme.uiCardFill().alpha(), 255);
+                QCOMPARE(theme.uiPopoverBackground().alpha(), 255);
+            } else {
+                const double panelA = theme.uiPanelFill().alphaF();
+                QVERIFY2(panelA >= 0.65 && panelA <= 0.801,
+                         qPrintable(context + QStringLiteral(" panel alpha ") + QString::number(panelA)));
+                const double settingsA = theme.uiSettingsBackground().alphaF();
+                QVERIFY2(settingsA >= 0.85 && settingsA <= 0.951,
+                         qPrintable(context + QStringLiteral(" settings alpha ") + QString::number(settingsA)));
+                const double popoverEffective = testComposite(theme.uiPopoverBackground(), theme.uiPanelFill()).alphaF();
+                QVERIFY2(popoverEffective >= 0.92 && popoverEffective <= 0.981,
+                         qPrintable(context + QStringLiteral(" popover alpha ") + QString::number(popoverEffective)));
+                const double cardEffective = testComposite(theme.uiSettingsCard(), theme.uiSettingsBackground()).alphaF();
+                QVERIFY2(cardEffective >= 0.85 && cardEffective <= 0.951,
+                         qPrintable(context + QStringLiteral(" card alpha ") + QString::number(cardEffective)));
+                const double sidebarEffective = testComposite(theme.uiSettingsSidebar(), theme.uiSettingsBackground()).alphaF();
+                QVERIFY2(sidebarEffective >= 0.85 && sidebarEffective <= 0.951,
+                         qPrintable(context + QStringLiteral(" sidebar alpha ") + QString::number(sidebarEffective)));
+            }
+
+            const QList<QColor> baseSurfaces = {
+                testOpaque(theme.uiPanelFill()),
+                testOpaque(theme.uiSettingsBackground()),
+                testOpaque(theme.uiSettingsSidebar()),
+                testOpaque(theme.uiSettingsCard()),
+                testOpaque(theme.uiCardFill()),
+                testOpaque(theme.uiPopoverBackground()),
+            };
+            auto checkBase = [&](const QColor &foreground, double minimum, const char *label) {
+                for (const QColor &bg : baseSurfaces) {
+                    const double ratio = testContrast(foreground, bg);
+                    QVERIFY2(ratio >= minimum,
+                             qPrintable(context + QLatin1Char(' ') + QLatin1String(label)
+                                        + QStringLiteral(" contrast ") + QString::number(ratio, 'f', 2)
+                                        + QStringLiteral(" < ") + QString::number(minimum, 'f', 2)));
+                }
+            };
+            checkBase(theme.uiTextPrimary(), 7.0, "primary");
+            checkBase(theme.uiTextSecondary(), 4.5, "secondary");
+            checkBase(theme.uiTextTertiary(), 4.5, "tertiary");
+            checkBase(theme.uiAccent(), 4.5, "accent");
+            checkBase(theme.uiWarning(), 4.5, "warning");
+            checkBase(theme.uiDanger(), 4.5, "danger");
+            const double onAccent = testContrast(theme.uiOnAccent(), theme.uiAccent());
+            QVERIFY2(onAccent >= 4.5, qPrintable(context + QStringLiteral(" onAccent ")
+                                                + QString::number(onAccent, 'f', 2)));
+
+            if (mode == QLatin1String("frosted")) {
+                QList<QColor> extremeSurfaces;
+                QList<QColor> extremeTextBackdrops;
+                for (const QColor &wall : {QColor(Qt::white), QColor(Qt::black)}) {
+                    const QColor panel = testComposite(theme.uiPanelFill(), wall);
+                    const QColor settings = testComposite(theme.uiSettingsBackground(), wall);
+                    const QColor sidebar = testComposite(theme.uiSettingsSidebar(), settings);
+                    const QColor card = testComposite(theme.uiSettingsCard(), settings);
+                    const QColor cardFill = testComposite(theme.uiCardFill(), panel);
+                    const QColor popover = testComposite(theme.uiPopoverBackground(), panel);
+                    extremeSurfaces << panel << settings << sidebar << card << cardFill << popover;
+                    extremeTextBackdrops << panel << settings << sidebar << card << cardFill << popover
+                                         << testComposite(theme.uiRowSelected(), panel)
+                                         << testComposite(theme.uiRowSelectedHover(), panel)
+                                         << testComposite(theme.uiSidebarSelection(), sidebar)
+                                         << testComposite(theme.uiControlSurface(), card);
+                    for (const QColor &surface : {panel, settings, sidebar, card, cardFill, popover}) {
+                        extremeTextBackdrops << testComposite(theme.uiRowSelected(), surface)
+                                             << testComposite(theme.uiRowSelectedHover(), surface)
+                                             << testComposite(theme.uiSidebarSelection(), surface)
+                                             << testComposite(theme.uiControlSurface(), surface);
+                    }
+                }
+                auto checkExtreme = [&](const QColor &foreground, double minimum, const char *label,
+                                        const QList<QColor> &backdrops) {
+                    for (const QColor &bg : backdrops) {
+                        const double ratio = testContrast(foreground, bg);
+                        QVERIFY2(ratio >= minimum,
+                                 qPrintable(context + QLatin1Char(' ') + QLatin1String(label)
+                                            + QStringLiteral(" extreme contrast ") + QString::number(ratio, 'f', 2)
+                                            + QStringLiteral(" < ") + QString::number(minimum, 'f', 2)));
+                    }
+                };
+                checkExtreme(theme.uiTextPrimary(), 4.5, "primary", extremeTextBackdrops);
+                checkExtreme(theme.uiTextSecondary(), 4.0, "secondary", extremeTextBackdrops);
+                checkExtreme(theme.uiTextTertiary(), 3.5, "tertiary", extremeTextBackdrops);
+                checkExtreme(theme.uiAccent(), 3.0, "accent", extremeSurfaces);
+                checkExtreme(theme.uiWarning(), 3.5, "warning", extremeSurfaces);
+                checkExtreme(theme.uiDanger(), 3.5, "danger", extremeSurfaces);
+            }
+        };
+
+        auto verifyAllThemes = [&]() {
+            for (const QString &mode : {QStringLiteral("frosted"), QStringLiteral("solid")}) {
+                theme.setSurfaceMode(mode);
+                const QVariantList options = theme.availableThemes();
+                for (const QVariant &value : options) {
+                    const QVariantMap map = value.toMap();
+                    const QString id = map.value(QStringLiteral("id")).toString();
+                    const QVariantMap preview = map.value(QStringLiteral("preview")).toMap();
+                    for (const QString &key : {QStringLiteral("bg"), QStringLiteral("surface"),
+                                               QStringLiteral("fg"), QStringLiteral("muted"),
+                                               QStringLiteral("accent"), QStringLiteral("onAccent"),
+                                               QStringLiteral("border"), QStringLiteral("selection")}) {
+                        QVERIFY2(preview.contains(key), qPrintable(id + QStringLiteral(" preview missing ") + key));
+                        QVERIFY2(QColor(preview.value(key).toString()).isValid(),
+                                 qPrintable(id + QStringLiteral(" preview invalid ") + key));
+                    }
+                    theme.setThemeSelection(id);
+                    verifyCurrent(id, mode);
+                }
+            }
+        };
+        verifyAllThemes();
+
+        // TinySpot is the default dual-appearance theme; Light/Dark preserve
+        // the same geometry and each have their own palette identity.
+        theme.setSurfaceMode(QStringLiteral("frosted"));
+        theme.setAppearanceMode(QStringLiteral("dark"));
+        theme.setThemeSelection(QStringLiteral("tinyspot"));
+        QCOMPARE(theme.activeThemeId(), QStringLiteral("tinyspot"));
+        QVERIFY(theme.supportsAppearance());
+        QCOMPARE(theme.activeThemeName(), QStringLiteral("TinySpot Dark"));
+        QVERIFY(!theme.light());
+        const QColor darkPanel = testOpaque(theme.uiPanelFill());
+        const QColor darkAccent = theme.uiAccent();
+        for (const QVariant &value : theme.availableThemes()) {
+            const QVariantMap map = value.toMap();
+            if (map.value(QStringLiteral("id")).toString() != QStringLiteral("tinyspot"))
+                continue;
+            const QVariantMap preview = map.value(QStringLiteral("preview")).toMap();
+            QCOMPARE(preview.value(QStringLiteral("accent")).toString(), theme.uiAccent().name());
+            QCOMPARE(preview.value(QStringLiteral("fg")).toString(), theme.uiTextPrimary().name());
+            QCOMPARE(preview.value(QStringLiteral("muted")).toString(), theme.uiTextSecondary().name());
+            break;
+        }
+        theme.setAppearanceMode(QStringLiteral("light"));
+        QVERIFY(theme.light());
+        QCOMPARE(theme.activeThemeId(), QStringLiteral("tinyspot"));
+        QCOMPARE(theme.activeThemeName(), QStringLiteral("TinySpot Light"));
+        QVERIFY(darkPanel != testOpaque(theme.uiPanelFill()));
+        QVERIFY(darkAccent != theme.uiAccent());
+
+        // Imported single-appearance themes keep their native appearance.
+        theme.setThemeSelection(QStringLiteral("omarchy:catppuccin-demo"));
+        QVERIFY(!theme.light());
+        QVERIFY(!theme.supportsAppearance());
+
+        // Surface preference is independent of theme selection and appearance.
+        theme.setSurfaceMode(QStringLiteral("solid"));
+        theme.setThemeSelection(QStringLiteral("tinyspot"));
+        QVERIFY(theme.light());
+        QCOMPARE(theme.uiPanelFill().alpha(), 255);
+        theme.setSurfaceMode(QStringLiteral("frosted"));
+        QVERIFY(theme.uiPanelFill().alpha() < 255);
+
+        // TinySpot "system" appearance follows the Omarchy colors.toml light/dark mode.
+        const QString lightSystemTheme = dir.filePath(QStringLiteral("system-light.toml"));
+        writeFile(lightSystemTheme,
+                  "mode = \"light\"\nbackground = \"#eff1f5\"\nforeground = \"#4c4f69\"\naccent = \"#1e66f5\"\n");
+        Theme systemTheme(lightSystemTheme);
+        systemTheme.setAppearanceMode(QStringLiteral("system"));
+        systemTheme.setThemeSelection(QStringLiteral("tinyspot"));
+        QVERIFY(systemTheme.light());
+        QCOMPARE(systemTheme.activeThemeName(), QStringLiteral("TinySpot Light"));
+
+        // Optional live check for every installed Omarchy theme on this machine.
+        if (QDir(QStringLiteral("/usr/share/omarchy/themes")).exists()) {
+            theme.setThemeSearchDirsForTest({QStringLiteral("/usr/share/omarchy/themes")});
+            verifyAllThemes();
+        }
+    }
+
+    void qmlThemePickerPreviewsSurfaceAppearanceAndReset() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const bool hadCfg = qEnvironmentVariableIsSet("XDG_CONFIG_HOME");
+        const QByteArray prevCfg = qgetenv("XDG_CONFIG_HOME");
+        auto restoreCfg = qScopeGuard([&]() {
+            if (hadCfg) qputenv("XDG_CONFIG_HOME", prevCfg); else qunsetenv("XDG_CONFIG_HOME");
+        });
+        qputenv("XDG_CONFIG_HOME", dir.path().toUtf8());
+
+        const QString themesDir = dir.filePath(QStringLiteral("themes"));
+        writeFile(themesDir + QStringLiteral("/catppuccin-demo/colors.toml"),
+                  "mode = \"dark\"\nbackground = \"#1e1e2e\"\nforeground = \"#cdd6f4\"\naccent = \"#89b4fa\"\n");
+        writeFile(themesDir + QStringLiteral("/nord-demo/colors.toml"),
+                  "mode = \"dark\"\nbackground = \"#2e3440\"\nforeground = \"#d8dee9\"\naccent = \"#88c0d0\"\n");
+
+        Theme theme(dir.filePath(QStringLiteral("missing.toml")));
+        theme.setThemeSearchDirsForTest({themesDir});
+        Backend backend(QStringLiteral("software"));
+        theme.setAppearanceMode(backend.appearanceMode());
+        theme.setSurfaceMode(backend.surfaceMode());
+        theme.setThemeSelection(backend.themeId());
+        theme.setRadiusOverride(backend.cornerRadiusOverride());
+        QObject::connect(&backend, &Backend::themeSettingChanged, &theme, &Theme::setThemeSelection);
+        QObject::connect(&backend, &Backend::appearanceSettingChanged, &theme, &Theme::setAppearanceMode);
+        QObject::connect(&backend, &Backend::surfaceSettingChanged, &theme, &Theme::setSurfaceMode);
+        QObject::connect(&backend, &Backend::cornerRadiusSettingChanged, &theme, &Theme::setRadiusOverride);
+
+        g_qmlWarnings = 0;
+        g_prevHandler = qInstallMessageHandler(warningCounter);
+        auto restoreHandler = qScopeGuard([&]() { qInstallMessageHandler(g_prevHandler); });
+
+        QQmlApplicationEngine engine;
+        installIconImageProvider(engine);
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *win = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+        QVERIFY(win != nullptr);
+        win->show();
+        QVERIFY(QTest::qWaitForWindowExposed(win));
+
+        backend.openSettings();
+        QTRY_VERIFY(win->findChild<QQuickItem *>(QStringLiteral("settingsView")) != nullptr);
+        auto *settingsView = win->findChild<QQuickItem *>(QStringLiteral("settingsView"));
+        settingsView->setProperty("activeTab", 1);
+        QTRY_VERIFY(win->findChild<QQuickItem *>(QStringLiteral("settingsScrollPane")) != nullptr);
+        auto *paneScroll = win->findChild<QQuickItem *>(QStringLiteral("settingsScrollPane"));
+        QTest::qWait(120);
+
+        auto findTile = [&](const QString &id) -> QQuickItem * {
+            QList<QQuickItem *> stack{settingsView};
+            while (!stack.isEmpty()) {
+                QQuickItem *item = stack.takeLast();
+                if (!item)
+                    continue;
+                const QVariant opt = item->property("option");
+                if (opt.isValid()) {
+                    const QVariantMap map = opt.toMap();
+                    if (map.value(QStringLiteral("id")).toString() == id)
+                        return item;
+                }
+                const auto children = item->childItems();
+                for (QQuickItem *child : children)
+                    stack.push_back(child);
+            }
+            return nullptr;
+        };
+        auto tileProperty = [&](const QString &id, const char *property) -> QVariant {
+            QQuickItem *tile = findTile(id);
+            return tile ? tile->property(property) : QVariant();
+        };
+        auto clickItem = [&](QQuickItem *item) {
+            QVERIFY(item != nullptr);
+            const QPointF pt = item->mapToScene(QPointF(item->width() / 2.0, item->height() / 2.0));
+            QVERIFY2(pt.y() >= 0 && pt.y() <= win->height(),
+                     qPrintable(QStringLiteral("item center y %1 outside window %2").arg(pt.y()).arg(win->height())));
+            QTest::mouseClick(win, Qt::LeftButton, Qt::NoModifier, pt.toPoint());
+        };
+        auto scrollToItem = [&](QQuickItem *item, double targetY = 150.0) {
+            QVERIFY(item != nullptr);
+            QObject *contentObj = paneScroll->property("contentItem").value<QObject *>();
+            auto *content = qobject_cast<QQuickItem *>(contentObj);
+            QVERIFY(content != nullptr);
+            const double itemY = item->mapToItem(content, QPointF(0, 0)).y();
+            const double maxY = qMax(0.0, paneScroll->property("contentHeight").toDouble()
+                                               - paneScroll->height());
+            paneScroll->setProperty("contentY", qBound(0.0, itemY - targetY, maxY));
+            QTest::qWait(120);
+        };
+        auto imageDiff = [](const QImage &a, const QImage &b) {
+            if (a.size() != b.size() || a.isNull() || b.isNull())
+                return -1;
+            const QImage ia = a.convertToFormat(QImage::Format_ARGB32);
+            const QImage ib = b.convertToFormat(QImage::Format_ARGB32);
+            int diff = 0;
+            for (int y = 0; y < ia.height(); y += 3) {
+                for (int x = 0; x < ia.width(); x += 3) {
+                    if (ia.pixel(x, y) != ib.pixel(x, y))
+                        ++diff;
+                }
+            }
+            return diff;
+        };
+
+        // Theme picker tiles expose resolved preview palettes and selection state.
+        QQuickItem *tinyTile = findTile(QStringLiteral("tinyspot"));
+        QVERIFY(tinyTile != nullptr);
+        QTRY_VERIFY(tinyTile->property("selected").toBool());
+        const QVariantMap tinyPreview = tinyTile->property("preview").toMap();
+        QVERIFY(tinyPreview.contains(QStringLiteral("bg")));
+        QVERIFY(tinyPreview.contains(QStringLiteral("surface")));
+        QVERIFY(tinyPreview.contains(QStringLiteral("accent")));
+        QVERIFY(tinyPreview.contains(QStringLiteral("selection")));
+        QVERIFY(findTile(QStringLiteral("system")) != nullptr);
+        QVERIFY(findTile(QStringLiteral("dark")) != nullptr);
+        QVERIFY(findTile(QStringLiteral("omarchy:catppuccin-demo")) != nullptr);
+        QVERIFY(findTile(QStringLiteral("omarchy:nord-demo")) != nullptr);
+        auto *applyDesktop = win->findChild<QQuickItem *>(QStringLiteral("applyDesktopLink"));
+        QVERIFY(applyDesktop != nullptr);
+        QTRY_VERIFY(!applyDesktop->isVisible());
+
+        // Selecting a theme updates its preview selection, actual theme tokens,
+        // settings persistence and rendered pixels without moving the scroll pane.
+        QQuickItem *catTile = findTile(QStringLiteral("omarchy:catppuccin-demo"));
+        QVERIFY(catTile != nullptr);
+        const QVariantMap catPreview = catTile->property("preview").toMap();
+        QVERIFY(catPreview.value(QStringLiteral("bg")).toString()
+                != tinyPreview.value(QStringLiteral("bg")).toString());
+        scrollToItem(catTile);
+        QImage beforeTheme = win->grabWindow();
+        clickItem(catTile);
+        QTRY_COMPARE(backend.themeId(), QStringLiteral("omarchy:catppuccin-demo"));
+        QTRY_COMPARE(theme.activeThemeId(), QStringLiteral("omarchy:catppuccin-demo"));
+        QTRY_VERIFY(tileProperty(QStringLiteral("omarchy:catppuccin-demo"), "selected").toBool());
+        QVERIFY(!tileProperty(QStringLiteral("tinyspot"), "selected").toBool());
+        QTest::qWait(120);
+        QImage afterTheme = win->grabWindow();
+        QVERIFY2(imageDiff(beforeTheme, afterTheme) > 500, "Theme change did not repaint the Settings surface");
+        QTRY_VERIFY(applyDesktop->isVisible());
+
+        // Surface preference changes to solid (fully opaque) and persists across themes.
+        paneScroll->setProperty("contentY", 0.0);
+        QTest::qWait(120);
+        auto *solidChip = win->findChild<QQuickItem *>(QStringLiteral("surfaceSolidChip"));
+        auto *frostedChip = win->findChild<QQuickItem *>(QStringLiteral("surfaceFrostedChip"));
+        QVERIFY(solidChip != nullptr);
+        QVERIFY(frostedChip != nullptr);
+        clickItem(solidChip);
+        QTRY_COMPARE(backend.surfaceMode(), QStringLiteral("solid"));
+        QTRY_COMPARE(theme.surfaceMode(), QStringLiteral("solid"));
+        QTRY_COMPARE(theme.uiPanelFill().alpha(), 255);
+        QTRY_VERIFY(solidChip->property("active").toBool());
+        QVERIFY(!frostedChip->property("active").toBool());
+        QVERIFY(theme.uiSettingsBackground().alpha() == 255);
+        QVERIFY(theme.uiSettingsCard().alpha() == 255);
+        QVERIFY(theme.uiPopoverBackground().alpha() == 255);
+
+        QTRY_VERIFY(findTile(QStringLiteral("dark")) != nullptr);
+        QQuickItem *darkTile = findTile(QStringLiteral("dark"));
+        QVERIFY(darkTile != nullptr);
+        scrollToItem(darkTile);
+        clickItem(darkTile);
+        QTRY_COMPARE(backend.themeId(), QStringLiteral("dark"));
+        QTRY_COMPARE(theme.activeThemeId(), QStringLiteral("dark"));
+        QCOMPARE(backend.surfaceMode(), QStringLiteral("solid"));
+        QCOMPARE(theme.uiPanelFill().alpha(), 255);
+        QTRY_VERIFY(!applyDesktop->isVisible());
+
+        QQuickItem *tinyTileAgain = findTile(QStringLiteral("tinyspot"));
+        QVERIFY(tinyTileAgain != nullptr);
+        scrollToItem(tinyTileAgain);
+        clickItem(tinyTileAgain);
+        QTRY_COMPARE(backend.themeId(), QStringLiteral("tinyspot"));
+        QTRY_COMPARE(theme.activeThemeId(), QStringLiteral("tinyspot"));
+
+        paneScroll->setProperty("contentY", 0.0);
+        QTest::qWait(100);
+        frostedChip = win->findChild<QQuickItem *>(QStringLiteral("surfaceFrostedChip"));
+        QVERIFY(frostedChip != nullptr);
+        clickItem(frostedChip);
+        QTRY_COMPARE(backend.surfaceMode(), QStringLiteral("frosted"));
+        QTRY_COMPARE(theme.surfaceMode(), QStringLiteral("frosted"));
+        QVERIFY(theme.uiPanelFill().alpha() < 255);
+        QVERIFY(theme.uiPanelFill().alphaF() >= 0.65);
+        QVERIFY(theme.uiPanelFill().alphaF() <= 0.801);
+
+        // Appearance Light/Dark only applies to TinySpot (and avoids pretending
+        // to recolor single-appearance imported themes).
+        auto *lightChip = win->findChild<QQuickItem *>(QStringLiteral("appearanceLightChip"));
+        auto *darkChip = win->findChild<QQuickItem *>(QStringLiteral("appearanceDarkChip"));
+        QVERIFY(lightChip != nullptr);
+        QVERIFY(darkChip != nullptr);
+        QTRY_VERIFY(lightChip->isEnabled());
+        QTRY_VERIFY(findTile(QStringLiteral("tinyspot")) != nullptr);
+        const QString darkPreviewBg = tileProperty(QStringLiteral("tinyspot"), "preview")
+                                          .toMap().value(QStringLiteral("bg")).toString();
+        clickItem(lightChip);
+        QTRY_COMPARE(backend.appearanceMode(), QStringLiteral("light"));
+        QTRY_COMPARE(theme.appearanceMode(), QStringLiteral("light"));
+        QTRY_VERIFY(theme.light());
+        QCOMPARE(theme.activeThemeId(), QStringLiteral("tinyspot"));
+        QCOMPARE(theme.activeThemeName(), QStringLiteral("TinySpot Light"));
+        QTRY_VERIFY(tileProperty(QStringLiteral("tinyspot"), "preview")
+                        .toMap().value(QStringLiteral("bg")).toString() != darkPreviewBg);
+
+        QTRY_VERIFY(findTile(QStringLiteral("omarchy:catppuccin-demo")) != nullptr);
+        QQuickItem *catTile2 = findTile(QStringLiteral("omarchy:catppuccin-demo"));
+        QVERIFY(catTile2 != nullptr);
+        scrollToItem(catTile2);
+        clickItem(catTile2);
+        QTRY_COMPARE(theme.activeThemeId(), QStringLiteral("omarchy:catppuccin-demo"));
+        QTRY_VERIFY(!theme.light());
+        QTRY_VERIFY(!theme.supportsAppearance());
+        QTRY_VERIFY(!lightChip->isEnabled());
+        QTRY_VERIFY(!darkChip->isEnabled());
+
+        // Omarchy theme search filters live and Escape clears the query first.
+        paneScroll->setProperty("contentY", paneScroll->property("contentHeight").toDouble());
+        QTest::qWait(120);
+        auto *themeSearch = win->findChild<QQuickItem *>(QStringLiteral("themeSearchInput"));
+        QVERIFY(themeSearch != nullptr);
+        themeSearch->forceActiveFocus();
+        QTRY_VERIFY(themeSearch->hasActiveFocus());
+        for (const QChar ch : QStringLiteral("nord"))
+            QTest::keyClick(win, Qt::Key(ch.toUpper().unicode()));
+        QTRY_COMPARE(settingsView->property("themeSearchQuery").toString(), QStringLiteral("nord"));
+        QTRY_COMPARE(settingsView->property("omarchyThemeOptions").toList().size(), 1);
+        QTRY_VERIFY(findTile(QStringLiteral("omarchy:nord-demo")) != nullptr);
+        QTRY_VERIFY(findTile(QStringLiteral("omarchy:catppuccin-demo")) == nullptr);
+        QTest::keyClick(win, Qt::Key_Escape);
+        QTRY_COMPARE(settingsView->property("themeSearchQuery").toString(), QString());
+        QTRY_COMPARE(settingsView->property("omarchyThemeOptions").toList().size(), 2);
+        QTRY_VERIFY(findTile(QStringLiteral("omarchy:catppuccin-demo")) != nullptr);
+        QVERIFY(backend.settingsOpen());
+
+        // Clicking Back to TinySpot restores the preferred Light variant.
+        paneScroll->setProperty("contentY", 0.0);
+        QTest::qWait(100);
+        tinyTile = findTile(QStringLiteral("tinyspot"));
+        QVERIFY(tinyTile != nullptr);
+        clickItem(tinyTile);
+        QTRY_COMPARE(theme.activeThemeId(), QStringLiteral("tinyspot"));
+        QTRY_VERIFY(theme.light());
+        QTRY_VERIFY(lightChip->isEnabled());
+        clickItem(darkChip);
+        QTRY_COMPARE(backend.appearanceMode(), QStringLiteral("dark"));
+        QTRY_VERIFY(!theme.light());
+        auto *systemChip = win->findChild<QQuickItem *>(QStringLiteral("appearanceSystemChip"));
+        QVERIFY(systemChip != nullptr);
+        clickItem(systemChip);
+        QTRY_COMPARE(backend.appearanceMode(), QStringLiteral("system"));
+        QTRY_COMPARE(theme.appearanceMode(), QStringLiteral("system"));
+        QCOMPARE(theme.activeThemeId(), QStringLiteral("tinyspot"));
+
+        // Keyboard activation works on theme tiles.
+        QTRY_VERIFY(findTile(QStringLiteral("light")) != nullptr);
+        QQuickItem *lightTile = findTile(QStringLiteral("light"));
+        QVERIFY(lightTile != nullptr);
+        scrollToItem(lightTile);
+        lightTile->forceActiveFocus();
+        QTRY_VERIFY(lightTile->hasActiveFocus());
+        QTest::keyClick(win, Qt::Key_Space);
+        QTRY_COMPARE(backend.themeId(), QStringLiteral("light"));
+        QTRY_COMPARE(theme.activeThemeId(), QStringLiteral("light"));
+
+        // Reset appearance restores appearance fields only, preserving general/search settings.
+        backend.setShowApps(false);
+        backend.setGoogleSearchEnabled(true);
+        backend.setThemeId(QStringLiteral("omarchy:catppuccin-demo"));
+        backend.setAppearanceMode(QStringLiteral("light"));
+        backend.setSurfaceMode(QStringLiteral("solid"));
+        backend.setCornerRadiusOverride(8);
+        backend.setCompactRows(true);
+        backend.setShowIcons(false);
+        backend.setShowSectionHeaders(false);
+        backend.setShowFooterStrip(false);
+        QTRY_COMPARE(theme.activeThemeId(), QStringLiteral("omarchy:catppuccin-demo"));
+        auto *resetButton = win->findChild<QQuickItem *>(QStringLiteral("resetAppearanceButton"));
+        QVERIFY(resetButton != nullptr);
+        scrollToItem(resetButton, 320.0);
+        clickItem(resetButton);
+        QTRY_COMPARE(backend.themeId(), QStringLiteral("tinyspot"));
+        QTRY_COMPARE(backend.appearanceMode(), QStringLiteral("dark"));
+        QTRY_COMPARE(backend.surfaceMode(), QStringLiteral("frosted"));
+        QCOMPARE(backend.cornerRadiusOverride(), -1);
+        QVERIFY(!backend.compactRows());
+        QVERIFY(backend.showIcons());
+        QVERIFY(backend.showSectionHeaders());
+        QVERIFY(backend.showFooterStrip());
+        QTRY_COMPARE(theme.activeThemeId(), QStringLiteral("tinyspot"));
+        QTRY_VERIFY(!theme.light());
+        QTRY_VERIFY(theme.uiPanelFill().alpha() < 255);
+        QVERIFY(!backend.showApps());
+        QVERIFY(backend.googleSearchEnabled());
+        QTRY_VERIFY(win->findChild<QQuickItem *>(QStringLiteral("settingsStatusNote")) != nullptr);
+        auto *statusNote = win->findChild<QQuickItem *>(QStringLiteral("settingsStatusNote"));
+        QTRY_VERIFY(statusNote->isVisible());
+        QTRY_VERIFY(statusNote->property("message").toString().contains(QStringLiteral("Appearance reset")));
+
+        QCOMPARE(g_qmlWarnings, 0);
     }
 
     void prefixCollisionValidationAndPersistence() {

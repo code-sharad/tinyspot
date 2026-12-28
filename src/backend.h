@@ -84,6 +84,8 @@ class Backend : public QObject {
     Q_PROPERTY(bool includeBookmarksInGlobalSearch READ includeBookmarksInGlobalSearch WRITE setIncludeBookmarksInGlobalSearch NOTIFY settingsChanged)
     Q_PROPERTY(bool openBookmarksInSourceBrowser READ openBookmarksInSourceBrowser WRITE setOpenBookmarksInSourceBrowser NOTIFY settingsChanged)
     Q_PROPERTY(QString themeId READ themeId WRITE setThemeId NOTIFY settingsChanged)
+    Q_PROPERTY(QString appearanceMode READ appearanceMode WRITE setAppearanceMode NOTIFY settingsChanged)
+    Q_PROPERTY(QString surfaceMode READ surfaceMode WRITE setSurfaceMode NOTIFY settingsChanged)
     Q_PROPERTY(int cornerRadiusOverride READ cornerRadiusOverride WRITE setCornerRadiusOverride NOTIFY settingsChanged)
     Q_PROPERTY(bool compactRows READ compactRows WRITE setCompactRows NOTIFY settingsChanged)
     Q_PROPERTY(bool showIcons READ showIcons WRITE setShowIcons NOTIFY settingsChanged)
@@ -214,6 +216,10 @@ public:
     void setOpenBookmarksInSourceBrowser(bool on);
     QString themeId() const { return m_settings->settings().themeId; }
     void setThemeId(const QString &id);
+    QString appearanceMode() const { return m_settings->settings().appearanceMode; }
+    void setAppearanceMode(const QString &mode);
+    QString surfaceMode() const { return m_settings->settings().surfaceMode; }
+    void setSurfaceMode(const QString &mode);
     int cornerRadiusOverride() const { return m_settings->settings().cornerRadiusOverride; }
     void setCornerRadiusOverride(int r);
     bool compactRows() const { return m_settings->settings().compactRows; }
@@ -339,6 +345,7 @@ public:
     Q_INVOKABLE void rescanBookmarks();
     Q_INVOKABLE void resetUsageHistory();
     Q_INVOKABLE void resetSettings();
+    Q_INVOKABLE void resetAppearance();
     Q_INVOKABLE void enterBookmarkMode();
     Q_INVOKABLE void enterFileMode();
     Q_INVOKABLE void toggleFilePreview();
@@ -378,6 +385,8 @@ signals:
     void filesChanged();
     void usageChanged();
     void themeSettingChanged(const QString &themeId);
+    void appearanceSettingChanged(const QString &mode);
+    void surfaceSettingChanged(const QString &mode);
     void cornerRadiusSettingChanged(int r);
     void closeOnBlurChanged(bool enabled);
     void selectionChanged();

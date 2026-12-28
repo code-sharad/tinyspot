@@ -1420,6 +1420,33 @@ void Backend::setThemeId(const QString &id) {
     emit themeSettingChanged(effective);
 }
 
+void Backend::setAppearanceMode(const QString &mode) {
+    if (!m_settings)
+        return;
+    const QString normalized = (mode == QLatin1String("light") || mode == QLatin1String("system"))
+        ? mode
+        : QStringLiteral("dark");
+    if (m_settings->settings().appearanceMode == normalized)
+        return;
+    m_settings->settings().appearanceMode = normalized;
+    persistSettings();
+    emit settingsChanged();
+    emit appearanceSettingChanged(normalized);
+}
+
+void Backend::setSurfaceMode(const QString &mode) {
+    if (!m_settings)
+        return;
+    const QString normalized = mode == QLatin1String("solid") ? QStringLiteral("solid")
+                                                               : QStringLiteral("frosted");
+    if (m_settings->settings().surfaceMode == normalized)
+        return;
+    m_settings->settings().surfaceMode = normalized;
+    persistSettings();
+    emit settingsChanged();
+    emit surfaceSettingChanged(normalized);
+}
+
 void Backend::setCornerRadiusOverride(int r) {
     if (!m_settings)
         return;
@@ -2242,9 +2269,40 @@ void Backend::resetSettings() {
     setPrefixError({});
     emit settingsChanged();
     emit themeSettingChanged(m_settings->settings().themeId);
+    emit appearanceSettingChanged(m_settings->settings().appearanceMode);
+    emit surfaceSettingChanged(m_settings->settings().surfaceMode);
     emit cornerRadiusSettingChanged(m_settings->settings().cornerRadiusOverride);
     emit closeOnBlurChanged(m_settings->settings().closeOnBlur);
     m_lastStatus = QStringLiteral("Settings reset to defaults");
+    emit statusChanged();
+}
+
+void Backend::resetAppearance() {
+    if (!m_settings)
+        return;
+    LauncherSettings &s = m_settings->settings();
+    s.themeId = QStringLiteral("tinyspot");
+    s.appearanceMode = QStringLiteral("dark");
+    s.surfaceMode = QStringLiteral("frosted");
+    s.cornerRadiusOverride = -1;
+    s.compactRows = false;
+    s.showIcons = true;
+    s.showSectionHeaders = true;
+    s.showFooterStrip = true;
+    const bool saved = persistSettings();
+    if (m_mode == Mode::Live) {
+        rebuildEntries(true);
+    } else if (m_mode == Mode::Sample) {
+        m_entries = sampleEntries();
+        recomputeFilter(true);
+    }
+    emit settingsChanged();
+    emit themeSettingChanged(s.themeId);
+    emit appearanceSettingChanged(s.appearanceMode);
+    emit surfaceSettingChanged(s.surfaceMode);
+    emit cornerRadiusSettingChanged(s.cornerRadiusOverride);
+    m_lastStatus = saved ? QStringLiteral("Appearance reset to defaults")
+                         : QStringLiteral("Appearance reset, but settings could not be saved");
     emit statusChanged();
 }
 

@@ -13,7 +13,7 @@ Item {
     property real topOffset: 0
     property real trackInset: 6
     property real minimumLength: 28
-    property color color: theme.tinyTextPrimary
+    property color color: theme.uiTextPrimary
 
     readonly property real trackLength: flickable
                                             ? Math.max(0, flickable.height - trackInset * 2)

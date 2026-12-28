@@ -2,16 +2,16 @@
 
 **Source:** [tinycast.dev](https://tinycast.dev/) and the open-source [abue-ammar/tinycast](https://github.com/abue-ammar/tinycast) macOS launcher (AGPL-3.0). Its `docs/ui.md`, `docs/features/palette.md`, `Tinycast/DesignSystem/Theme.swift`, `Tinycast/Palette/RootPaletteView.swift` and the current README/source screenshots were used as the design reference; no Tinycast code is vendored here and the implementation is original QML built on Qt Quick.
 
-This is the current launcher UI profile for every theme. `themeId` still selects a base palette family and light/dark appearance, but geometry, typography, the monochrome alpha ramp and the floating-panel grammar are shared.
+This is the current launcher UI profile for every theme. Geometry, typography, spacing, motion and the floating-panel grammar are shared, while every theme resolves its own complete semantic palette (surfaces, borders, typography, accent, interaction and feedback colors). **TinySpot** is the default theme with explicit **Light** and **Dark** variants; **Follow Omarchy**, built-in presets and installed Omarchy themes each preserve their own palette identity. Every theme renders in **Frosted Glass** (theme-tinted translucent glass over Hyprland compositor blur) or **Solid** (opaque) mode.
 
 ## Design principles
 
-1. **Surface = scrim over behind-window blur.** One translucent scrim, no solid canvas or hard chrome. Hyprland's `tinyspot-blur` layer rule provides the blur behind the `layer-shell-qt` surface.
-2. **One monochrome alpha ramp.** Ink is white on dark or black on light at fixed stops; there are no opaque grays on the surface.
+1. **Surface = theme-tinted glass or solid.** Frosted Glass uses a translucent theme-colored surface over behind-window blur supplied by Hyprland's existing `tinyspot-blur` layer rule (no app-side blur, grain, noise, refraction or glowing borders). Solid mode uses the same palette fully opaque. Both modes keep the same geometry, typography and hierarchy.
+2. **One semantic palette per theme.** Surfaces, borders, the text ladder, accent/on-accent, selection/hover and feedback colors come from the active theme's resolved tokens. Accent is used sparingly; contrast is validated against base and worst-case translucent surfaces rather than assumed.
 3. **Clean viewport between fixed bars.** The search header stays at the top and a compact footer strip sits at the bottom; the result list scrolls in its own clipped viewport between them, so scrolled rows never paint over the search field or footer.
 4. **Edges show where the list continues.** The top edge is clear at the beginning and the bottom edge is clear at the end. Between those positions unselected rows fade within 96px of either edge. The selected row always stays at full opacity. This avoids relying on overlap with header or footer chrome.
-5. **Glass only on controls.** The footer strip, Options pill and in-window popovers use subtle translucent fills and a bright rim; the main palette surface stays a flat scrim.
-6. **Icons carry the color and type.** Result rows use TinySpot's dimensional 26px illustrations (folder, image, PDF, video, document, audio, code, archive, clipboard text/image, applications, worktrees, system controls) with their own gradients, silhouettes and color identities, or real XDG app icons when available. Interface chrome uses monochrome 24×24 stroke paths, while Settings navigation, browser rows and preview placeholders keep the rounded gradient `IconTile` style. `IconView` and `IconTile` display images pre-rasterized with `QPainter` antialiasing by `IconImageProvider` at the exact device pixel size, so illustrated edges, glyph strokes, tile borders and rounded gradient corners stay smooth on the default software backend and at fractional display scales; the system accent is retained only for semantic controls.
+5. **Translucent layers compose coherently.** Launcher, Settings, cards and popovers use tuned opacity ladders so the theme tint and blur remain visible while text stays readable over bright, dark and busy wallpapers. Controls use subtle tonal fills, hover/selection overlays and a fine rim.
+6. **Icons carry the color and type.** Result rows use TinySpot's dimensional 26px illustrations (folder, image, PDF, video, document, audio, code, archive, clipboard text/image, applications, worktrees, system controls) with their own gradients, silhouettes and color identities, or real XDG app icons when available. Interface chrome uses monochrome 24×24 stroke paths, while Settings navigation, browser rows and preview placeholders keep the rounded gradient `IconTile` style. `IconView` and `IconTile` display images pre-rasterized with `QPainter` antialiasing by `IconImageProvider` at the exact device pixel size, so illustrated edges, glyph strokes, tile borders and rounded gradient corners stay smooth on the default software backend and at fractional display scales; the theme accent is retained only for semantic controls.
 7. **macOS text scale, not iOS.** Tinycast's current SwiftUI source uses macOS text styles (`body` 13, `callout` 12, `subheadline` 11, `caption` 10, search 20, calculator values 22). Inter approximates SF Pro with tuned tracking (`-0.35` on 20px search text, `-0.25` on 22px calculator values); Inter Display's extra TTC face is not loaded (it added ~4 MiB PSS).
 
 ## Geometry
@@ -19,7 +19,7 @@ This is the current launcher UI profile for every theme. `themeId` still selects
 | Property | Value |
 | --- | --- |
 | Palette panel | `750 × 475` compact; expands to `1000 × 475` only in dedicated file or clipboard search when previews are enabled and the screen is at least `1024` logical pixels wide; default `26px` radius drawn as a superellipse-like continuous corner (`SmoothPanel`, 13 sample points per corner) on the main palette; Settings uses a rounded `26px` surface. Explicit radius overrides `0/4/8/12/16` still work |
-| File & clipboard preview pane | Lazy-loaded right column (default `340px` wide, results left `660px`, resizable `240–520px` by dragging its vertical boundary) inside dedicated file or clipboard search; the drag handle is invisible at rest and shows a subtle `2px` cue on hover/drag, with no permanent vertical divider rule. Inset `12px` floating card using `tinyCardFill`/`tinyCardStroke`, fixed metadata header (two-line title, type · dimensions/size, modified optionally, monospace path/source line), and a stable content area below for the thumbnail or plain-text excerpt. Clipboard entries use `Clipboard image`/`Clipboard text` labels and `Clipboard history · #N` source lines. Placeholder uses a `88px` rounded control tile with a `38px` stroke icon (`image`/`clipboard`/`folder`/`warning`); no spinner |
+| File & clipboard preview pane | Lazy-loaded right column (default `340px` wide, results left `660px`, resizable `240–520px` by dragging its vertical boundary) inside dedicated file or clipboard search; the drag handle is invisible at rest and shows a subtle `2px` cue on hover/drag, with no permanent vertical divider rule. Inset `12px` floating card using `uiCardFill`/`uiCardStroke`, fixed metadata header (two-line title, type · dimensions/size, modified optionally, monospace path/source line), and a stable content area below for the thumbnail or plain-text excerpt. Clipboard entries use `Clipboard image`/`Clipboard text` labels and `Clipboard history · #N` source lines. Placeholder uses a `88px` rounded control tile with a `38px` stroke icon (`image`/`clipboard`/`folder`/`warning`); no spinner |
 | Header | `36px` row, `10px` top padding, `16px` outer gutter, `22px` icon slot, `12px` icon-to-field gap; no mode chip in dedicated modes (back chevron and placeholder identify the screen); the right accessory is the `Preview` toggle pill (`28px` high, `8px` radius) in file or clipboard mode or the emoji category pill (`28px` high, `8px` radius) in emoji mode; Settings/options live in the footer strip instead |
 | Search icon | `18px` medium, secondary ink |
 | Search field | `20px` regular, `-0.35` tracking, white/black primary ink, tertiary `40%`/`42%` placeholder |
@@ -30,46 +30,56 @@ This is the current launcher UI profile for every theme. `themeId` still selects
 | Row title / secondary | `13px` regular primary / `12px` regular secondary (subtitle, path, `#N`, or kind label; type descriptors appear only when icons are off) |
 | Calculator lead card | `108px` high, `10px` radius, `22px` values with `-0.25` tracking, `15px` arrow, `10px` badge text in `17px` pills |
 | Emoji grid | `16px` left / `8px` right inset, `8px` gaps, 8 square cells, `16px` header inset, `12px` cell radius, white 2px selection ring + 1px inner ink border |
-| Footer strip | `40px` full-width band at the bottom with subtle tint (`7%` white dark / `4.5%` black light), `1px` top separator and bottom corners following the panel's `26px` superellipse silhouette via the shared `smoothBottomPath` geometry; right-aligned `28px` `Options` button (`8px` radius, sliders icon, `12px` medium label, `8px` right inset); immediately left of it (`8px` gap) a `28px` `Settings` shortcut hint with a single filled `Ctrl + ,` keycap and label, styled after T3's footer hints and clickable as well as bound to `Ctrl+,`; in emoji mode the hovered or selected emoji label is left-aligned at the `16px` inset (`12px` medium secondary ink, elided before the Settings shortcut); toggled from Settings → Appearance (`Show footer strip`, default on) |
-| Keycap chip | `18px` high, `6px` radius, `10px` regular outline border; the filled footer variant uses `11px` medium primary ink on `10%` control surface |
+| Footer strip | `40px` full-width band at the bottom with subtle tint (`7%` white dark / `4.5%` black light), `uiFooterFill` subtle theme-ink tint, `1px` top separator and bottom corners following the panel's `26px` superellipse silhouette via the shared `smoothBottomPath` geometry; right-aligned `28px` `Options` button (`8px` radius, sliders icon, `12px` medium label, `8px` right inset); immediately left of it (`8px` gap) a `28px` `Settings` shortcut hint with a single filled `Ctrl + ,` keycap and label, styled after T3's footer hints and clickable as well as bound to `Ctrl+,`; in emoji mode the hovered or selected emoji label is left-aligned at the `16px` inset (`12px` medium secondary ink, elided before the Settings shortcut); toggled from Settings → Appearance (`Show footer strip`, default on) |
+| Keycap chip | `18px` high, `6px` radius, `10px` regular outline border; the filled footer variant uses `11px` medium primary ink on `uiControlSurface` |
 | Unified Options panel | `356px` wide, `16px` radius, right-aligned (`8px` inset, same edge as the footer Options button) and `8px` above the footer strip, height capped at `392px` (or available height); `38px` search row at top; `26px` section headers; `42px` actionable rows at `10px` radius with `20px` icon slot, `13px` title / `11px` detail and shortcut chips; `18px` top and bottom scroll fades with matching header/footer padding so scrolled rows melt out instead of showing a cut-off icon |
 | Emoji category popover | `220px` wide, `16px` radius, `38px` top search row, `36px` category rows at `10px` radius, `8px` inset |
 | Settings | `232px` sidebar, `52px` toolbar, `10px` grouped cards, `13px` titles, `12px` secondary text, `11px` section labels, `32 × 18` switches |
 
-## Color tokens (`Theme` tiny* properties)
+## Color tokens (`Theme` `ui*` properties)
 
-Dark values are Tinycast's frozen literals; light values invert the ink.
+All rendered QML uses the app-facing `ui*` tokens resolved in C++ (`src/theme.cpp`) for the active theme, TinySpot appearance mode (`dark`/`light`/`system`; single-appearance themes keep their native appearance) and the global surface mode (`frosted`/`solid`). Tokens update only when theme, appearance or surface mode changes — never during typing or scrolling.
 
-| Token | Dark | Light |
+| Group | Tokens |
+| --- | --- |
+| Launcher & chrome | `uiPanelFill`, `uiPanelStroke`, `uiFooterFill` |
+| Settings & cards | `uiSettingsBackground`, `uiSettingsSidebar`, `uiSettingsCard`, `uiSettingsCardBorder`, `uiCardFill`, `uiCardStroke` |
+| Popovers & controls | `uiPopoverBackground`, `uiPopoverBorder`, `uiControlSurface`, `uiControlHover`, `uiControlPressed`, `uiControlBorder` |
+| Rows & selection | `uiRowHover`, `uiRowSelected`, `uiRowSelectedHover`, `uiSidebarSelection`, `uiMenuHover`, `uiSeparator`, `uiMenuSymbol` |
+| Typography | `uiTextPrimary`, `uiTextSecondary`, `uiTextTertiary` |
+| Accent & feedback | `uiAccent`, `uiOnAccent`, `uiAccentSoft`, `uiWarning`, `uiWarningSoft`, `uiWarningBorder`, `uiDanger`, `uiDangerSoft`, `uiSuccess`, `uiSuccessSoft`, `uiSuccessBorder` |
+| Emoji & placeholders | `uiEmojiCell`, `uiEmojiHoverBorder`, `uiEmojiSelectionBorder`, `uiEmojiInnerBorder`, `uiIconPlaceholder` |
+
+### Surface modes
+
+- **Frosted Glass (default):** theme-tinted RGBA surfaces over existing Hyprland compositor blur. Launcher panel opacity stays in the 65–80% range (TinySpot 78% dark / 80% light), Settings background 85–95% (88%), layered Settings sidebar/cards ≤95% effective, and popover tokens 90% over the launcher (92–98% effective). Each theme mixes a small accent tint into its own background; bundled themes carry a tuning entry for distinct glass tint and opacities while newly installed themes derive theirs automatically. Text is validated against worst-case composites over pure white and pure black wallpaper extremes as well as the base palette.
+- **Solid:** panel, Settings, card and popover fills are fully opaque (alpha 255) while retaining the same theme palette, borders and hierarchy without backdrop blur. The preference is global, persisted in `settings.json` as `surfaceMode` (`frosted`/`solid`) and independent of theme selection.
+
+### Default TinySpot palettes (seed colors before contrast adjustment)
+
+| Role | TinySpot Dark | TinySpot Light |
 | --- | --- | --- |
-| `tinyScrim` | black 40% | white 55% |
-| `tinyTextPrimary` | white 100% | black 100% |
-| `tinyTextSecondary` | white 60% | black 60% |
-| `tinyMenuSymbol` | white 70% | black 70% |
-| `tinyTextTertiary` | white 40% | black 42% |
-| `tinySelection` | white 10% | black 9% |
-| `tinyHover` | white 5% | black 4.5% |
-| `tinyMenuHover` | white 10% | black 9% |
-| `tinySeparator` | white 10% | black 12% |
-| `tinyControlSurface` | white 10% | black 8% |
-| `tinyControlHover` / `tinyControlPressed` | white 16% / 24% | black 14% / 20% |
-| `tinyControlBorder` | white 20% | black 18% |
-| `tinyCardFill` / `tinyCardStroke` | white 5% / 10% | black 4% / 10% |
-| `tinyGlassFill` / `tinyGlassBorder` | white 16% / 21% | white 80% / black 12% |
-| `tinyMenuBackground` / `tinyMenuBorder` | `#262626` 96% / white 18% | `#fafafa` 96% / black 12% |
-| `tinyEmojiCell` | white 4.5% | black 4% |
-| `tinyEmojiHoverBorder` / `tinyEmojiSelectionBorder` | white 42% / 92% | black 34% / 72% |
-| `tinyAccent` | `#0a84ff` | `#007aff` |
-| `tinySettingsBackground` / `tinySettingsSidebar` | `#1e1e1e` / `#252525` | `#f2f2f4` / `#e9e9eb` |
-| `tinySettingsCard` | `#262626` | `#ffffff` |
+| Canvas | `#17181b` | `#f5f5f7` |
+| Surface / Elevated | `#202126` / `#282a30` | `#ffffff` / `#ffffff` |
+| Foreground | `#f5f5f7` | `#1d1d1f` |
+| Accent | `#0a84ff` (nudged for contrast on elevated surfaces) | `#0068d9` |
+| Border | `#3a3c44` | `#d6d6dc` |
+| Warning / Danger | `#ffb900` / `#ff6467` | `#9a5b0b` / `#c4001a` |
 
-Legacy ReUI/T3 palette tokens remain for compatibility and diagnostics; the palette QML reads the `tiny*` tokens.
+`themeId: "tinyspot"` is the fresh-install default; `appearanceMode` selects `dark` (default), `light`, or `system` (follows the Omarchy `colors.toml` light/dark mode). Existing saved `themeId` values (`system`, `dark`, `light`, `reui`, `reui-dark`, `t3-dark`, `omarchy:<slug>`) remain valid and keep their old preferences. Imported Omarchy themes keep their native appearance.
+
+### Theme sources and contrast correction
+
+- **Follow Omarchy (`system`)** parses live `colors.toml`; **Graphite Dark**, **Paper Light**, **ReUI Light/Dark** and **T3 Code Dark** use curated seeds; **installed Omarchy themes** derive from their `colors.toml`. All resolve surfaces, text ladder, accent and feedback colors through the same central engine, so newly installed themes work automatically.
+- Contrast validation runs when a palette is resolved: primary text ≥7:1 preferred on base surfaces, secondary/meaningful muted text ≥4.5:1, accent text/icons ≥4.5:1 on base surfaces, `uiOnAccent` ≥4.5:1 on `uiAccent`, warning/danger ≥4.5:1. Frosted composites over white/black wallpaper extremes additionally keep primary ≥4.5:1, secondary ≥4.0:1, tertiary ≥3.5:1, warning/danger ≥3.5:1 and accent icons/focus ≥3.0:1. Problematic raw theme colors are minimally adjusted instead of replaced wholesale.
+- **Appearance previews:** theme tiles render miniature launcher previews from the same resolved tokens (canvas, surface, primary/muted text, accent, selection, border), grouped into Default Themes, Built-in Themes and searchable Omarchy Themes. Selecting a tile applies instantly; **Apply to desktop** remains a separate action for Omarchy themes; **Reset appearance** resets only theme/appearance/surface/radius/display options.
+- Legacy palette tokens and the older `tiny*` monochrome tokens remain exposed for compatibility and diagnostics; the palette QML reads only the `ui*` tokens above.
 
 ## Interaction and screen mapping
 
 | Tinycast | TinySpot |
 | --- | --- |
-| `⌥Space` launcher, `esc` clears search, goes back one screen, then closes | `Alt+Space` toggle; `Escape` clears the options/menu query, then closes it; on a mode screen it clears the sub-query, then exits the mode; on the main screen it clears the query, then dismisses and restores focus |
+| `⌥Space` launcher, `esc` clears search, goes back one screen, then closes | `Alt+Space` toggle; `Escape` clears the options/menu query, then closes it; on a mode screen it clears the sub-query, then exits the mode; in Settings it clears a nonempty sidebar/theme search query first, then leaves Settings; on the main screen it clears the query, then dismisses and restores focus |
 | `⌘K` Actions popover with search | `Ctrl+K` toggles the separate Actions popover anchored bottom-right (`320px`) above the footer strip: selected item actions with icons, shortcut chips, its own search field and `Alt+<key>` shortcuts |
 | Footer options menu | The footer strip's right-aligned `Options` pill opens the Options panel anchored to the same right edge: **Settings** (full management, refresh/reset, shortcuts and modes live in the Settings window) plus **Search** modes (Search files, Emoji & symbols, Clipboard history, Search bookmarks, Search Google with prefix keys); selected-item actions are not duplicated here and stay in the `Ctrl+K` Actions popover. The adjacent `Ctrl+,` `Settings` hint opens or closes the same Settings view by click or keyboard |
 | Row activation | `Enter` or a row tap activates the selected result; the old footer Launch/Open Application button and bottom `Actions Ctrl K` pill are removed |
@@ -78,7 +88,7 @@ Legacy ReUI/T3 palette tokens remain for compatibility and diagnostics; the pale
 | Calculator lead card | First-row calculator entry renders as a `108px` two-column lead card with expression/result, arrow and `Kilometers`/`Miles`-style unit pills; `Calculator` section header is shown above it |
 | Inline section headers and counts | Group labels are sentence-cased (`Application`, `System Action`, `System Setting`, `Search`) and split `Label · count` into title + tertiary count; filtered queries show a synthetic `Results` section |
 | Mode search screens | Typing a mode prefix or choosing its row in Options enters a focused search screen: the prefix (`em `, `f `, `b `, `g `, clipboard) stays hidden behind the mode placeholder and header becomes a back chevron; empty Backspace clears the sub-query and then exits the mode; `Escape` clears the sub-query before exiting the mode |
-| Settings grouped Form window | `Ctrl+,` or Options → Settings opens the lazy-loaded Settings window: `232px` sidebar with search and sectional navigation (`Bookmarks`, `Search`, `Appearance`, `General`, `Shortcuts`), toolbar history/title, grouped cards, native-style switches and chips; Appearance includes the `Show footer strip` toggle; General includes **Welcome Guide → Show Again** |
+| Settings grouped Form window | `Ctrl+,` or Options → Settings opens the lazy-loaded Settings window: `232px` sidebar with search and sectional navigation (`Bookmarks`, `Search`, `Appearance`, `General`, `Shortcuts`), toolbar history/title, grouped cards, native-style switches and chips. Appearance has **Surface** (Frosted Glass / Solid), **Theme variant** (Light / Dark / System for TinySpot; disabled for single-appearance themes), miniature-preview theme tiles in Default / Built-in / searchable Omarchy groups, **Corner Radius**, **Display** (compact rows, icons, section headers, footer strip) and **Reset appearance**. General includes **Welcome Guide → Show Again** |
 | Welcome Guide | Three-step onboarding modal (`680×480`, 26px rounded surface): deep charcoal vertical gradient with subtle indigo top glow, hairline translucent border, `64px` footer separated by a hairline with `< Back` pill (hidden on step 1), centered expanding progress pill/dots and a right-aligned indigo **Next/Skip/Continue/Get Started** pill with inline `↵` badge. Step 1 has logo glow entrance and a 2×4 feature tile grid (hover lift/rim, staggered reveal); step 2 is a grouped card of five square switches; step 3 has extruded dark keycaps with accent highlight, launcher preview card, and launch-at-login row. All motion is disabled under reduced motion; the surface is dark in both theme appearances |
 
 List scrollbars stay hidden at rest and appear at `42%` ink opacity while scrolling (the thin thumb remains in the tree for tests). The results and emoji scroll thumbs are `4px` wide and sit `4px` from the right edge; result pills stop `6px` before the thumb so adjacent hover/selection pills and the scrollbar never touch. Scroll-thumb tracks account for the minimum `28px` thumb length (`6px` top/bottom inset for results and emoji, `4px` for Settings) so long lists keep the thumb clamped inside the viewport instead of letting it travel past the bottom into the footer strip, and the pill is rasterized with QPainter antialiasing by `IconImageProvider` (like icons) so rounded ends stay smooth at fractional scales on the software backend. The result list scrolls inside its clipped viewport between the header and footer strip, so rows fade cleanly instead of mixing with the search field. Overlay controls (header accessories and back chevron, footer strip Settings shortcut and Options button, popover rows and the click-away layer) use `TapHandler.WithinBounds` so they grab exclusively on press and cannot also activate a result row from the same click. Focusing a window result or restoring the previous window on cancel preserves the pointer position (the Hyprland focus dispatch is paired with an atomic cursor restore while `follow_mouse` is temporarily disabled), and hiding the palette clears transient in-window menus, HUD and scroll state before the next open. Turning off `Show footer strip` removes the bottom strip and extends the clipped list to the bottom; `Ctrl+K` and `Ctrl+,` remain available from the keyboard and are listed in Settings → Shortcuts. The palette keeps the existing input/focus safety invariants: query-generation cancellation, stable selected identity, focus restoration, `Ctrl+K`/`Ctrl+,`/`Esc` handling and `SUPER + SPACE` independence.
@@ -89,8 +99,8 @@ Reproduce offscreen captures with the existing look hooks:
 
 ```bash
 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
-  OMARCHY_LOOK_THEME=t3-dark OMARCHY_LOOK_SCREENSHOT=/tmp/tiny-demo.png \
-  ./build/tinyspot --sample serve
+  OMARCHY_LOOK_THEME=tinyspot OMARCHY_LOOK_APPEARANCE=dark OMARCHY_LOOK_SURFACE=frosted \
+  OMARCHY_LOOK_SCREENSHOT=/tmp/tiny-demo.png ./build/tinyspot --sample serve
 
 # Unified Options panel, hidden footer strip, emoji menu, calculator, empty state, settings
 OMARCHY_LOOK_OPTIONS=1
@@ -99,6 +109,8 @@ OMARCHY_LOOK_QUERY='em ' OMARCHY_LOOK_EMOJI_MENU=1
 OMARCHY_LOOK_QUERY='500 km to mi'
 OMARCHY_LOOK_QUERY='zzzzzz'   # empty state
 OMARCHY_LOOK_SETTINGS=1 OMARCHY_LOOK_TAB=1
+# Solid surface + light TinySpot variant
+OMARCHY_LOOK_SURFACE=solid OMARCHY_LOOK_APPEARANCE=light OMARCHY_LOOK_SETTINGS=1 OMARCHY_LOOK_TAB=1
 ```
 
 See `docs/HYPRLAND-CHECKLIST.md` for live focus, input and compositor verification; the new surface is `750 × 475` on layer-shell and uses the `tinyspot` namespace for Hyprland blur.
@@ -119,3 +131,10 @@ See `docs/HYPRLAND-CHECKLIST.md` for live focus, input and compositor verificati
 
 - Dedicated file and clipboard search each expand the layer surface from `750×475` to `1000×475` and back to `750×475`, keeping the search header and footer fixed. The preview card is lazy-loaded and hidden in normal search, global file results, narrow screens, Settings, and preview-off mode.
 - Offscreen/live preview checks: metadata appears immediately, previous content is hidden before the next item arrives, cached images are returned synchronously, clipboard image thumbnails and clipboard text excerpts render in the same card, disabled clipboard mode stays compact with its off row, and unsupported/missing/folder/image/text states render without layout shifts. See [Performance](PERFORMANCE.md#file-preview-measurements-2026-12-28) for latency and memory results.
+
+## Theme system verification notes (2026-12-29)
+
+- `./bin/test`: 8/8 suites pass, zero compiler warnings; `qmllint --unqualified disable src/Main.qml src/SettingsView.qml src/PreviewPane.qml` clean. New coverage: `themeEngineContrastSurfaceModesAndDefaults` validates the full semantic token contract, frosted opacity ranges, solid opacity, contrast targets on base and worst-case white/black wallpaper composites, TinySpot Light/Dark, native imported appearance, and surface preference independence across deterministic fixtures plus every installed Omarchy theme under `/usr/share/omarchy/themes` (both surface modes). `qmlThemePickerPreviewsSurfaceAppearanceAndReset` clicks theme tiles, verifies preview data and pixel repaint, Surface chips, Light/Dark/System chips, imported-theme disabled state, live Omarchy search + Escape clearing, keyboard activation, and independent Reset appearance. `appearanceSettingsResetIndependently` and settings-store tests cover defaults, invalid-mode normalization, persistence and preserving non-appearance settings.
+- Visual QA: all 30 available themes (TinySpot, 5 built-in presets, 24 installed Omarchy themes) were captured in both **Frosted Glass** and **Solid** modes offscreen (`OMARCHY_LOOK_SURFACE`, `OMARCHY_LOOK_APPEARANCE`) — 60 captures reviewed for palette identity and readability — plus Settings Appearance captures for dark/light TinySpot and solid Catppuccin. Theme tiles use the same resolved tokens as the launcher; bundled themes carry per-theme tint tuning while all palettes pass the contrast validator.
+- Isolated live Hyprland check (software backend, temp config/settings/socket, `--no-tray`, previous focus a `foot` terminal): layer `tinyspot` mapped at `750 × 475` at `393,209`; frosted main palette over the live wallpaper stayed legible with blur; typing `atl` populated results (`keys=2` recorded); first Escape cleared the query, second dismissed and restored focus to `foot`. `Ctrl+,` opened Settings; typing `app` filtered the sidebar, first Escape cleared the query with Settings still open, second returned to the launcher, third dismissed and restored `foot`. Daemon log contained only the `ready:` line. Full 100-cycle matrix, fullscreen/mixed-scale/lock cases and compositor presentation timing were not re-run for this change.
+- Memory/latency (same-session A/B, 3 alternating pairs; isolated offscreen live-mode daemon, software backend, minimal temp settings with onboarding complete, 20 warmups + 60 measured show/hide cycles, `opens=80`): fresh hidden PSS median **37,962 → 38,114 kB** (+152 kB, ~37.1→37.2 MiB; under 40 MiB); after 80 cycles median **41,259 → 41,445 kB** (+186 kB; both baseline and new build sit slightly over the 40 MiB target in this session due to shared-page accounting); fresh Private_Dirty median **20,696 → 19,084 kB** (lower), after cycles **23,624 → 22,036 kB**. Warm `frameSwapped` proxy median **118 → 115 µs**, p95 **202 → 184 µs**, max ~3.4→3.5 ms (well under 30 ms; no regression). Theme tokens and previews are computed only on theme/appearance/surface changes; no work was added to typing or scrolling.

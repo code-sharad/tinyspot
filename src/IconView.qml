@@ -9,7 +9,7 @@ Item {
     id: iconRoot
 
     property string name: "gear"
-    property color color: theme.tinyTextSecondary
+    property color color: theme.uiTextSecondary
     property real size: 18
     property real strokeWidth: 1.8
 

@@ -15,6 +15,7 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QScopeGuard>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 #include <sqlite3.h>
@@ -134,6 +135,8 @@ private slots:
         s.disabledBrowsers = {QStringLiteral("firefox"), QStringLiteral("chromium")};
         s.customBookmarkPaths = {dir.path()};
         s.themeId = QStringLiteral("dark");
+        s.appearanceMode = QStringLiteral("light");
+        s.surfaceMode = QStringLiteral("solid");
         s.cornerRadiusOverride = 8;
         s.compactRows = true;
         s.showFooterStrip = false;
@@ -152,6 +155,8 @@ private slots:
         QCOMPARE(reloaded.settings().disabledBrowsers, QStringList({QStringLiteral("firefox"), QStringLiteral("chromium")}));
         QCOMPARE(reloaded.settings().customBookmarkPaths, QStringList({dir.path()}));
         QCOMPARE(reloaded.settings().themeId, QStringLiteral("dark"));
+        QCOMPARE(reloaded.settings().appearanceMode, QStringLiteral("light"));
+        QCOMPARE(reloaded.settings().surfaceMode, QStringLiteral("solid"));
         QCOMPARE(reloaded.settings().cornerRadiusOverride, 8);
         QVERIFY(reloaded.settings().compactRows);
         QVERIFY(!reloaded.settings().showFooterStrip);
@@ -169,7 +174,9 @@ private slots:
                   "}\n");
         SettingsStore migrated(cfgPath);
         QVERIFY(migrated.load(&err));
-        QCOMPARE(migrated.settings().themeId, QStringLiteral("system"));
+        QCOMPARE(migrated.settings().themeId, QStringLiteral("tinyspot"));
+        QCOMPARE(migrated.settings().appearanceMode, QStringLiteral("dark"));
+        QCOMPARE(migrated.settings().surfaceMode, QStringLiteral("frosted"));
         QCOMPARE(migrated.settings().maxVisibleResults, 50);
         QVERIFY(!migrated.settings().disabledBrowsers.contains(QStringLiteral("brave")));
         QVERIFY(!migrated.settings().disabledBrowsers.contains(QStringLiteral("zen")));
@@ -179,11 +186,25 @@ private slots:
 
         migrated.reset();
         QCOMPARE(migrated.settings().bookmarkPrefix, QStringLiteral("br"));
-        QCOMPARE(migrated.settings().themeId, QStringLiteral("system"));
+        QCOMPARE(migrated.settings().themeId, QStringLiteral("tinyspot"));
+        QCOMPARE(migrated.settings().appearanceMode, QStringLiteral("dark"));
+        QCOMPARE(migrated.settings().surfaceMode, QStringLiteral("frosted"));
         QVERIFY(migrated.settings().disabledBrowsers.isEmpty());
 
-        // Built-in ReUI Light/Dark and T3 Code Dark ids survive settings validation and atomic save/load.
-        for (const QString &tid : {QStringLiteral("reui"), QStringLiteral("reui-dark"), QStringLiteral("t3-dark")}) {
+        // Invalid appearance/surface values normalize back to their defaults.
+        writeFile(cfgPath,
+                  "{\n"
+                  "  \"version\": 2,\n"
+                  "  \"appearanceMode\": \"neon\",\n"
+                  "  \"surfaceMode\": \"acrylic\"\n"
+                  "}\n");
+        SettingsStore invalidModes(cfgPath);
+        QVERIFY(invalidModes.load(&err));
+        QCOMPARE(invalidModes.settings().appearanceMode, QStringLiteral("dark"));
+        QCOMPARE(invalidModes.settings().surfaceMode, QStringLiteral("frosted"));
+
+        // Built-in ReUI Light/Dark, T3 Code Dark and TinySpot ids survive settings validation and atomic save/load.
+        for (const QString &tid : {QStringLiteral("reui"), QStringLiteral("reui-dark"), QStringLiteral("t3-dark"), QStringLiteral("tinyspot")}) {
             LauncherSettings reuiSettings = LauncherSettings::defaults();
             reuiSettings.themeId = tid;
             SettingsStore reuiStore(dir.filePath(QStringLiteral("reui-settings.json")));
@@ -193,6 +214,55 @@ private slots:
             QVERIFY(reuiReloaded.load(&err));
             QCOMPARE(reuiReloaded.settings().themeId, tid);
         }
+    }
+
+    void appearanceSettingsResetIndependently() {
+        Backend backend(QStringLiteral("software"));
+        QCOMPARE(LauncherSettings::defaults().themeId, QStringLiteral("tinyspot"));
+        QCOMPARE(LauncherSettings::defaults().appearanceMode, QStringLiteral("dark"));
+        QCOMPARE(LauncherSettings::defaults().surfaceMode, QStringLiteral("frosted"));
+        QCOMPARE(backend.themeId(), QStringLiteral("tinyspot"));
+        QCOMPARE(backend.appearanceMode(), QStringLiteral("dark"));
+        QCOMPARE(backend.surfaceMode(), QStringLiteral("frosted"));
+
+        // Invalid values normalize instead of corrupting saved state.
+        backend.setAppearanceMode(QStringLiteral("neon"));
+        QCOMPARE(backend.appearanceMode(), QStringLiteral("dark"));
+        backend.setSurfaceMode(QStringLiteral("acrylic"));
+        QCOMPARE(backend.surfaceMode(), QStringLiteral("frosted"));
+
+        backend.setThemeId(QStringLiteral("omarchy:catppuccin"));
+        backend.setAppearanceMode(QStringLiteral("light"));
+        backend.setSurfaceMode(QStringLiteral("solid"));
+        backend.setCornerRadiusOverride(8);
+        backend.setCompactRows(true);
+        backend.setShowIcons(false);
+        backend.setShowSectionHeaders(false);
+        backend.setShowFooterStrip(false);
+        backend.setShowApps(false);
+        backend.setGoogleSearchEnabled(true);
+
+        QSignalSpy themeSpy(&backend, &Backend::themeSettingChanged);
+        QSignalSpy appearanceSpy(&backend, &Backend::appearanceSettingChanged);
+        QSignalSpy surfaceSpy(&backend, &Backend::surfaceSettingChanged);
+        QSignalSpy cornerSpy(&backend, &Backend::cornerRadiusSettingChanged);
+        backend.resetAppearance();
+
+        QCOMPARE(backend.themeId(), QStringLiteral("tinyspot"));
+        QCOMPARE(backend.appearanceMode(), QStringLiteral("dark"));
+        QCOMPARE(backend.surfaceMode(), QStringLiteral("frosted"));
+        QCOMPARE(backend.cornerRadiusOverride(), -1);
+        QVERIFY(!backend.compactRows());
+        QVERIFY(backend.showIcons());
+        QVERIFY(backend.showSectionHeaders());
+        QVERIFY(backend.showFooterStrip());
+        QCOMPARE(themeSpy.count(), 1);
+        QCOMPARE(appearanceSpy.count(), 1);
+        QCOMPARE(surfaceSpy.count(), 1);
+        QCOMPARE(cornerSpy.count(), 1);
+        // Non-appearance settings are untouched by Reset appearance.
+        QVERIFY(!backend.showApps());
+        QVERIFY(backend.googleSearchEnabled());
     }
 
     void chromiumAndGeckoParsingDedupAndFrecency() {
@@ -352,7 +422,7 @@ private slots:
         Theme theme(dir.filePath(QStringLiteral("missing.toml")));
         theme.setThemeSearchDirsForTest({themeDir});
 
-        QCOMPARE(theme.availableThemes().size(), 7);
+        QCOMPARE(theme.availableThemes().size(), 8);
 
         theme.setThemeSelection(QStringLiteral("light"));
         QVERIFY(theme.light());

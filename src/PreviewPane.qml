@@ -88,8 +88,8 @@ Item {
         anchors.topMargin: 8
         anchors.bottomMargin: 8
         radius: 12
-        color: theme.tinyCardFill
-        border.color: theme.tinyCardStroke
+        color: theme.uiCardFill
+        border.color: theme.uiCardStroke
         border.width: 1
         clip: true
 
@@ -112,7 +112,7 @@ Item {
                 height: 38
                 text: paneRoot.title
                 textFormat: Text.PlainText
-                color: theme.tinyTextPrimary
+                color: theme.uiTextPrimary
                 font.family: theme.uiFontFamily
                 font.pixelSize: 14
                 font.weight: Font.DemiBold
@@ -132,7 +132,7 @@ Item {
                 height: 16
                 text: paneRoot.detailLine
                 textFormat: Text.PlainText
-                color: theme.tinyTextSecondary
+                color: theme.uiTextSecondary
                 font.family: theme.uiFontFamily
                 font.pixelSize: 12
                 elide: Text.ElideRight
@@ -151,7 +151,7 @@ Item {
                       ? "Modified " + paneRoot.modifiedLabel
                       : ""
                 textFormat: Text.PlainText
-                color: theme.tinyTextTertiary
+                color: theme.uiTextTertiary
                 font.family: theme.uiFontFamily
                 font.pixelSize: 11
                 elide: Text.ElideRight
@@ -168,7 +168,7 @@ Item {
                 height: 15
                 text: paneRoot.displayPath
                 textFormat: Text.PlainText
-                color: theme.tinyTextTertiary
+                color: theme.uiTextTertiary
                 font.family: theme.monoFontFamily
                 font.pixelSize: 11
                 elide: Text.ElideMiddle
@@ -214,7 +214,7 @@ Item {
                 wrapMode: Text.NoWrap
                 elide: Text.ElideNone
                 clip: true
-                color: theme.tinyTextPrimary
+                color: theme.uiTextPrimary
                 font.family: theme.monoFontFamily
                 font.pixelSize: 11
                 lineHeight: 15
@@ -239,10 +239,10 @@ Item {
                     iconRatio: 38 / 88
                     strokeWidth: 1.6
                     iconName: paneRoot.placeholderIcon
-                    iconColor: theme.tinyTextSecondary
-                    tintTop: theme.tinyControlSurface
-                    tintBottom: theme.tinyControlSurface
-                    borderColor: theme.tinyCardStroke
+                    iconColor: theme.uiTextSecondary
+                    tintTop: theme.uiControlSurface
+                    tintBottom: theme.uiControlSurface
+                    borderColor: theme.uiCardStroke
                     borderWidth: 1
                 }
 
@@ -254,7 +254,7 @@ Item {
                     horizontalAlignment: Text.AlignHCenter
                     text: paneRoot.placeholderMessage
                     textFormat: Text.PlainText
-                    color: theme.tinyTextSecondary
+                    color: theme.uiTextSecondary
                     font.family: theme.uiFontFamily
                     font.pixelSize: 12
                     wrapMode: Text.Wrap
