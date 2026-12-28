@@ -674,8 +674,9 @@ Window {
         id: keyCap
         property string label: ""
         property bool filled: false
+        readonly property bool narrowGlyph: label === "," || label === "."
 
-        implicitWidth: Math.max(18, capText.implicitWidth + 8)
+        implicitWidth: Math.max(narrowGlyph ? 15 : 18, capText.implicitWidth + 8)
         implicitHeight: 18
         radius: 6
         color: filled ? theme.tinyControlSurface : "transparent"
@@ -685,13 +686,14 @@ Window {
         Text {
             id: capText
             anchors.centerIn: parent
-            anchors.verticalCenterOffset: keyCap.label === "\u21B5" ? 1 : 0
+            anchors.verticalCenterOffset: keyCap.label === "\u21B5" ? 1
+                                       : (keyCap.narrowGlyph ? -2 : 0)
             text: keyCap.label
             textFormat: Text.PlainText
-            color: theme.tinyTextSecondary
+            color: keyCap.filled ? theme.tinyTextPrimary : theme.tinyTextSecondary
             font.family: theme.uiFontFamily
-            font.pixelSize: 10
-            font.weight: Font.Normal
+            font.pixelSize: keyCap.filled ? 11 : 10
+            font.weight: keyCap.filled ? Font.Medium : Font.Normal
         }
     }
 
@@ -1845,12 +1847,12 @@ Window {
             Row {
                 id: footerSettingsRow
                 anchors.centerIn: parent
-                spacing: 6
+                spacing: 8
 
-                ShortcutCaps {
+                KeyCap {
                     anchors.verticalCenter: parent.verticalCenter
                     filled: true
-                    shortcut: "Ctrl+,"
+                    label: "Ctrl+,"
                 }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter

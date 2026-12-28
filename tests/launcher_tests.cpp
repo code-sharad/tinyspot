@@ -542,8 +542,7 @@ private slots:
         const QStringList settingsButtonTexts = textValuesUnder(settingsButton);
         QVERIFY2(settingsButtonTexts.contains(QStringLiteral("Settings")),
                  qPrintable(settingsButtonTexts.join(QStringLiteral(","))));
-        QVERIFY(settingsButtonTexts.contains(QStringLiteral("Ctrl")));
-        QVERIFY(settingsButtonTexts.contains(QStringLiteral(",")));
+        QVERIFY(settingsButtonTexts.contains(QStringLiteral("Ctrl+,")));
         const int dismissedBeforeSettingsShortcut = dismissed;
         clickItemCenter(settingsButton);
         QTRY_VERIFY(backend.settingsOpen());
