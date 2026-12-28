@@ -39,6 +39,14 @@ struct Entry {
     QString iconName = {};  // optional dimensional result icon override (system actions)
 };
 
+struct DesktopAppAction {
+    QString id;
+    QString name;
+    QString execRaw;
+    QString program;
+    QStringList args;
+};
+
 struct DesktopApp {
     QString id;          // desktop ID without ".desktop" (e.g. "chromium" or "sub.app")
     QString desktopFile; // absolute path to .desktop file
@@ -54,6 +62,7 @@ struct DesktopApp {
     QString workingPath;
     bool terminal = false;
     QString iconUrl = {}; // resolved file:// URL for icon theme lookup
+    QVector<DesktopAppAction> actions;
 };
 
 struct HyprlandWindow {

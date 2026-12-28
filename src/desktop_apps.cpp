@@ -230,6 +230,10 @@ bool DesktopApps::parseDesktopEntry(const QString &filePath,
     parsed.id = desktopId;
 
     bool inDesktopEntry = false;
+    bool sawDesktopEntry = false;
+    QString currentActionId;
+    QStringList actionOrder;
+    QHash<QString, DesktopAppAction> rawActions;
     QString type;
     bool hidden = false;
     bool noDisplay = false;
@@ -246,16 +250,26 @@ bool DesktopApps::parseDesktopEntry(const QString &filePath,
         }
 
         if (line.startsWith(QLatin1Char('[')) && line.endsWith(QLatin1Char(']'))) {
-            if (!inDesktopEntry) {
-                if (line == QLatin1String("[Desktop Entry]")) {
-                    inDesktopEntry = true;
-                }
-                continue;
+            inDesktopEntry = (line == QLatin1String("[Desktop Entry]"));
+            if (inDesktopEntry) {
+                sawDesktopEntry = true;
             }
-            break;
+            static const QString kActionPrefix = QStringLiteral("[Desktop Action ");
+            if (line.startsWith(kActionPrefix)) {
+                currentActionId = line.mid(kActionPrefix.size(),
+                                           line.size() - kActionPrefix.size() - 1).trimmed();
+                if (!currentActionId.isEmpty() && !rawActions.contains(currentActionId)) {
+                    DesktopAppAction act;
+                    act.id = currentActionId;
+                    rawActions.insert(currentActionId, act);
+                }
+            } else {
+                currentActionId.clear();
+            }
+            continue;
         }
 
-        if (!inDesktopEntry) {
+        if (!inDesktopEntry && currentActionId.isEmpty()) {
             continue;
         }
 
@@ -269,6 +283,19 @@ bool DesktopApps::parseDesktopEntry(const QString &filePath,
             continue;
         }
         const QString value = line.mid(eqIdx + 1).trimmed();
+
+        if (!currentActionId.isEmpty()) {
+            auto it = rawActions.find(currentActionId);
+            if (it == rawActions.end()) {
+                continue;
+            }
+            if (key == QLatin1String("Name")) {
+                it->name = value;
+            } else if (key == QLatin1String("Exec")) {
+                it->execRaw = value;
+            }
+            continue;
+        }
 
         if (key == QLatin1String("Type")) {
             type = value;
@@ -307,10 +334,19 @@ bool DesktopApps::parseDesktopEntry(const QString &filePath,
             parsed.workingPath = value;
         } else if (key == QLatin1String("Terminal")) {
             parsed.terminal = (value.compare(QLatin1String("true"), Qt::CaseInsensitive) == 0);
+        } else if (key == QLatin1String("Actions")) {
+            actionOrder.clear();
+            const QStringList parts = value.split(QLatin1Char(';'), Qt::SkipEmptyParts);
+            for (const QString &part : parts) {
+                const QString id = part.trimmed();
+                if (!id.isEmpty()) {
+                    actionOrder.append(id);
+                }
+            }
         }
     }
 
-    if (!inDesktopEntry || type != QLatin1String("Application")) {
+    if (!sawDesktopEntry || type != QLatin1String("Application")) {
         return false;
     }
     if (hidden || noDisplay) {
@@ -324,6 +360,23 @@ bool DesktopApps::parseDesktopEntry(const QString &filePath,
     }
     if (!splitExecLine(parsed.execRaw, &parsed.program, &parsed.args)) {
         return false;
+    }
+
+    for (const QString &actId : actionOrder) {
+        auto it = rawActions.find(actId);
+        if (it == rawActions.end() || it->name.isEmpty() || it->execRaw.isEmpty()) {
+            continue;
+        }
+        if (it->execRaw == parsed.execRaw) {
+            continue;
+        }
+        if (!splitExecLine(it->execRaw, &it->program, &it->args)) {
+            continue;
+        }
+        parsed.actions.append(*it);
+        if (parsed.actions.size() >= 4) {
+            break;
+        }
     }
 
     *out = std::move(parsed);
@@ -576,20 +629,25 @@ bool DesktopApps::matchesWindowClass(const DesktopApp &app, const HyprlandWindow
     return matchesOne(winClass) || matchesOne(initClass);
 }
 
-bool DesktopApps::launchApp(const DesktopApp &app, QString *errorOut) {
+namespace {
+
+bool launchProgramWithAppContext(const DesktopApp &app,
+                                 const QString &program,
+                                 const QStringList &args,
+                                 QString *errorOut) {
     if (errorOut) {
         errorOut->clear();
     }
 
-    if (app.program.trimmed().isEmpty()) {
+    if (program.trimmed().isEmpty()) {
         if (errorOut) {
             *errorOut = QStringLiteral("Application has no executable program.");
         }
         return false;
     }
 
-    QString launchProgram = app.program;
-    QStringList launchArgs = app.args;
+    QString launchProgram = program;
+    QStringList launchArgs = args;
 
     if (app.terminal) {
         static constexpr std::array<QLatin1String, 5> kTerminals = {
@@ -618,7 +676,7 @@ bool DesktopApps::launchApp(const DesktopApp &app, QString *errorOut) {
             return false;
         }
 
-        launchArgs.prepend(app.program);
+        launchArgs.prepend(program);
         if (termName != QLatin1String("xdg-terminal-exec")) {
             launchArgs.prepend(QStringLiteral("-e"));
         }
@@ -645,4 +703,24 @@ bool DesktopApps::launchApp(const DesktopApp &app, QString *errorOut) {
     }
 
     return true;
+}
+
+} // namespace
+
+bool DesktopApps::launchApp(const DesktopApp &app, QString *errorOut) {
+    return launchProgramWithAppContext(app, app.program, app.args, errorOut);
+}
+
+bool DesktopApps::launchAppAction(const DesktopApp &app,
+                                  const QString &actionId,
+                                  QString *errorOut) {
+    for (const DesktopAppAction &act : app.actions) {
+        if (act.id == actionId) {
+            return launchProgramWithAppContext(app, act.program, act.args, errorOut);
+        }
+    }
+    if (errorOut) {
+        *errorOut = QStringLiteral("Desktop action not found.");
+    }
+    return false;
 }

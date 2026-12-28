@@ -21,4 +21,7 @@ public:
     static void resolveIconUrls(QVector<DesktopApp> &apps);
     static bool matchesWindowClass(const DesktopApp &app, const HyprlandWindow &win);
     static bool launchApp(const DesktopApp &app, QString *errorOut = nullptr);
+    static bool launchAppAction(const DesktopApp &app,
+                                const QString &actionId,
+                                QString *errorOut = nullptr);
 };

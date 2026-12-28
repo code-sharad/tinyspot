@@ -454,8 +454,10 @@ QVector<Entry> Backend::sampleEntries() const {
             200,
             {
                 {QStringLiteral("focus-window"), QStringLiteral("Focus existing window"), QStringLiteral("workspace 1"), QStringLiteral("Enter"), {}, {}},
-                {QStringLiteral("new-window"), QStringLiteral("Open new Chrome window"), QStringLiteral("Launch fresh window"), QStringLiteral("Alt+N"), {}, {}},
-                {QStringLiteral("new-incognito"), QStringLiteral("Open incognito window"), QStringLiteral("Private browsing"), QStringLiteral("Alt+I"), {}, {}},
+                {QStringLiteral("new-window"), QStringLiteral("New Window"), QStringLiteral("Open a blank browser window"), QStringLiteral("Alt+N"), {}, {}},
+                {QStringLiteral("new-incognito"), QStringLiteral("New Incognito Window"), QStringLiteral("Private browsing session"), QStringLiteral("Alt+I"), {}, {}},
+                {QStringLiteral("copy-desktop-path"), QStringLiteral("Copy Desktop Entry Path"), QStringLiteral("/usr/share/applications/google-chrome.desktop"), QStringLiteral("Alt+C"), {}, QStringLiteral("/usr/share/applications/google-chrome.desktop")},
+                {QStringLiteral("reveal"), QStringLiteral("Reveal in File Manager"), QStringLiteral("Open containing directory"), QStringLiteral("Alt+R"), {}, QStringLiteral("/usr/share/applications")},
             },
         },
         {
@@ -670,9 +672,22 @@ QString Backend::actionIconName(const QString &actionId) {
     if (actionId == QStringLiteral("copy-path") || actionId == QStringLiteral("copy-cwd"))
         return QStringLiteral("copy");
     if (actionId == QStringLiteral("new-window"))
-        return QStringLiteral("plus");
+        return QStringLiteral("window");
     if (actionId == QStringLiteral("new-incognito"))
         return QStringLiteral("incognito");
+    if (actionId.startsWith(QLatin1String("desktop-action:"))) {
+        const QString lower = actionId.toLower();
+        if (lower.contains(QLatin1String("incognito")) || lower.contains(QLatin1String("private")))
+            return QStringLiteral("incognito");
+        if (lower.contains(QLatin1String("window")) || lower.contains(QLatin1String("new")))
+            return QStringLiteral("window");
+        return QStringLiteral("apps");
+    }
+    if (actionId == QStringLiteral("copy-desktop-path") || actionId == QStringLiteral("copy-exec")
+        || actionId == QStringLiteral("copy-path"))
+        return QStringLiteral("copy");
+    if (actionId == QStringLiteral("reveal"))
+        return QStringLiteral("folder");
     if (actionId == QStringLiteral("link-editor") || actionId == QStringLiteral("link-terminal"))
         return QStringLiteral("link");
     if (actionId == QStringLiteral("unlink-editor") || actionId == QStringLiteral("unlink-terminal"))
@@ -694,7 +709,7 @@ QString Backend::actionIconName(const QString &actionId) {
     if (actionId == QStringLiteral("diagnostics"))
         return QStringLiteral("pulse");
     if (actionId == QStringLiteral("launch-app"))
-        return QStringLiteral("apps");
+        return QStringLiteral("play");
     if (actionId == QStringLiteral("open-bookmark") || actionId == QStringLiteral("open-in-browser") ||
         actionId == QStringLiteral("open-google"))
         return QStringLiteral("open-external");
@@ -2758,10 +2773,88 @@ void Backend::rebuildEntries(bool preserveSelection) {
                 : (!app.comment.isEmpty() ? app.comment : app.id);
             actions.push_back({QStringLiteral("launch-app"),
                                QStringLiteral("Launch %1").arg(app.name),
-                               app.id,
+                               !app.execRaw.isEmpty() ? app.execRaw : app.id,
                                QStringLiteral("Enter"),
                                {},
                                {}});
+        }
+
+        // Track used Alt+<key> shortcuts so native desktop actions and manage
+        // actions never collide.
+        QSet<QChar> usedAltKeys;
+        for (const ItemAction &existing : actions) {
+            if (existing.shortcut.startsWith(QLatin1String("Alt+")) && existing.shortcut.size() == 5)
+                usedAltKeys.insert(existing.shortcut.at(4).toUpper());
+        }
+        auto pickShortcut = [&](const QString &label, std::initializer_list<char> preferred) -> QString {
+            for (char ch : preferred) {
+                const QChar key = QChar(QLatin1Char(ch)).toUpper();
+                if (!usedAltKeys.contains(key)) {
+                    usedAltKeys.insert(key);
+                    return QStringLiteral("Alt+%1").arg(key);
+                }
+            }
+            for (QChar ch : label.toUpper()) {
+                if (ch >= QLatin1Char('A') && ch <= QLatin1Char('Z') && !usedAltKeys.contains(ch)) {
+                    usedAltKeys.insert(ch);
+                    return QStringLiteral("Alt+%1").arg(ch);
+                }
+            }
+            return {};
+        };
+
+        // Add native [Desktop Action ...] entries (e.g. New Window, Incognito).
+        for (const DesktopAppAction &da : app.actions) {
+            const QString lowerName = da.name.toLower();
+            const bool isPlainNewWin = !matches.isEmpty()
+                                       && (lowerName == QLatin1String("new window")
+                                           || lowerName == QLatin1String("open a new window"));
+            if (isPlainNewWin)
+                continue;
+            const QString sc = (lowerName.contains(QLatin1String("incognito"))
+                                || lowerName.contains(QLatin1String("private")))
+                ? pickShortcut(da.name, {'I', 'P', 'W'})
+                : (lowerName.contains(QLatin1String("window"))
+                   ? pickShortcut(da.name, {'N', 'W', 'D'})
+                   : pickShortcut(da.name, {}));
+            const QString detail = (lowerName.contains(QLatin1String("incognito"))
+                                    || lowerName.contains(QLatin1String("private")))
+                ? QStringLiteral("Private browsing session")
+                : (lowerName.contains(QLatin1String("window"))
+                   ? QStringLiteral("Open a fresh window")
+                   : QStringLiteral("Application action"));
+            actions.push_back({QStringLiteral("desktop-action:%1").arg(da.id),
+                               da.name,
+                               detail,
+                               sc,
+                               {},
+                               {}});
+        }
+
+        if (!app.desktopFile.isEmpty()) {
+            actions.push_back({QStringLiteral("copy-desktop-path"),
+                               QStringLiteral("Copy Desktop Entry Path"),
+                               app.desktopFile,
+                               pickShortcut(QStringLiteral("Copy"), {'C'}),
+                               {},
+                               app.desktopFile});
+        }
+        if (!app.execRaw.isEmpty()) {
+            actions.push_back({QStringLiteral("copy-exec"),
+                               QStringLiteral("Copy Exec Command"),
+                               app.execRaw,
+                               pickShortcut(QStringLiteral("Exec"), {'E'}),
+                               {},
+                               app.execRaw});
+        }
+        if (!app.desktopFile.isEmpty()) {
+            const QString desktopDir = QFileInfo(app.desktopFile).absolutePath();
+            actions.push_back({QStringLiteral("reveal"),
+                               QStringLiteral("Reveal in File Manager"),
+                               QStringLiteral("Open containing directory"),
+                               pickShortcut(QStringLiteral("Reveal"), {'R'}),
+                               {},
+                               desktopDir});
         }
 
         const QString kw = QStringLiteral("%1 %2 %3 %4")
@@ -3906,9 +3999,29 @@ void Backend::recomputeActions() {
 
     const Entry &e = *ep;
     const QString q = m_actionQuery.trimmed().toLower();
+    QVector<int> primaryIdx;
+    QVector<int> manageIdx;
     for (int i = 0; i < e.actions.size(); ++i) {
         const ItemAction &act = e.actions.at(i);
         if (scoreText(act.title, act.detail, act.id, q) > 0) {
+            const bool isManage = (i != 0)
+                                  && (act.id.startsWith(QLatin1String("copy-"))
+                                      || act.id == QLatin1String("reveal")
+                                      || act.id == QLatin1String("open-folder")
+                                      || act.id.startsWith(QLatin1String("unlink-"))
+                                      || act.id.startsWith(QLatin1String("delete"))
+                                      || act.id.startsWith(QLatin1String("forget")));
+            if (isManage)
+                manageIdx.push_back(i);
+            else
+                primaryIdx.push_back(i);
+        }
+    }
+
+    auto appendGroup = [&](const QVector<int> &indices, const QString &section) {
+        for (int k = 0; k < indices.size(); ++k) {
+            const int i = indices.at(k);
+            const ItemAction &act = e.actions.at(i);
             m_filteredActions.push_back(i);
             m_actionsVariant.push_back(QVariantMap{
                 {QStringLiteral("id"), act.id},
@@ -3918,9 +4031,13 @@ void Backend::recomputeActions() {
                 {QStringLiteral("icon"), actionIcon(act.id)},
                 {QStringLiteral("iconName"), actionIconName(act.id)},
                 {QStringLiteral("isPrimary"), i == 0},
+                {QStringLiteral("section"), section},
+                {QStringLiteral("showSection"), k == 0},
             });
         }
-    }
+    };
+    appendGroup(primaryIdx, QStringLiteral("Primary"));
+    appendGroup(manageIdx, QStringLiteral("Manage"));
 
     if (m_filteredActions.isEmpty() || m_actionSelected >= m_filteredActions.size())
         m_actionSelected = 0;
@@ -4033,6 +4150,21 @@ bool Backend::launchDesktopAppById(const QString &appId, QString *errorOut) {
             if (m_launchDisabledForTest)
                 return true;
             return DesktopApps::launchApp(app, errorOut);
+        }
+    }
+    if (errorOut)
+        *errorOut = QStringLiteral("Application entry not found");
+    return false;
+}
+
+bool Backend::launchDesktopAppActionById(const QString &appId, const QString &actionId, QString *errorOut) {
+    for (const DesktopApp &app : m_apps) {
+        if (app.id == appId) {
+            m_lastLaunchedAppId = app.id;
+            ++m_launchedAppCount;
+            if (m_launchDisabledForTest)
+                return true;
+            return DesktopApps::launchAppAction(app, actionId, errorOut);
         }
     }
     if (errorOut)
@@ -4351,12 +4483,39 @@ bool Backend::executeAction(const Entry &entry, const ItemAction &action, bool i
         return true;
     }
 
-    if (action.id == QStringLiteral("copy-path")) {
-        const QString path = !action.targetPath.isEmpty() ? action.targetPath : entry.canonicalPath;
+    if (action.id.startsWith(QLatin1String("desktop-action:"))) {
+        const QString desktopActionId = action.id.mid(15);
+        QString err;
+        if (!launchDesktopAppActionById(entry.appId, desktopActionId, &err)) {
+            const QString msg = err.isEmpty() ? QStringLiteral("Failed to run application action") : err;
+            setStatusBanner(msg);
+            m_lastStatus = msg;
+            m_lastOutcome = QStringLiteral("error:%1").arg(entry.id);
+            emit statusChanged();
+            emit executed(m_lastOutcome);
+            return false;
+        }
+        m_hyprland->clearPreviousWindow();
+        recordUsageIfEligible(entry);
+        m_lastStatus = QStringLiteral("Launched · %1").arg(action.title);
+        m_lastOutcome = QStringLiteral("%1:%2").arg(entry.id, action.id);
+        setStatusBanner({});
+        closeActions();
+        emit statusChanged();
+        emit executed(m_lastOutcome);
+        return true;
+    }
+
+    if (action.id == QStringLiteral("copy-path")
+        || action.id == QStringLiteral("copy-desktop-path")
+        || action.id == QStringLiteral("copy-exec")) {
+        const QString text = !action.targetPath.isEmpty() ? action.targetPath : entry.canonicalPath;
         if (auto *cb = QGuiApplication::clipboard())
-            cb->setText(path);
-        m_lastStatus = QStringLiteral("Copied path");
-        m_lastOutcome = QStringLiteral("%1:copy-path").arg(entry.id);
+            cb->setText(text);
+        m_lastStatus = action.id == QStringLiteral("copy-exec")
+            ? QStringLiteral("Copied command")
+            : QStringLiteral("Copied path");
+        m_lastOutcome = QStringLiteral("%1:%2").arg(entry.id, action.id);
         closeActions();
         emit statusChanged();
         emit executed(m_lastOutcome);

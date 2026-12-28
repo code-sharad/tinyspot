@@ -458,6 +458,7 @@ private:
     void toggleSampleNightLight();
     bool executeAction(const Entry &entry, const ItemAction &action, bool isPrimary);
     bool launchDesktopAppById(const QString &appId, QString *errorOut);
+    bool launchDesktopAppActionById(const QString &appId, const QString &actionId, QString *errorOut);
     bool openFolder(const QString &path, QString *errorOut = nullptr);
     void setStatusBanner(const QString &msg);
     void pollLockState();

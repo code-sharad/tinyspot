@@ -231,21 +231,27 @@ Window {
     }
     readonly property int emojiMenuHeight: 8 + 30 + 8 + emojiMenuListBody + 8
 
-    readonly property int actionRowHeight: 33
+    readonly property int actionRowHeight: 46
     readonly property int actionRowGap: 2
-    readonly property int actionMaxVisibleRows: 8
     readonly property int actionPaddingY: 8
-    readonly property int actionHintBarHeight: 30
-    readonly property int actionMaxListBody: actionMaxVisibleRows * actionRowHeight
-                                             + (actionMaxVisibleRows - 1) * actionRowGap
+    readonly property int actionHintBarHeight: 32
     readonly property int actionMenuListBody: {
-        const n = Math.max(1, backend.actionCount)
-        return Math.min(n * actionRowHeight + Math.max(0, n - 1) * actionRowGap,
-                        actionMaxListBody)
+        const actions = backend.currentActions || []
+        const n = actions.length
+        if (n === 0)
+            return 46
+        let h = 0
+        for (let i = 0; i < n; ++i) {
+            const showSec = actions[i].showSection === true
+            if (showSec)
+                h += (i === 0 ? 20 : 28)
+            h += actionRowHeight + (i > 0 ? actionRowGap : 0)
+        }
+        return h
     }
     readonly property int actionMenuHeaderHeight: 0
     readonly property int actionMenuHeight: {
-        const maxAvail = Math.max(96, root.height - root.headerExtent - root.footerReservedHeight - 10)
+        const maxAvail = Math.max(120, root.height - root.headerExtent - root.footerReservedHeight - 54)
         return Math.min(maxAvail, actionMenuListBody + actionPaddingY * 2 + 1 + actionHintBarHeight)
     }
 
@@ -2810,96 +2816,123 @@ Window {
                         positionViewAtIndex(currentIndex, ListView.Contain)
                 }
 
-                delegate: Rectangle {
-                    id: actRow
-                    objectName: "actionRow"
+                delegate: Item {
+                    id: actWrap
                     required property int index
                     required property var modelData
+                    readonly property bool hasSection: modelData.showSection === true
+                    readonly property int sectionHeight: hasSection ? (index === 0 ? 20 : 28) : 0
                     readonly property bool isSelected: index === backend.actionSelectedIndex
 
                     width: actionList.width
-                    height: root.actionRowHeight
-                    radius: 9
-                    color: isSelected ? theme.uiMenuHover
-                                      : (actHover.hovered ? theme.uiRowHover : "transparent")
-                    border.width: isSelected ? 1 : 0
-                    border.color: isSelected ? theme.uiSeparator : "transparent"
+                    height: sectionHeight + root.actionRowHeight
 
-                    Accessible.role: Accessible.ListItem
-                    Accessible.name: actRow.modelData.title
-                    Accessible.description: actRow.modelData.detail
-                    Accessible.selectable: true
-                    Accessible.selected: actRow.isSelected
-                    Accessible.onPressAction: backend.activateIndex(actRow.index)
-
-                    HoverHandler {
-                        id: actHover
-                        cursorShape: Qt.PointingHandCursor
-                    }
-                    TapHandler {
-                        gesturePolicy: TapHandler.WithinBounds
-                        onTapped: backend.activateIndex(actRow.index)
-                    }
-
-                    RowLayout {
-                        anchors.fill: parent
+                    // Section header (Primary / Manage).
+                    Text {
+                        visible: actWrap.hasSection
+                        anchors.left: parent.left
+                        anchors.right: parent.right
                         anchors.leftMargin: 10
                         anchors.rightMargin: 10
-                        spacing: 10
+                        anchors.top: parent.top
+                        anchors.topMargin: actWrap.index === 0 ? 2 : 10
+                        text: String(actWrap.modelData.section || "")
+                        textFormat: Text.PlainText
+                        color: theme.uiTextSecondary
+                        font.family: theme.uiFontFamily
+                        font.pixelSize: 11
+                        font.weight: Font.Medium
+                        elide: Text.ElideRight
+                    }
 
-                        Item {
-                            Layout.preferredWidth: 18
-                            Layout.preferredHeight: 18
-                            Layout.alignment: Qt.AlignVCenter
+                    // Spacious two-line action row matching the T1 mockup.
+                    Rectangle {
+                        id: actRow
+                        objectName: "actionRow"
+                        readonly property int index: actWrap.index
+                        readonly property bool isSelected: actWrap.isSelected
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        height: root.actionRowHeight
+                        radius: 10
+                        color: actRow.isSelected ? theme.uiMenuHover
+                                                 : (actHover.hovered ? theme.uiRowHover : "transparent")
+                        border.width: actRow.isSelected ? 1 : 0
+                        border.color: actRow.isSelected ? theme.uiControlBorder : "transparent"
 
-                            IconView {
-                                anchors.centerIn: parent
-                                name: actRow.modelData.iconName || "gear"
-                                color: actRow.isSelected ? theme.uiTextPrimary : theme.uiMenuSymbol
-                                size: 15
-                                strokeWidth: 1.75
-                            }
+                        Accessible.role: Accessible.ListItem
+                        Accessible.name: actWrap.modelData.title
+                        Accessible.description: actWrap.modelData.detail
+                        Accessible.selectable: true
+                        Accessible.selected: actRow.isSelected
+                        Accessible.onPressAction: backend.activateIndex(actWrap.index)
+
+                        HoverHandler {
+                            id: actHover
+                            cursorShape: Qt.PointingHandCursor
+                        }
+                        TapHandler {
+                            gesturePolicy: TapHandler.WithinBounds
+                            onTapped: backend.activateIndex(actWrap.index)
                         }
 
-                        // Slim single-line row: title followed inline by detail.
                         RowLayout {
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            Layout.alignment: Qt.AlignVCenter
-                            spacing: 10
+                            anchors.fill: parent
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 12
+                            spacing: 12
 
-                            Text {
-                                Layout.maximumWidth: actionList.width * 0.56
-                                Layout.alignment: Qt.AlignBaseline
-                                text: actRow.modelData.title
-                                textFormat: Text.PlainText
-                                color: theme.uiTextPrimary
-                                font.family: theme.uiFontFamily
-                                font.pixelSize: 13
-                                font.weight: actRow.isSelected ? Font.Medium : Font.Normal
-                                elide: Text.ElideRight
-                                maximumLineCount: 1
+                            Item {
+                                Layout.preferredWidth: 18
+                                Layout.preferredHeight: 18
+                                Layout.alignment: Qt.AlignVCenter
+
+                                IconView {
+                                    anchors.centerIn: parent
+                                    name: actWrap.modelData.iconName || "gear"
+                                    color: actRow.isSelected ? theme.uiTextPrimary : theme.uiMenuSymbol
+                                    size: 16
+                                    strokeWidth: 1.75
+                                }
                             }
 
-                            Text {
-                                visible: String(actRow.modelData.detail || "").length > 0
+                            ColumnLayout {
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
-                                Layout.alignment: Qt.AlignBaseline
-                                text: actRow.modelData.detail || ""
-                                textFormat: Text.PlainText
-                                color: theme.uiTextSecondary
-                                font.family: theme.uiFontFamily
-                                font.pixelSize: 11
-                                elide: Text.ElideRight
-                                maximumLineCount: 1
-                            }
-                        }
+                                Layout.alignment: Qt.AlignVCenter
+                                spacing: 1
 
-                        ShortcutCaps {
-                            Layout.alignment: Qt.AlignVCenter
-                            filled: true
-                            shortcut: actRow.modelData.shortcut
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: actWrap.modelData.title
+                                    textFormat: Text.PlainText
+                                    color: theme.uiTextPrimary
+                                    font.family: theme.uiFontFamily
+                                    font.pixelSize: 13
+                                    font.weight: actRow.isSelected ? Font.Medium : Font.Normal
+                                    elide: Text.ElideRight
+                                    maximumLineCount: 1
+                                }
+
+                                Text {
+                                    visible: String(actWrap.modelData.detail || "").length > 0
+                                    Layout.fillWidth: true
+                                    text: actWrap.modelData.detail || ""
+                                    textFormat: Text.PlainText
+                                    color: theme.uiTextSecondary
+                                    font.family: theme.uiFontFamily
+                                    font.pixelSize: 11
+                                    elide: Text.ElideRight
+                                    maximumLineCount: 1
+                                }
+                            }
+
+                            ShortcutCaps {
+                                Layout.alignment: Qt.AlignVCenter
+                                filled: true
+                                shortcut: actWrap.modelData.shortcut
+                            }
                         }
                     }
                 }
