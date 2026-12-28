@@ -234,6 +234,25 @@ private slots:
         QCOMPARE(controls.lastRunCommandId(), testCmds[0].id);
         QVERIFY(!controls.runAllowlistedCommand(testCmds[1].id, &err));
         QVERIFY(!controls.runAllowlistedCommand(QStringLiteral("rm -rf /"), &err));
+
+        // Verify power commands exist in the allowlist and require confirmation.
+        bool hasShutdown = false;
+        bool hasReboot = false;
+        for (const auto &c : cmds) {
+            if (c.id == QLatin1String("omarchy:shutdown")) {
+                hasShutdown = true;
+                QVERIFY(c.requiresConfirmation);
+                QCOMPARE(c.executableName, QStringLiteral("omarchy-system"));
+                QCOMPARE(c.args, QStringList{QStringLiteral("shutdown")});
+            }
+            if (c.id == QLatin1String("omarchy:reboot")) {
+                hasReboot = true;
+                QVERIFY(c.requiresConfirmation);
+                QCOMPARE(c.executableName, QStringLiteral("omarchy-system"));
+                QCOMPARE(c.args, QStringList{QStringLiteral("reboot")});
+            }
+        }
+        QVERIFY(hasShutdown && hasReboot);
     }
 
     void settingsPersistenceRoundTrip() {
@@ -374,6 +393,25 @@ private slots:
         backend.setQuery(QStringLiteral("cdbt"));
         QVERIFY(backend.resultCount() >= 1);
         QCOMPARE(backend.selectedEntryId(), QStringLiteral("app:beta-editor"));
+
+        // 6. Power commands require confirmation drawer before running.
+        OmarchyCommandSpec shutdownSpec;
+        shutdownSpec.id = QStringLiteral("omarchy:shutdown");
+        shutdownSpec.title = QStringLiteral("Shut Down");
+        shutdownSpec.subtitle = QStringLiteral("Power off");
+        shutdownSpec.verb = QStringLiteral("Confirm");
+        shutdownSpec.executableName = QStringLiteral("omarchy-system");
+        shutdownSpec.args = {QStringLiteral("shutdown")};
+        shutdownSpec.requiresConfirmation = true;
+        shutdownSpec.available = true;
+        backend.omarchyControls()->setCommandsForTest({shutdownSpec});
+        backend.setQuery(QStringLiteral("shutdown"));
+        QCOMPARE(backend.selectedEntryId(), QStringLiteral("omarchy:shutdown"));
+        backend.activate();
+        QVERIFY(backend.actionsOpen());
+        QVERIFY(backend.omarchyControls()->lastRunCommandId().isEmpty());
+        backend.activate();
+        QCOMPARE(backend.omarchyControls()->lastRunCommandId(), QStringLiteral("omarchy:shutdown"));
     }
 
     void themeSymlinkSwapLiveReload() {

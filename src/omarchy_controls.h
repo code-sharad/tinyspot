@@ -19,6 +19,7 @@ struct OmarchyCommandSpec {
     QString executableName;  // allowlisted basename under /usr/share/omarchy/bin or PATH
     QStringList args;        // fixed static arguments (never user input!)
     bool dismissBeforeRun = false; // hide launcher overlay before capture/lock commands
+    bool requiresConfirmation = false; // require explicit confirmation drawer before running
     bool available = false;
     QString resolvedPath;
 };

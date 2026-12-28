@@ -1823,9 +1823,18 @@ void Backend::rebuildEntries(bool preserveSelection) {
             ce.keywords = cmd.keywords;
             ce.sourcePriority = 92;
             ce.iconGlyph = cmd.iconGlyph;
-            ce.actions = {
-                {QStringLiteral("run-omarchy"), cmd.title, subtitle, QStringLiteral("Enter"), cmd.id, {}},
-            };
+            if (cmd.requiresConfirmation) {
+                ce.actions = {
+                    {QStringLiteral("run-omarchy"), QStringLiteral("Confirm %1").arg(cmd.title),
+                     subtitle, QStringLiteral("Enter"), cmd.id, {}},
+                    {QStringLiteral("cancel-action"), QStringLiteral("Cancel"),
+                     QStringLiteral("Return without running"), QStringLiteral("Esc"), {}, {}},
+                };
+            } else {
+                ce.actions = {
+                    {QStringLiteral("run-omarchy"), cmd.title, subtitle, QStringLiteral("Enter"), cmd.id, {}},
+                };
+            }
             entries.push_back(std::move(ce));
         }
     }
@@ -2856,8 +2865,21 @@ bool Backend::executeAction(const Entry &entry, const ItemAction &action, bool i
         return true;
     }
 
+    if (action.id == QStringLiteral("cancel-action")) {
+        closeActions();
+        setStatusBanner({});
+        return false;
+    }
+
     if (action.id == QStringLiteral("run-omarchy")) {
         const QString cmdId = !action.targetAddress.isEmpty() ? action.targetAddress : entry.id;
+        const OmarchyCommandSpec *spec = m_controls->findCommand(cmdId);
+        // Require explicit confirmation via the action drawer for destructive power actions.
+        if (isPrimary && spec && spec->requiresConfirmation) {
+            openActions();
+            setStatusBanner(QStringLiteral("Confirm %1 — press Enter to proceed or Esc to cancel").arg(entry.title));
+            return false;
+        }
         QString err;
         bool shouldDismiss = false;
         if (!m_controls->runAllowlistedCommand(cmdId, &err, &shouldDismiss)) {
