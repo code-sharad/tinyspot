@@ -178,9 +178,10 @@ Window {
                 Layout.preferredHeight: 56
 
                 // ReUI focus ring (3px at 50% ring color) behind the command input shell.
+                // T3 Code Dark keeps the search surface borderless.
                 Rectangle {
                     id: searchRing
-                    visible: root.reui && searchInput.activeFocus
+                    visible: root.reui && !root.t3 && searchInput.activeFocus
                     anchors.fill: searchBox
                     anchors.margins: -3
                     radius: searchBox.radius + 3
@@ -205,10 +206,10 @@ Window {
                     anchors.bottomMargin: 10
                     radius: root.controlRadius
                     color: root.t3 ? theme.surface : theme.background
-                    border.width: 1
+                    border.width: root.t3 ? 0 : 1
                     border.color: searchInput.activeFocus
                                   ? theme.ring
-                                  : (root.t3 ? theme.pillBorder : theme.border)
+                                  : theme.border
                 }
 
                 RowLayout {
