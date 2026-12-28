@@ -1,0 +1,71 @@
+# TinySpot interaction design
+
+These rules apply to the palette, every search provider, popovers, Settings, tray and future surfaces. They describe how interactions should work. Use [Tinycast UI](TINYCAST-UI.md) for appearance, [Features](FEATURES.md) for the shortcut and mode inventory, [Architecture](ARCHITECTURE.md) for data boundaries and [Performance](PERFORMANCE.md) for measurement.
+
+**The user can always keep typing, change selection or cancel.** If a feature competes with those actions, defer its work, simplify its presentation or omit the enhancement.
+
+## Before adding an interaction
+
+Describe the path in the change or test. What opens it? Where does typing go? Which item will Enter act on? What does Escape preserve? What happens if the result arrives late, fails or disappears? Reuse an existing interaction when the answers match. Check shortcuts against the active field, mode, popover and desktop bindings.
+
+## Focus and navigation
+
+| Context | Required behavior |
+| --- | --- |
+| Open or toggle | Alt+Space and tray activation control one palette. Leave Super+Space untouched. Accept the first keystroke immediately. Respect the query-on-open setting and privacy clearing rules. |
+| Search | Keep the caret in search while moving selection. Up/Down, Ctrl+P/N and Shift+Tab/Tab move through results. Keep the selected row visible with minimal scrolling. Preserve normal text editing, paste, key repeat and input method composition. |
+| Search mode | Require the configured prefix followed by a space. Show the active mode separately from editable text. Backspace on an empty mode field returns to global search. |
+| Emoji grid | Left/Right move one cell and Up/Down move one row. Hover can show a label. Moving away restores the selected label. Keep ordinary caret navigation outside the grid. |
+| Actions | Ctrl+K opens actions for the selected identity. Focus the action filter and keep its text separate from the main query. Closing returns to search with the original item selected if still available. |
+| Options and categories | Options exposes Settings and search modes. The emoji category menu filters categories. Only one popover owns input at a time. Closing or switching clears obsolete filters. |
+| Settings | Ctrl+, toggles Settings. Move focus into Settings and return it to search on close. Support keyboard traversal and visible focus. One activation changes a switch once. Explain invalid values near the field and report save failures. |
+| Dismiss or launch | Release the keyboard grab promptly. On cancellation restore the prior window when enabled. After launching or switching, let the destination take focus. Hidden views and delayed callbacks must never reclaim it. |
+
+### Escape unwinds one step per press
+
+Handle the innermost applicable step and consume the event. Never let the same press reach the surface underneath.
+
+1. Let an active editor or confirmation cancel its local operation. At the Settings screen level, close Settings and return to search.
+2. In Actions, Options or emoji categories, clear a nonempty filter first. With an empty filter, close the popover.
+3. In a search mode, clear the search terms while keeping the mode. From an empty mode, return to global search.
+4. In global search, clear a nonempty query. From empty search, dismiss.
+
+Example with the default file prefix and file search enabled: `f report` → Ctrl+K → type `copy`. Successive Escape presses clear `copy`, close Actions, clear `report`, leave file mode, then dismiss. Test through the QML window because a direct backend dismissal skips the field and menu handlers.
+
+## Selection, pointer and actions
+
+- Keep keyboard selection distinct from hover and input focus. A stationary pointer must never take over as results move beneath it. Scrolling only changes the viewport. A click acts on the clicked target. A popover or footer click must never activate a row behind it.
+- Preserve a manual selection by stable identity across updates to the same query. Discard stale replies. If the target vanishes, invalidate its actions, explain what changed and require a fresh choice before executing a replacement.
+- Show a recognizable title and a distinguishing detail for duplicates, such as a parent directory or branch. Make the primary action predictable. Enter, click and accessible activation on the same target must agree. Keep secondary actions in Actions.
+- Require explicit confirmation for destructive power actions. Name the consequence and offer cancellation. Holding Enter must never confirm the next step automatically.
+- Give controls accessible names, roles and state. Provide keyboard access to pointer actions. Keep selection, focus and disabled states distinguishable without relying on hue or hover alone. Hiding the footer must leave keyboard commands available.
+
+## Feedback and layout
+
+| State | What the user should see or be able to do |
+| --- | --- |
+| Waiting | Keep local results usable. Reserve space for delayed content only where needed. Avoid flashing a spinner on quick responses. |
+| Empty | Distinguish an empty source from no matches. Offer a useful next step, such as changing the query or adding a search folder. |
+| Disabled or unavailable | Explain whether the source needs opt-in or cannot be reached. Keep unrelated sources usable. Never silently enable a provider. |
+| Failed | Say what failed and how to recover. Preserve editable input. Never report a successful copy, launch or save after a known failure. |
+| Completed | Give brief feedback for actions that stay in the launcher. Let an opened destination provide its own feedback. |
+
+Keep the search header and optional footer fixed while results scroll. Keep controls under the pointer stable as content arrives. Elide secondary details before hiding the action or selection. Check long names, small displays, scaling and both theme appearances. Motion must be interruptible and must never delay input, execution or dismissal. Avoid continuous animation.
+
+## Background work and privacy
+
+- Keep I/O, decoding and network waits off the input and rendering paths. Bound work and memory. Cancel obsolete requests and check the active query, target and visibility again before publishing results.
+- Keep local search local. Send queries only within an explicitly enabled online mode. Never log private content. Clear sensitive state on hide, dismissal, lock or disable, including pending replies. A late reply must never repopulate a hidden surface.
+- Compare warm open, typing and hidden memory before and after relevant changes using the same workload and backend. Measure optional content separately. Report regressions even inside budget. Label frameSwapped as a proxy.
+
+### Proposed example for file previews
+
+This is a design candidate for a future feature. It does not add a shortcut or require implementation.
+
+Keep global search compact. In dedicated file search, reserve a stable side pane when space permits. On narrow displays keep the result list usable and omit the pane. Moving selection immediately replaces the previous content with the new name and icon. Keep typing focus in search. After selection settles, load only that file's bounded thumbnail or text excerpt. For unsupported or oversized files keep the icon and metadata. For a missing file explain that it is unavailable. Never make opening a file wait for its preview.
+
+## Verification for changed paths
+
+- Exercise the happy path with keyboard alone, then pointer and mixed input. Check the first keystroke, Enter target, each Escape step and final focus destination.
+- Test rapid typing, held navigation, a stationary pointer, late updates, missing targets, empty results and failure where applicable. Hide and reopen while work is pending.
+- Cover changed transitions in offscreen tests. Assert the focused field, selected identity and action outcome. For panel input, focus or visibility changes run the [live Hyprland checklist](HYPRLAND-CHECKLIST.md). Follow the [repository gates](../AGENTS.md) and record unverified cases.

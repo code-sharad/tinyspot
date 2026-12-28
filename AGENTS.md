@@ -9,6 +9,10 @@ Rules for every coding session in `tinyspot` (C++20 / Qt Quick + `layer-shell-qt
 - **`docs/ARCHITECTURE.md`** — Read before changing IPC schemas, ranking, worktree/project identity, privacy boundaries, or provider contracts.
 - **`docs/BLOOD-WAYLAND.md`** — Read before questioning the Qt Quick + `layer-shell-qt` UI stack or `--backend` default.
 
+## Interaction design
+
+Read [Interaction design](docs/INTERACTION-DESIGN.md) before designing, changing or reviewing any user-facing behavior, including backend changes that affect what people see or can activate. Follow its rules across all surfaces. Use [Tinycast UI](docs/TINYCAST-UI.md) for visual styling. For intentional behavior changes, update the guide and affected tests or checklists in the same change. Report which interaction paths you verified and any gaps.
+
 ## Parallel work
 
 When using multiple agents, agree on shared interfaces, failure behavior, and acceptance criteria before dispatch. Give each file one writer. Keep shared build, backend, IPC, and QML integration under one owner. Review the combined diff and run the applicable verification checks after integration.
