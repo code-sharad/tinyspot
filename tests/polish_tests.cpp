@@ -4,10 +4,12 @@
 #include "theme.h"
 
 #include <QDir>
+#include <QCoreApplication>
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
 #include <QMetaType>
+#include <QPointingDevice>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickItem>
@@ -17,6 +19,7 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QWheelEvent>
 #include <algorithm>
 #include <cmath>
 
@@ -165,6 +168,39 @@ private slots:
                  "result scroll thumb must not spill into the footer strip");
         QVERIFY(scrollThumb->y() >= resultList->y() + 6.0 - 0.01);
         resultList->setProperty("contentY", 0.0);
+        // Touchpad pixelDelta is scaled by WheelScroll (3.0x to offset Hyprland's 0.4 default),
+        // and dragging resultScrollThumb downward must scroll down (never inverted).
+        const qreal resultOriginY = resultList->property("originY").toReal();
+        resultList->setProperty("contentY", resultOriginY);
+        QTRY_VERIFY(qAbs(resultList->property("contentY").toReal() - resultOriginY) < 0.5);
+        const QPointF listCenter = resultList->mapToScene(QPointF(resultList->width() / 2.0, resultList->height() / 2.0));
+        QPointingDevice testPad(QStringLiteral("test-pad"), 1,
+                                QInputDevice::DeviceType::TouchPad,
+                                QPointingDevice::PointerType::Finger,
+                                QInputDevice::Capability::Scroll,
+                                2, 0);
+        auto sendWheel = [&](const QPointF &pos, QPoint pixelDelta, QPoint angleDelta) {
+            QWheelEvent ev(pos, win->mapToGlobal(pos), pixelDelta, angleDelta,
+                           Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase,
+                           false, Qt::MouseEventNotSynthesized, &testPad);
+            QCoreApplication::sendEvent(win, &ev);
+        };
+        sendWheel(listCenter, QPoint(0, -20), QPoint(0, -120));
+        QTRY_VERIFY2(qAbs((resultList->property("contentY").toReal() - resultOriginY) - 60.0) < 1.0,
+                     "touchpad pixelDelta should scale by 3x on resultList");
+        const qreal afterWheelY = resultList->property("contentY").toReal();
+        sendWheel(listCenter, QPoint(0, 0), QPoint(0, -120));
+        QTRY_VERIFY2(qAbs((resultList->property("contentY").toReal() - afterWheelY) - 108.0) < 1.0,
+                     "mouse wheel notch should step by 108px on resultList");
+        resultList->setProperty("contentY", resultOriginY);
+        QTRY_VERIFY(qAbs(resultList->property("contentY").toReal() - resultOriginY) < 0.5);
+        const QPointF rThumbStart = scrollThumb->mapToScene(QPointF(scrollThumb->width() / 2.0, scrollThumb->height() / 2.0));
+        QTest::mousePress(win, Qt::LeftButton, Qt::NoModifier, rThumbStart.toPoint());
+        QTest::mouseMove(win, (rThumbStart + QPointF(0, 40)).toPoint());
+        QTest::mouseRelease(win, Qt::LeftButton, Qt::NoModifier, (rThumbStart + QPointF(0, 40)).toPoint());
+        QTRY_VERIFY2(resultList->property("contentY").toReal() > resultOriginY + 20.0,
+                     "dragging result scroll thumb down must scroll down");
+        resultList->setProperty("contentY", resultOriginY);
         win->setHeight(520);
 
         backend.openSettings();
@@ -187,6 +223,44 @@ private slots:
         QVERIFY2(settingsThumb->y() + settingsThumb->height()
                          <= paneScroll->y() + paneScroll->height() - 4.0 + 0.01,
                  "settings scroll thumb must stay inside the pane");
+        paneScroll->setProperty("contentY", 0.0);
+        QTRY_VERIFY(qAbs(paneScroll->property("contentY").toReal()) < 0.5);
+
+        // Dragging the Settings scrollbar thumb down scrolls down (and up scrolls up),
+        // never falling through to Flickable's inverted pan gesture.
+        const QPointF sThumbStart = settingsThumb->mapToScene(QPointF(settingsThumb->width() / 2.0, settingsThumb->height() / 2.0));
+        const QPoint sDragDown = (sThumbStart + QPointF(0, 100)).toPoint();
+        QTest::mousePress(win, Qt::LeftButton, Qt::NoModifier, sThumbStart.toPoint());
+        QTest::mouseMove(win, sDragDown);
+        QTRY_VERIFY2(paneScroll->property("contentY").toReal() > 50.0,
+                     "dragging settings scroll thumb down must scroll content down");
+        const qreal afterDragDownY = paneScroll->property("contentY").toReal();
+        const qreal thumbAfterDownY = settingsThumb->y();
+        QVERIFY2(thumbAfterDownY > 40.0, "settings scroll thumb must move down with cursor");
+        const QPoint sDragUp = (sThumbStart + QPointF(0, 20)).toPoint();
+        QTest::mouseMove(win, sDragUp);
+        QTRY_VERIFY2(paneScroll->property("contentY").toReal() < afterDragDownY - 20.0,
+                     "dragging settings scroll thumb up must scroll content up");
+        QTest::mouseRelease(win, Qt::LeftButton, Qt::NoModifier, sDragUp);
+
+        // Clicking below the thumb jumps downward along the track.
+        paneScroll->setProperty("contentY", 0.0);
+        QTRY_VERIFY(qAbs(paneScroll->property("contentY").toReal()) < 0.5);
+        const QPointF trackBottom = settingsThumb->mapToScene(QPointF(settingsThumb->width() / 2.0, paneScroll->height() - 30.0));
+        QTest::mouseClick(win, Qt::LeftButton, Qt::NoModifier, trackBottom.toPoint());
+        QTRY_VERIFY2(paneScroll->property("contentY").toReal() > paneMaxY * 0.5,
+                     "clicking lower settings track must jump downward");
+
+        // Touchpad pixelDelta scaling applies in Settings too.
+        paneScroll->setProperty("contentY", 0.0);
+        QTRY_VERIFY(qAbs(paneScroll->property("contentY").toReal()) < 0.5);
+        const QPointF paneCenter = paneScroll->mapToScene(QPointF(paneScroll->width() / 2.0, paneScroll->height() / 2.0));
+        sendWheel(paneCenter, QPoint(0, -20), QPoint(0, -120));
+        QTRY_VERIFY2(qAbs(paneScroll->property("contentY").toReal() - 60.0) < 1.0,
+                     "touchpad pixelDelta should scale by 3x in Settings");
+        sendWheel(paneCenter, QPoint(0, 10), QPoint(0, 60));
+        QTRY_VERIFY2(qAbs(paneScroll->property("contentY").toReal() - 30.0) < 1.0,
+                     "reverse touchpad pixelDelta should scale by 3x in Settings");
         paneScroll->setProperty("contentY", 0.0);
         settingsView->setProperty("activeTab", 0);
 

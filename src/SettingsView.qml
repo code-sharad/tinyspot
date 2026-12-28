@@ -1067,6 +1067,8 @@ FocusScope {
             clip: true
             boundsBehavior: Flickable.StopAtBounds
 
+            WheelScroll { flickable: paneScroll }
+
             ColumnLayout {
                 id: paneCol
                 x: 20
@@ -2540,7 +2542,8 @@ FocusScope {
             anchors.rightMargin: 3
             width: 6
             color: theme.uiTextPrimary
-            opacity: 0.30
+            opacity: settingsScrollThumb.dragging ? 0.55
+                                                  : (settingsScrollThumb.hovered ? 0.45 : 0.30)
             visible: hasOverflow
         }
 

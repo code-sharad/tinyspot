@@ -984,6 +984,8 @@ Window {
             visible: !root.emojiGridMode && backend.resultCount > 0
             spacing: 0
 
+            WheelScroll { flickable: resultList }
+
             // Track physical pointer movement in viewport coordinates. Scrolling
             // underneath a stationary pointer must not paint a new hover.
             property bool showRowHover: false
@@ -1354,8 +1356,9 @@ Window {
             anchors.rightMargin: root.scrollbarRightMargin
             width: root.scrollbarWidth
             color: theme.uiTextPrimary
+            interactive: !root.anyMenuOpen
             visible: !root.emojiGridMode && hasOverflow
-            opacity: root.scrollThumbActive ? 0.42 : 0.0
+            opacity: (root.scrollThumbActive || resultScrollThumb.dragging) ? 0.42 : 0.0
         }
 
         // Emoji section header (shared header grammar, count trails the title).
@@ -1426,6 +1429,8 @@ Window {
             cellHeight: cellWidth
             boundsBehavior: Flickable.StopAtBounds
             highlightMoveDuration: 0
+
+            WheelScroll { flickable: emojiGrid }
 
             onContentYChanged: {
                 if (root.scrollReady) {
@@ -1542,8 +1547,9 @@ Window {
             anchors.rightMargin: root.scrollbarRightMargin
             width: root.scrollbarWidth
             color: theme.uiTextPrimary
+            interactive: !root.anyMenuOpen
             visible: root.emojiGridMode && hasOverflow
-            opacity: root.emojiScrollActive ? 0.42 : 0.0
+            opacity: (root.emojiScrollActive || emojiScrollThumb.dragging) ? 0.42 : 0.0
         }
 
         // Calm empty state.
@@ -2213,6 +2219,8 @@ Window {
                 boundsBehavior: Flickable.StopAtBounds
                 highlightMoveDuration: 0
                 visible: backend.actionCount > 0
+
+                WheelScroll { flickable: actionList }
                 onCurrentIndexChanged: {
                     if (visible && currentIndex >= 0 && currentIndex < count)
                         positionViewAtIndex(currentIndex, ListView.Contain)
@@ -2527,6 +2535,8 @@ Window {
                 boundsBehavior: Flickable.StopAtBounds
                 highlightMoveDuration: 0
                 visible: root.optionsRows.length > 0
+
+                WheelScroll { flickable: optionsList }
                 onCurrentIndexChanged: {
                     if (visible && currentIndex >= 0 && currentIndex < count)
                         positionViewAtIndex(currentIndex, ListView.Contain)
@@ -2851,6 +2861,8 @@ Window {
                 boundsBehavior: Flickable.StopAtBounds
                 highlightMoveDuration: 0
                 visible: root.filteredEmojiMenuItems.length > 0
+
+                WheelScroll { flickable: emojiMenuList }
                 onCurrentIndexChanged: {
                     if (visible && currentIndex >= 0 && currentIndex < count)
                         positionViewAtIndex(currentIndex, ListView.Contain)
