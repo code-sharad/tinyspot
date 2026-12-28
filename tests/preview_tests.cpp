@@ -13,6 +13,9 @@
 #include <QFileInfo>
 #include <QImage>
 #include <QImageReader>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickImageProvider>
@@ -55,7 +58,7 @@ bool writeImage(const QString &path, int width, int height, const QColor &color,
     return image.save(path, format);
 }
 
-void configureLiveBackend(Backend &backend, const QString &dirPath) {
+QString configureLiveBackend(Backend &backend, const QString &dirPath) {
     static int counter = 0;
     const QString suffix = QStringLiteral("-%1").arg(++counter);
     backend.hyprland()->setTestMode(true);
@@ -66,7 +69,13 @@ void configureLiveBackend(Backend &backend, const QString &dirPath) {
     backend.setSettingsConfigPathForTest(dirPath + QStringLiteral("/settings%1.json").arg(suffix));
     backend.setWorktreeConfigPathForTest(dirPath + QStringLiteral("/worktrees%1.json").arg(suffix));
     backend.setUsageStatePathForTest(dirPath + QStringLiteral("/usage%1.json").arg(suffix));
-    backend.setClipboardHistoryPathForTest(dirPath + QStringLiteral("/clipboard%1.json").arg(suffix));
+    const QString clipboardPath = dirPath + QStringLiteral("/clipboard%1.json").arg(suffix);
+    backend.setClipboardHistoryPathForTest(clipboardPath);
+    return clipboardPath;
+}
+
+void writeClipboardHistory(const QString &path, const QJsonArray &items) {
+    writeFile(path, QJsonDocument(items).toJson(QJsonDocument::Compact));
 }
 
 int selectTitle(Backend &backend, const QString &title) {
@@ -328,6 +337,174 @@ private slots:
         QCOMPARE(backend.filePreviewWorkerRunsForTest(), runs);
     }
 
+    void clipboardImageAndTextPreviews() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString imagePath = dir.filePath(QStringLiteral("shot.png"));
+        QVERIFY(writeImage(imagePath, 800, 400, QColor(50, 120, 220), "PNG"));
+        const QString missingPath = dir.filePath(QStringLiteral("missing.png"));
+        const QString shortText = QStringLiteral("hello clipboard world");
+        QString longText;
+        for (int i = 0; i < 120; ++i)
+            longText += QStringLiteral("clipboard line %1 with some content here\n").arg(i);
+
+        QJsonArray items;
+        items.append(QJsonObject{{QStringLiteral("type"), QStringLiteral("image")},
+                                 {QStringLiteral("path"), imagePath}});
+        items.append(QJsonObject{{QStringLiteral("type"), QStringLiteral("text")},
+                                 {QStringLiteral("text"), shortText}});
+        items.append(QJsonObject{{QStringLiteral("type"), QStringLiteral("text")},
+                                 {QStringLiteral("text"), longText}});
+        items.append(QJsonObject{{QStringLiteral("type"), QStringLiteral("image")},
+                                 {QStringLiteral("path"), missingPath}});
+
+        Backend backend(QStringLiteral("software"), Backend::Mode::Live);
+        const QString clipboardPath = configureLiveBackend(backend, dir.path());
+        writeClipboardHistory(clipboardPath, items);
+        backend.setClipboardEnabled(true);
+        backend.setFilePreviewDebounceMsForTest(0);
+        backend.setPanelVisible(true);
+        backend.setQuery(QStringLiteral("cb "));
+        QVERIFY(backend.clipboardMode());
+        QCOMPARE(backend.resultCount(), 4);
+        const QVariantList clipboardRows = backend.results();
+        QCOMPARE(clipboardRows.at(0).toMap().value(QStringLiteral("iconName")).toString(),
+                 QStringLiteral("image"));
+        QCOMPARE(clipboardRows.at(1).toMap().value(QStringLiteral("iconName")).toString(),
+                 QStringLiteral("clipboard"));
+
+        QVERIFY(selectTitle(backend, QStringLiteral("shot.png")) >= 0);
+        const QVariantMap immediate = backend.preview();
+        QCOMPARE(immediate.value(QStringLiteral("kind")).toString(), QStringLiteral("image"));
+        QCOMPARE(immediate.value(QStringLiteral("context")).toString(), QStringLiteral("clipboard"));
+        QCOMPARE(immediate.value(QStringLiteral("typeLabel")).toString(), QStringLiteral("Clipboard image"));
+        QCOMPARE(immediate.value(QStringLiteral("displayPath")).toString(), QStringLiteral("Clipboard history · #1"));
+        QVERIFY(!immediate.value(QStringLiteral("imageReady")).toBool());
+        QTRY_VERIFY_WITH_TIMEOUT(backend.preview().value(QStringLiteral("imageReady")).toBool(), 2000);
+        const QVariantMap image = backend.preview();
+        QCOMPARE(image.value(QStringLiteral("name")).toString(), QStringLiteral("shot.png"));
+        QCOMPARE(image.value(QStringLiteral("dimensionsLabel")).toString(), QStringLiteral("800 × 400"));
+        QVERIFY(!image.value(QStringLiteral("sizeLabel")).toString().isEmpty());
+        QVERIFY(image.value(QStringLiteral("modifiedLabel")).toString().isEmpty());
+        QVERIFY(image.value(QStringLiteral("imageUrl")).toString().startsWith(QStringLiteral("image://filepreview/")));
+        QVERIFY(backend.filePreviewCacheImageBytesForTest() > 0);
+        QVERIFY(backend.filePreviewCacheImageBytesForTest() <= FilePreviewService::kDecodedImageCacheBytes);
+
+        QVERIFY(selectTitle(backend, shortText) >= 0);
+        QTRY_VERIFY_WITH_TIMEOUT(backend.preview().value(QStringLiteral("textReady")).toBool(), 2000);
+        const QVariantMap text = backend.preview();
+        QCOMPARE(text.value(QStringLiteral("context")).toString(), QStringLiteral("clipboard"));
+        QCOMPARE(text.value(QStringLiteral("typeLabel")).toString(), QStringLiteral("Clipboard text"));
+        QCOMPARE(text.value(QStringLiteral("text")).toString(), shortText);
+        QCOMPARE(text.value(QStringLiteral("sizeLabel")).toString(),
+                 QStringLiteral("%1 chars").arg(shortText.size()));
+        QCOMPARE(text.value(QStringLiteral("displayPath")).toString(), QStringLiteral("Clipboard history · #2"));
+        QVERIFY(!text.value(QStringLiteral("textTruncated")).toBool());
+        QVERIFY(text.value(QStringLiteral("modifiedLabel")).toString().isEmpty());
+
+        backend.setSelectedIndex(2);
+        QTRY_VERIFY_WITH_TIMEOUT(backend.preview().value(QStringLiteral("textReady")).toBool(), 2000);
+        const QVariantMap longPreview = backend.preview();
+        QVERIFY(longPreview.value(QStringLiteral("textTruncated")).toBool());
+        const QString longSnippet = longPreview.value(QStringLiteral("text")).toString();
+        QVERIFY(longSnippet.size() <= FilePreviewService::kMaxDisplayChars);
+        QVERIFY(longSnippet.startsWith(QStringLiteral("clipboard line 0")));
+        QCOMPARE(longPreview.value(QStringLiteral("displayPath")).toString(), QStringLiteral("Clipboard history · #3"));
+        QVERIFY(backend.filePreviewCacheTextCharsForTest() > 0);
+        QVERIFY(backend.filePreviewCacheTextCharsForTest() <= FilePreviewService::kTextCacheMaxChars);
+
+        backend.setSelectedIndex(3);
+        QTRY_VERIFY_WITH_TIMEOUT(
+            backend.preview().value(QStringLiteral("kind")).toString() == QStringLiteral("unavailable") &&
+                !backend.preview().value(QStringLiteral("loading")).toBool(),
+            2000);
+        QCOMPARE(backend.preview().value(QStringLiteral("typeLabel")).toString(), QStringLiteral("Clipboard image"));
+        QVERIFY(backend.preview().value(QStringLiteral("message")).toString().contains(QStringLiteral("unavailable")));
+        QCOMPARE(backend.preview().value(QStringLiteral("displayPath")).toString(), QStringLiteral("Clipboard history · #4"));
+
+        // Clearing sensitive state drops clipboard previews and caches immediately.
+        QVERIFY(selectTitle(backend, QStringLiteral("shot.png")) >= 0);
+        QTRY_VERIFY_WITH_TIMEOUT(backend.preview().value(QStringLiteral("imageReady")).toBool(), 2000);
+        backend.clearSensitiveCaches();
+        QVERIFY(!backend.clipboardMode());
+        QCOMPARE(backend.preview().value(QStringLiteral("kind")).toString(), QStringLiteral("none"));
+        QCOMPARE(backend.filePreviewCacheEntriesForTest(), 0);
+        QCOMPARE(backend.filePreviewCacheImageBytesForTest(), 0);
+        QCOMPARE(backend.filePreviewCacheTextCharsForTest(), 0);
+    }
+
+    void clipboardOptInPlaceholderAndToggle() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString imagePath = dir.filePath(QStringLiteral("shot.png"));
+        QVERIFY(writeImage(imagePath, 300, 300, QColor(20, 160, 90), "PNG"));
+
+        Backend backend(QStringLiteral("software"), Backend::Mode::Live);
+        const QString clipboardPath = configureLiveBackend(backend, dir.path());
+        writeClipboardHistory(clipboardPath,
+                              QJsonArray{QJsonObject{{QStringLiteral("type"), QStringLiteral("image")},
+                                                     {QStringLiteral("path"), imagePath}}});
+        backend.setFilePreviewDebounceMsForTest(0);
+        backend.setPanelVisible(true);
+        backend.setQuery(QStringLiteral("cb "));
+        QVERIFY(backend.clipboardMode());
+        QCOMPARE(backend.selectedEntryId(), QStringLiteral("launcher:enable-clipboard"));
+        QCOMPARE(backend.preview().value(QStringLiteral("kind")).toString(), QStringLiteral("none"));
+        QCOMPARE(backend.preview().value(QStringLiteral("context")).toString(), QStringLiteral("clipboard"));
+        QVERIFY(backend.preview().value(QStringLiteral("message")).toString()
+                    .contains(QStringLiteral("Enable clipboard history")));
+        QCOMPARE(backend.filePreviewWorkerRunsForTest(), 0);
+
+        backend.setClipboardEnabled(true);
+        QTRY_VERIFY_WITH_TIMEOUT(backend.preview().value(QStringLiteral("imageReady")).toBool(), 2000);
+        QCOMPARE(backend.preview().value(QStringLiteral("name")).toString(), QStringLiteral("shot.png"));
+        const int runs = backend.filePreviewWorkerRunsForTest();
+
+        backend.setFilePreviewEnabled(false);
+        QCOMPARE(backend.preview().value(QStringLiteral("kind")).toString(), QStringLiteral("none"));
+        QTest::qWait(100);
+        QCOMPARE(backend.filePreviewWorkerRunsForTest(), runs);
+
+        backend.setFilePreviewEnabled(true);
+        QTRY_VERIFY_WITH_TIMEOUT(backend.preview().value(QStringLiteral("imageReady")).toBool(), 2000);
+        QVERIFY(backend.filePreviewCacheImageBytesForTest() > 0);
+
+        // Leaving clipboard mode clears clipboard-derived preview values and cache.
+        backend.setQuery(QString());
+        QVERIFY(!backend.clipboardMode());
+        QCOMPARE(backend.preview().value(QStringLiteral("kind")).toString(), QStringLiteral("none"));
+        QCOMPARE(backend.filePreviewCacheEntriesForTest(), 0);
+        QCOMPARE(backend.filePreviewCacheImageBytesForTest(), 0);
+    }
+
+    void clipboardImageCacheStaysBounded() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QJsonArray items;
+        for (int i = 0; i < 5; ++i) {
+            const QString path = dir.filePath(QStringLiteral("clip%1.png").arg(i));
+            QVERIFY(writeImage(path, 640, 640, QColor(30 * i, 90, 200 - 20 * i), "PNG"));
+            items.append(QJsonObject{{QStringLiteral("type"), QStringLiteral("image")},
+                                     {QStringLiteral("path"), path}});
+        }
+        Backend backend(QStringLiteral("software"), Backend::Mode::Live);
+        const QString clipboardPath = configureLiveBackend(backend, dir.path());
+        writeClipboardHistory(clipboardPath, items);
+        backend.setClipboardEnabled(true);
+        backend.setFilePreviewDebounceMsForTest(0);
+        backend.setPanelVisible(true);
+        backend.setQuery(QStringLiteral("cb "));
+        QVERIFY(backend.clipboardMode());
+        QCOMPARE(backend.resultCount(), 5);
+        for (int i = 0; i < 5; ++i) {
+            QVERIFY(selectTitle(backend, QStringLiteral("clip%1.png").arg(i)) >= 0);
+            QTRY_VERIFY_WITH_TIMEOUT(backend.preview().value(QStringLiteral("imageReady")).toBool(), 2000);
+            QVERIFY(backend.filePreviewCacheImageBytesForTest() > 0);
+            QVERIFY(backend.filePreviewCacheImageBytesForTest() <=
+                    FilePreviewService::kDecodedImageCacheBytes);
+        }
+    }
+
     void textCacheIsBounded() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
@@ -562,6 +739,91 @@ private slots:
         QTRY_COMPARE(win->width(), 750);
         QTRY_VERIFY(win->findChild<QQuickItem *>(QStringLiteral("previewPane")) == nullptr);
 
+        QCOMPARE(g_qmlWarnings, 0);
+    }
+
+    void qmlClipboardPreviewsExpandAndShowImageAndText() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString imagePath = dir.filePath(QStringLiteral("shot.png"));
+        QVERIFY(writeImage(imagePath, 500, 300, QColor(90, 50, 200), "PNG"));
+        const QString textValue = QStringLiteral("hello clipboard");
+        QJsonArray items;
+        items.append(QJsonObject{{QStringLiteral("type"), QStringLiteral("image")},
+                                 {QStringLiteral("path"), imagePath}});
+        items.append(QJsonObject{{QStringLiteral("type"), QStringLiteral("text")},
+                                 {QStringLiteral("text"), textValue}});
+
+        Theme theme(dir.filePath(QStringLiteral("missing.toml")));
+        theme.setThemeSelection(QStringLiteral("t3-dark"));
+        Backend backend(QStringLiteral("software"), Backend::Mode::Live);
+        const QString clipboardPath = configureLiveBackend(backend, dir.path());
+        writeClipboardHistory(clipboardPath, items);
+        backend.setClipboardEnabled(true);
+        backend.setFilePreviewDebounceMsForTest(0);
+
+        g_qmlWarnings = 0;
+        g_prevHandler = qInstallMessageHandler(warningCounter);
+        auto restoreHandler = qScopeGuard([&]() { qInstallMessageHandler(g_prevHandler); });
+
+        QQmlApplicationEngine engine;
+        engine.addImageProvider(QStringLiteral("filepreview"), backend.createFilePreviewImageProvider());
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *win = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+        QVERIFY(win != nullptr);
+        win->show();
+        QVERIFY(QTest::qWaitForWindowExposed(win));
+        backend.setPanelVisible(true);
+
+        auto *resultList = win->findChild<QQuickItem *>(QStringLiteral("resultList"));
+        auto *toggle = win->findChild<QQuickItem *>(QStringLiteral("previewToggleButton"));
+        QVERIFY(resultList && toggle);
+
+        backend.setQuery(QStringLiteral("cb "));
+        QVERIFY(backend.clipboardMode());
+        QVERIFY(backend.resultCount() == 2);
+
+        // Narrow offscreen screen stays compact; forcing room expands lazy pane.
+        QCOMPARE(win->width(), 750);
+        QVERIFY(win->findChild<QQuickItem *>(QStringLiteral("previewPane")) == nullptr);
+        win->setProperty("forcePreviewPane", true);
+        QTRY_COMPARE(win->width(), 1000);
+        QQuickItem *previewPane = nullptr;
+        QTRY_VERIFY((previewPane = win->findChild<QQuickItem *>(QStringLiteral("previewPane"))) != nullptr);
+        QTRY_VERIFY(previewPane->isVisible());
+        QVERIFY(toggle->isVisible());
+        QTRY_COMPARE(resultList->width(), 660.0);
+        auto *previewTitle = win->findChild<QQuickItem *>(QStringLiteral("previewTitle"));
+        auto *previewText = win->findChild<QQuickItem *>(QStringLiteral("previewText"));
+        auto *previewImage = win->findChild<QQuickItem *>(QStringLiteral("previewImage"));
+        QVERIFY(previewTitle && previewText && previewImage);
+        QTRY_COMPARE(previewTitle->property("text").toString(), QStringLiteral("shot.png"));
+        QTRY_VERIFY_WITH_TIMEOUT(previewImage->isVisible(), 2000);
+        QCOMPARE(previewImage->property("source").toUrl().scheme(), QStringLiteral("image"));
+        QVERIFY(!previewText->isVisible());
+
+        QVERIFY(selectTitle(backend, textValue) >= 0);
+        QTRY_COMPARE(previewTitle->property("text").toString(), textValue);
+        QTRY_COMPARE_WITH_TIMEOUT(previewText->property("text").toString(), textValue, 2000);
+        QTRY_VERIFY(previewText->isVisible());
+        QVERIFY(!previewImage->isVisible());
+
+        QTest::keyClick(win, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_VERIFY(!backend.filePreviewEnabled());
+        QTRY_COMPARE(win->width(), 750);
+        QTRY_VERIFY(win->findChild<QQuickItem *>(QStringLiteral("previewPane")) == nullptr);
+        QTest::keyClick(win, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_VERIFY(backend.filePreviewEnabled());
+        QTRY_COMPARE(win->width(), 1000);
+        QTRY_VERIFY((previewPane = win->findChild<QQuickItem *>(QStringLiteral("previewPane"))) != nullptr);
+        QTRY_VERIFY(previewPane->isVisible());
+
+        backend.setQuery(QString());
+        QTRY_COMPARE(win->width(), 750);
+        QTRY_VERIFY(win->findChild<QQuickItem *>(QStringLiteral("previewPane")) == nullptr);
         QCOMPARE(g_qmlWarnings, 0);
     }
 };

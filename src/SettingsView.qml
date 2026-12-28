@@ -1657,7 +1657,7 @@ Item {
                                 { keys: "= <expr>", desc: "Evaluate math, percentages, bases, or units" },
                                 { keys: "Ctrl+K", desc: "Open actions menu for selected item" },
                                 { keys: "Ctrl+,", desc: "Open or close Settings" },
-                                { keys: "Ctrl+Shift+P", desc: "Toggle file preview pane in file search" },
+                                { keys: "Ctrl+Shift+P", desc: "Toggle preview pane in file or clipboard search" },
                                 { keys: "Ctrl+U", desc: "Clear current query" },
                                 { keys: "Ctrl+Bksp", desc: "Delete preceding word" },
                                 { keys: "Ctrl+N / P", desc: "Move selection down / up" },
@@ -1836,8 +1836,8 @@ Item {
                         }
                         SettingsDivider {}
                         SettingRow {
-                            title: "Show file previews"
-                            description: "Expand dedicated file search with a side preview pane (Ctrl+Shift+P)"
+                            title: "Show previews"
+                            description: "Expand dedicated file and clipboard search with a preview pane (Ctrl+Shift+P)"
                             checked: backend.filePreviewEnabled
                             onToggled: function(next) { backend.filePreviewEnabled = next }
                         }

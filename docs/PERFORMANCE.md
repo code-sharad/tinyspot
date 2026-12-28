@@ -22,7 +22,7 @@ Record cold startup, time to first relevant filename, full index size, graphics 
 
 ## File preview requirements
 
-Dedicated file-search previews are a bounded optional enhancement. They must never delay input, opening or dismissal, and layout stays compact outside dedicated file search.
+Dedicated file- and clipboard-search previews are a bounded optional enhancement. They must never delay input, opening or dismissal, and layout stays compact outside dedicated file/clipboard search.
 
 | Metric | Target |
 | --- | ---: |
@@ -40,17 +40,18 @@ Enforced implementation budgets (tests and constants in `src/file_preview.{h,cpp
 | Parameter | Budget |
 | --- | --- |
 | Thumbnail resolution | 384 × 384 maximum, aspect preserved |
-| Decoded image cache | 2 MiB LRU (current decoded thumbnails counted by `QImage::sizeInBytes()`) |
-| Text excerpt cache | 64K chars (~128 KiB worst-case UTF-16; snippets cap at 4096 chars / 120 lines) |
+| Decoded image cache | 2 MiB LRU shared by file and clipboard images (current decoded thumbnails counted by `QImage::sizeInBytes()`) |
+| Text excerpt cache | 64K chars (~128 KiB worst-case UTF-16; file/clipboard snippets cap at 4096 chars / 120 lines) |
 | Total cache entries | 128 (metadata/text/folder/unsupported entries included) |
 | Concurrent workers | 1 dedicated `QThreadPool` worker |
 | Pending requests | 1 latest-wins slot; obsolete results discarded by generation |
 | Selection debounce | 70 ms |
-| Text preview read | 16 KiB maximum from disk; rendered excerpt capped for UI responsiveness |
+| Text preview read | 16 KiB maximum from disk; clipboard text excerpt is bounded from in-memory history text with no disk read/temp file; rendered excerpt capped for UI responsiveness |
 | Temporary decoder memory | 32 MiB encoded image cap, 10,000 px side / 12M px source cap (~48 MiB RGBA), `QImageReader` allocation limit 64 MB; oversized/corrupt files fall back to icon + metadata |
 | Persistent disk cache | None |
 | Background work when hidden | None scheduled; pending requests cancel and in-flight results are discarded |
 | Filesystem watching | None; selection change is the refresh point |
+| Clipboard previews | Shared worker/cache with file previews; clipboard images use the same decoder caps; clipboard text is read from bounded in-memory history only; all clipboard preview state/cache clears with clipboard memory, lock, hide, dismiss, disable, or leaving clipboard mode |
 
 ## File preview measurements (2026-12-28)
 
@@ -63,6 +64,18 @@ Enforced implementation budgets (tests and constants in `src/file_preview.{h,cpp
 | Cached image preview | 100 | **3 µs** | **3 µs** | 17 µs | < 16 ms |
 
 Cache enforcement after the run: **1,990,656 bytes** decoded images (≤ 2,097,152), 14 total entries (≤ 128), 34 worker runs. Cached selection returned synchronously without spawning a worker.
+
+**Clipboard preview latency (offscreen software, Release, default 70 ms debounce).** 24 distinct 1920×1080 JPEG clipboard images, 8 in-memory clipboard text entries, then 100 cached image/text alternations through the shared service.
+
+| Case | Samples | Median | p95 | Max | Target |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Clipboard image preview | 24 | 78.2 ms | **83.1 ms** | 83.4 ms | < 150 ms p95 |
+| Clipboard text preview | 8 | 71.8 ms | 72.9 ms | 72.9 ms | — |
+| Cached clipboard image/text | 100 | **4 µs** | **4 µs** | 11 µs | < 16 ms |
+
+Cache enforcement after the clipboard run: **1,990,656 bytes** decoded images (≤ 2,097,152), 14 entries (≤ 128), 34 worker runs; clipboard cache is the same shared budget, not additive.
+
+**Clipboard-preview hidden memory comparison (same session/workload/backend, alternating runs).** Live hidden median PSS **36,564 kB** before vs **36,633 kB** after (under 40 MiB); Private_Dirty median **20,566 → 19,824 kB** (no regression). Offscreen sample hidden median PSS **37,964 kB** before vs **37,183 kB** after; Private_Dirty **18,940 → 18,338 kB**. The clipboard extension adds no idle worker and shares existing preview structures; total PSS includes shared file-backed pages that vary with page cache.
 
 **Live Hyprland layer check (isolated live daemon, software backend, fixture roots in temp XDG config).** Compact panel mapped at `750×475`; typing `f ` expanded to `1000×475` and re-centered; `tinyspot stats` reported `previews=2`, `preview_p95_us=81228`; second `Escape` returned to `750×475`; `hide` unmapped the layer; daemon log contained only the `ready:` line. This checks layer mapping, resizing and preview execution; full interactive visual review and compositor presentation timing remain to run on the desktop.
 
@@ -81,7 +94,7 @@ Cache enforcement after the run: **1,990,656 bytes** decoded images (≤ 2,097,1
 | Live typing proxy, normal search (100-char bursts) | 4.7–5.3 ms med / 8.7–10.6 ms p95 | 4.5–4.7 ms med / 8.5–11.0 ms p95 | no regression; under 25 ms |
 | Live typing proxy, file mode with preview pane (100-char bursts) | n/a | 5.3–6.3 ms med / 12.3–22.5 ms p95 | under 25 ms p95; occasional single-frame max ~25–32 ms |
 
-Notes: PSS includes shared file-backed pages and shifts with page cache and other running processes; Private_Dirty shows the private working-set delta (~0.25 MiB fresh). The lazy-loaded preview pane and moving `QImageReader` setup into the worker keep fresh hidden memory near the pre-feature baseline. Full 100-cycle focus/input checklist and compositor presentation feedback remain unverified for this change.
+Notes: PSS includes shared file-backed pages and shifts with page cache and other running processes; Private_Dirty shows the private working-set delta (~0.25 MiB fresh for file previews; no regression for the clipboard extension). The lazy-loaded preview pane and moving `QImageReader` setup into the worker keep fresh hidden memory near the pre-feature baseline. Full 100-cycle focus/input checklist and compositor presentation feedback remain unverified for this change.
 
 ## Test cases
 

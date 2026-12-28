@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-28
 - **Status:** Implemented (V1); live full focus matrix and V1.1 formats pending
-- **Related docs:** [Interaction design](../INTERACTION-DESIGN.md#file-previews) · [Architecture](../ARCHITECTURE.md) · [Performance](../PERFORMANCE.md#file-preview-measurements-2026-12-28) · [Tinycast UI](../TINYCAST-UI.md)
+- **Related docs:** [Interaction design](../INTERACTION-DESIGN.md#file-and-clipboard-previews) · [Architecture](../ARCHITECTURE.md) · [Performance](../PERFORMANCE.md#file-preview-measurements-2026-12-28) · [Tinycast UI](../TINYCAST-UI.md)
 
 ## What landed
 

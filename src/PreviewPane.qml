@@ -2,20 +2,23 @@ import QtQuick
 import QtQuick.Shapes
 import "icons.js" as Icons
 
-// Right-hand file preview card for dedicated file search.
+// Right-hand preview card for dedicated file and clipboard search.
 // Metadata appears immediately; image/text content arrives later without
 // showing the previous selection's content. No spinner or layout shift.
 Item {
     id: paneRoot
     anchors.fill: parent
     objectName: "previewPane"
-    Accessible.name: "File preview"
+    Accessible.name: paneRoot.context === "clipboard" ? "Clipboard preview" : "File preview"
     Accessible.description: paneRoot.title.length > 0
                           ? paneRoot.title + " preview"
-                          : "No selected file"
+                          : (paneRoot.context === "clipboard"
+                             ? "No selected clipboard entry"
+                             : "No selected file")
 
     readonly property var preview: backend.preview || ({})
     readonly property string kind: String(preview.kind || "none")
+    readonly property string context: String(preview.context || "file")
     readonly property bool imageReady: preview.imageReady === true
     readonly property bool textReady: preview.textReady === true
     readonly property string imageUrl: String(preview.imageUrl || "")
@@ -25,6 +28,7 @@ Item {
     readonly property string title: String(preview.name || "")
     readonly property string typeLabel: String(preview.typeLabel || "")
     readonly property string sizeLabel: String(preview.sizeLabel || "")
+    readonly property string dimensionsLabel: String(preview.dimensionsLabel || "")
     readonly property string modifiedLabel: String(preview.modifiedLabel || "")
     readonly property string displayPath: String(preview.displayPath || "")
 
@@ -37,18 +41,31 @@ Item {
         if (kind === "unavailable")
             return "warning"
         if (kind === "none")
-            return "search"
+            return context === "clipboard" ? "clipboard" : "search"
+        if (context === "clipboard")
+            return (kind === "image" || typeLabel === "Clipboard image") ? "image" : "clipboard"
         return "file"
     }
     readonly property string placeholderMessage: {
-        if (kind === "none")
-            return "Select a file to preview"
-        if (kind === "unavailable")
-            return message.length > 0 ? message : "File is unavailable"
+        if (kind === "none") {
+            if (message.length > 0)
+                return message
+            return context === "clipboard"
+                ? "Select a clipboard entry to preview"
+                : "Select a file to preview"
+        }
+        if (kind === "unavailable") {
+            if (message.length > 0)
+                return message
+            return context === "clipboard" ? "Clipboard item is unavailable" : "File is unavailable"
+        }
         if (kind === "unsupported")
             return message.length > 0 ? message : "Preview not available for this file type"
-        if (kind === "text" && textReady && textContent.length === 0)
-            return "Empty file"
+        if (kind === "text" && textReady && textContent.length === 0) {
+            if (message.length > 0)
+                return message
+            return context === "clipboard" ? "Empty text" : "Empty file"
+        }
         if (kind === "folder")
             return ""
         return ""
@@ -57,6 +74,8 @@ Item {
         const parts = []
         if (typeLabel.length > 0)
             parts.push(typeLabel)
+        if (dimensionsLabel.length > 0)
+            parts.push(dimensionsLabel)
         if (sizeLabel.length > 0)
             parts.push(sizeLabel)
         if (kind === "text" && textTruncated)
