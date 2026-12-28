@@ -1,5 +1,6 @@
 #include "backend.h"
 #include "bookmarks.h"
+#include "icon_provider.h"
 #include "hyprland.h"
 #include "omarchy_controls.h"
 #include "settings_store.h"
@@ -442,6 +443,7 @@ private slots:
         g_prevHandler = qInstallMessageHandler(warningCounter);
 
         QQmlApplicationEngine engine;
+        installIconImageProvider(engine);
         engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
         engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
         engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
@@ -503,6 +505,7 @@ private slots:
         auto restoreHandler = qScopeGuard([&]() { qInstallMessageHandler(g_prevHandler); });
 
         QQmlApplicationEngine engine;
+        installIconImageProvider(engine);
         engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
         engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
         engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
@@ -604,6 +607,7 @@ private slots:
         auto restoreHandler = qScopeGuard([&]() { qInstallMessageHandler(g_prevHandler); });
 
         QQmlApplicationEngine engine;
+        installIconImageProvider(engine);
         engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
         engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
         engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));

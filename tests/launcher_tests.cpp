@@ -1,5 +1,6 @@
 #include "backend.h"
 #include "file_index.h"
+#include "icon_provider.h"
 #include "ipc.h"
 #include "theme.h"
 
@@ -198,6 +199,65 @@ private slots:
         QVERIFY(!b.actionsOpen());
     }
 
+    void iconProviderRasterizesAntialiasedIconsAndTiles() {
+        IconImageProvider provider;
+        QSize reported;
+
+        // 16 logical-pixel icon requested at 1.25x (20 physical pixels).
+        const QImage icon = provider.requestImage(
+                QStringLiteral("icon/moon/16/ffffffff/2.00"), &reported, QSize(20, 20));
+        QCOMPARE(icon.size(), QSize(20, 20));
+        QCOMPARE(reported, QSize(20, 20));
+        int iconPartial = 0;
+        int iconOpaque = 0;
+        for (int y = 0; y < icon.height(); ++y) {
+            for (int x = 0; x < icon.width(); ++x) {
+                const int alpha = qAlpha(icon.pixel(x, y));
+                if (alpha == 255)
+                    ++iconOpaque;
+                else if (alpha > 0)
+                    ++iconPartial;
+            }
+        }
+        QVERIFY(iconOpaque > 20);
+        QVERIFY2(iconPartial > 20, "icon edges must be antialiased");
+
+        // 26 logical-pixel gradient tile at 1.25x (33 physical pixels).
+        const QImage tile = provider.requestImage(
+                QStringLiteral("tile/gear/ffffad42/ffff8600/26/0.2600/33ffffff/1.00/0.6000/ffffffff/2.00"),
+                &reported, QSize(33, 33));
+        QCOMPARE(tile.size(), QSize(33, 33));
+        QCOMPARE(reported, QSize(33, 33));
+        QCOMPARE(qAlpha(tile.pixel(0, 0)), 0);
+        bool cornerAntialiased = false;
+        int tilePartial = 0;
+        int whiteGlyphPixels = 0;
+        for (int y = 0; y < tile.height(); ++y) {
+            for (int x = 0; x < tile.width(); ++x) {
+                const QRgb pixel = tile.pixel(x, y);
+                const int alpha = qAlpha(pixel);
+                if (alpha > 0 && alpha < 255) {
+                    ++tilePartial;
+                    if (x < 8 && y < 8)
+                        cornerAntialiased = true;
+                }
+                if (alpha > 240 && qRed(pixel) > 240 && qGreen(pixel) > 240 && qBlue(pixel) > 240)
+                    ++whiteGlyphPixels;
+            }
+        }
+        QVERIFY2(cornerAntialiased, "rounded gradient corners must be antialiased");
+        QVERIFY(tilePartial > 100);
+        QVERIFY(whiteGlyphPixels > 20);
+        // Top-center border pixel carries the 20% white rim (premultiplied 51/255).
+        const QRgb topBorder = tile.pixel(16, 0);
+        QCOMPARE(qAlpha(topBorder), 51);
+        QCOMPARE(qRed(topBorder), 51);
+        QCOMPARE(qGreen(topBorder), 51);
+        QCOMPARE(qBlue(topBorder), 51);
+
+        QVERIFY(provider.requestImage(QStringLiteral("bogus"), &reported, QSize(10, 10)).isNull());
+    }
+
     void qmlWindowLoadsAndHandlesKeysWithoutWarnings() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
@@ -208,6 +268,7 @@ private slots:
         g_prevHandler = qInstallMessageHandler(warningCounter);
 
         QQmlApplicationEngine engine;
+        installIconImageProvider(engine);
         engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
         engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
         engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
@@ -222,6 +283,21 @@ private slots:
         QVERIFY(input != nullptr);
         QMetaObject::invokeMethod(win, "focusSearch");
         QTRY_VERIFY(input->hasActiveFocus());
+
+        // Icons and tiles are rasterized by IconImageProvider and are ready
+        // synchronously for the first frame.
+        int providerImages = 0;
+        const auto objects = win->findChildren<QObject *>();
+        for (QObject *object : objects) {
+            const QVariant source = object->property("source");
+            if (!source.isValid() ||
+                !source.toString().startsWith(QStringLiteral("image://tinyspot-icon/"))) {
+                continue;
+            }
+            QCOMPARE(object->property("status").toInt(), 1);
+            ++providerImages;
+        }
+        QVERIFY(providerImages > 0);
 
         QTest::keyClick(win, Qt::Key_A);
         QTest::keyClick(win, Qt::Key_T);
@@ -314,6 +390,7 @@ private slots:
         backend.setGoogleSearchEnabled(true);
 
         QQmlApplicationEngine engine;
+        installIconImageProvider(engine);
         engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
         engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
         engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
@@ -409,6 +486,7 @@ private slots:
         auto restoreHandler = qScopeGuard([&]() { qInstallMessageHandler(g_prevHandler); });
 
         QQmlApplicationEngine engine;
+        installIconImageProvider(engine);
         engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
         engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
         engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));

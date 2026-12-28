@@ -163,6 +163,19 @@ The Tinycast floating-palette redesign (`feat/tinycast-uiux`, `750×475`) change
 
 The earlier 30,550 kB live figure was measured while another launcher instance shared library pages, which deflates per-process PSS; isolated single-instance comparison is recorded above. Full live interactive checklist and compositor presentation feedback remain to be run on the desktop.
 
+### Icon antialiasing check (2026-12-28)
+
+The software scene graph's `QSGSoftwareInternalRectangleNode` paints rounded gradient tiles/borders with aliased edges (the gradient fill path disables antialiasing), and `QtQuick.Shapes` rasterization degrades at small sizes and fractional scale. `IconView.qml`/`IconTile.qml` now display `QPainter`-rasterized images from `IconImageProvider` at the requested physical pixel size. Measured against the same checkout before the change, offscreen sample mode, software backend (`--start-hidden --no-tray`, isolated temp socket):
+
+| Check | Before | After | Delta |
+| --- | ---: | ---: | ---: |
+| Fresh hidden PSS (3 alternating pairs, median) | 39,999 kB | 40,408 kB | +409 kB (+0.40 MiB); under 40 MiB |
+| Fresh hidden Private_Dirty (median) | 19,804 kB | 18,544 kB | −1,260 kB |
+| Hidden PSS after 80 show/hide cycles | 44,504 kB | 45,121 kB | +617 kB (shared-page sensitive in this session; both runs include ambient processes) |
+| Warm show/hide `frameSwapped` proxy (20 warmups + 60 measured, `opens=80`) | 0.135 ms med / 0.312 ms p95 | 0.131 ms med / 0.294 ms p95 | no regression |
+
+Live Hyprland visual verification at `1.25×` (`grim` captures of the `tinyspot` layer at `393 209 750 475`, main palette and Settings) confirmed continuous rounded tile borders and smooth glyph edges; provider images are ready synchronously on the first frame. Full 100-cycle focus checklist was not re-run for this visual-only change.
+
 ## Results template
 
 Copy this table for each run and link the raw samples. Leave unknown measurements blank.
