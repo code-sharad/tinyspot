@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TinySpot — A keyboard launcher for Wayland</title>
+<style>
+* {box-sizing:border-box}
+body {margin:0}
+article {color:#f9f7ff;background:radial-gradient(ellipse 680px 530px at 22% 12%,#35205d,transparent 82%),#0b0a0f;font:16px/1.55 system-ui,sans-serif;letter-spacing:-.018em;border-radius:var(--radius,14px)}
+.wrap {width:min(90%,790px);margin:auto}
+header,nav,.actions,footer,.brand {display:flex;align-items:center}
+header,footer {justify-content:space-between;padding:25px 0}
+.brand {font-size:20px;font-weight:680;letter-spacing:-.05em;gap:9px}
+.brand img {width:32px}
+nav,.actions {gap:22px}
+nav,footer {font-size:13px;color:#c1bacf}
+a {color:inherit;text-decoration:none}
+a:hover {text-decoration:underline}
+:focus-visible {outline:2px solid #e7d8ff;outline-offset:3px}
+.hero {padding:48px 0 32px}
+h1,h2,p,figure {margin:0}
+h1 {font-size:clamp(40px,7.3vw,75px);font-weight:660;letter-spacing:-.064em;line-height:1.035}
+h1 span {color:#c2adff}
+p {color:#c5bfce;max-width:56ch;text-wrap:pretty}
+.hero p {margin:20px 0 26px;font-size:clamp(16px,2.3vw,20px);line-height:1.5}
+.actions {font-size:14px;font-weight:560}
+.primary {background:#f7f5ff;color:#171222;padding:12px 19px;border-radius:10px}
+.primary:hover {background:#e2d8ff;text-decoration:none}
+.shot {margin:0 0 36px;border-radius:18px;overflow:hidden;border:1px solid #ffffff24;background:#14111f;box-shadow:0 24px 64px #090616b8}
+.shot img {display:block;width:100%;height:auto}
+kbd {display:inline-block;border-radius:5px;background:#ffffff13;padding:2px 6px;font:500 12px system-ui;color:#ede9ff;box-shadow:inset 0 0 0 1px #ffffff14}
+section,footer {border-top:1px solid #ffffff1a}
+section {padding:34px 0}
+h2 {font-size:clamp(26px,4vw,36px);letter-spacing:-.05em;font-weight:600;line-height:1.18;margin-bottom:13px}
+dl {margin:22px 0 0}
+dl div {display:grid;grid-template-columns:32% auto;align-items:baseline;padding:11px 0;gap:12px;border-top:1px solid #ffffff0f}
+dt {font:14px monospace;color:#c9b5ff}
+dd {margin:0;color:#e1deea;font-size:15px}
+section a,footer a {color:#cbb9ff}
+section p+p {margin-top:12px}
+section .actions {margin-top:20px}
+@media(max-width:560px){
+  header {padding:17px 0}
+  nav {gap:14px;font-size:12px}
+  .hero {padding:32px 0 24px}
+  h1 {font-size:clamp(29px,8.7vw,44px)}
+  .actions {font-size:13px;gap:16px}
+  .primary {padding:11px 14px}
+  .shot {border-radius:12px;margin-bottom:26px}
+  dt,dd {font-size:13px}
+  section {padding:28px 0}
+  footer {font-size:12px}
+}
+</style>
+<main>
+<article>
+<div class="wrap">
+<header>
+  <div class="brand"><img src="../docs/assets/tinyspot.svg" alt="">TinySpot</div>
+  <nav><a href="https://github.com/code-sharad/tinyspot/blob/main/docs/FEATURES.md">Docs</a>
+  <a href="https://github.com/code-sharad/tinyspot">GitHub ↗</a></nav>
+</header>
+<div class="hero">
+  <h1>Type a few letters.<br><span>Find the right window.</span></h1>
+  <p>TinySpot is a keyboard launcher for Wayland. Open apps, find files, and switch windows from one search bar.</p>
+  <div class="actions">
+    <a class="primary" href="#install">Install TinySpot ↓</a>
+    <a href="https://github.com/code-sharad/tinyspot#shortcuts">View shortcuts ↗</a>
+  </div>
+</div>
+<figure class="shot">
+  <img src="../docs/assets/tinyspot-dark.webp" width="1121" height="731" alt="TinySpot’s translucent dark launcher with Chromium selected over a dark abstract light-trail wallpaper">
+</figure>
+<section>
+  <h2>More ways to search</h2>
+  <p>Search by name, or use a prefix to narrow the results.</p>
+  <dl>
+    <div><dt>100 c to f</dt><dd>Get 212 °F and press Enter to copy it.</dd></div>
+    <div><dt>br docs</dt><dd>Find a bookmark in an enabled browser profile.</dd></div>
+    <div><dt>em rocket</dt><dd>Pick a rocket emoji to copy.</dd></div>
+    <div><dt>cb meeting</dt><dd>Search clipboard history if you’ve enabled it.</dd></div>
+  </dl>
+</section>
+<section>
+  <h2>Your searches stay local by default.</h2>
+  <p>TinySpot runs natively on Linux with C++20 and Qt 6. Google search and clipboard history are off by default. You choose which folders to index and which browser profiles to include.</p>
+</section>
+<section id="install">
+  <h2>Install TinySpot</h2>
+  <p>Use a Wayland desktop with layer-shell support, such as Hyprland, Sway, Niri, or KDE Plasma 6.</p>
+  <p>Bind <kbd>Alt</kbd> + <kbd>Space</kbd> (or any preferred shortcut) to <code>tinyspot toggle</code>. On Omarchy, the installer sets it up automatically if that shortcut is free.</p>
+  <div class="actions"><a class="primary" href="https://github.com/code-sharad/tinyspot#build-and-run">Get install command ↗</a></div>
+</section>
+<footer>Open source · MIT license <a href="https://github.com/code-sharad/tinyspot/issues">Report an issue ↗</a></footer>
+</div>
+</article>
+</main>
+</html>
