@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TinySpot — Landing page concepts</title>
+<style>
+* { box-sizing:border-box }
+body { margin:0; font-family:var(--font-sans,system-ui,sans-serif) }
+main { max-width:1240px; margin:auto }
+nav, header, .brand, .buttons, footer, .links { display:flex; align-items:center }
+nav { gap:4px; margin:10px auto 16px; justify-content:center }
+button,input { font:inherit; color:inherit }
+button { cursor:pointer; border:0; background:none; font-size:13px; padding:10px 14px; border-radius:8px }
+button[aria-pressed=true] { background:var(--foreground,#222); color:var(--background,#fff) }
+button:hover { text-decoration:underline }
+[hidden] { display:none!important }
+article { border-radius:var(--radius,16px); overflow:hidden; font:15px/1.55 system-ui,sans-serif; letter-spacing:-.02em }
+header,footer { justify-content:space-between; padding:22px 5%; gap:12px }
+.brand { font-weight:720; font-size:20px; letter-spacing:-.055em; gap:9px }
+.brand img { width:31px }
+.links { gap:24px; font-size:13px; font-weight:540 }
+a { color:inherit; text-decoration:none }
+a:hover { text-decoration:underline }
+h1 { font-size:clamp(46px,7.6vw,96px); line-height:1.01; letter-spacing:-.055em; margin:0; font-weight:640 }
+p { font-size:clamp(16px,2vw,20px); max-width:48ch; line-height:1.5; margin:22px 0 26px }
+.buttons { gap:20px; font-size:14px; font-weight:550 }
+.install { display:inline-block; background:var(--cta); color:var(--ink); padding:13px 21px; border-radius:10px }
+footer { font-size:12px; border-top:1px solid color-mix(in srgb,currentColor 15%, transparent) }
+.night { background:#000; color:#faf9ff; --cta:#f9f8ff; --ink:#111 }
+.night section { text-align:center; padding:5% 4% 0; background:radial-gradient(ellipse at top,#201933,transparent 70%) }
+.night p { color:#bdbac7; margin-inline:auto }
+.night .buttons { justify-content:center }
+.night span { color:#baacff }
+.screen { width:min(100%,1000px); display:block; margin:0 auto; mask-image:linear-gradient(transparent,#000 7%,#000 91%,transparent) }
+.night footer { color:#bbb7c8 }
+.paper { background:#f7f4ea; color:#26231e; --cta:#5031c7; --ink:white }
+.paper section,.shell section { display:grid; grid-template-columns:1fr 1fr; align-items:center; padding:8% 5%; gap:5% }
+.paper h1 { font:normal clamp(46px,7vw,100px)/.96 Georgia,serif; letter-spacing:-.045em }
+em { color:#583dc2 }
+.keys { display:flex; gap:5%; transform:rotate(-13deg) skewX(5deg); padding:14% 0 22%; justify-content:center }
+kbd { display:grid; place-items:center; width:30%; aspect-ratio:1; background:linear-gradient(145deg,#fffef8,#dedbce); border:2px solid #fffcf1; border-radius:17%; font:500 clamp(18px,3.3vw,45px) system-ui; letter-spacing:-.06em; box-shadow:0 5px #cecbbf,0 10px #c0bba9,0 15px #afa999,0 20px #918976,0 24px 4px #392e1866,0 35px 24px #392e1844 }
+kbd+ kbd { width:60%; aspect-ratio:2; border-radius:9% / 17%; background:linear-gradient(145deg,#a78aff,#623ae3); border-color:#bbaaff; color:white; box-shadow:0 5px #6642d4,0 10px #5736bb,0 15px #492baf,0 20px #371d90,0 24px 5px #221c5466,0 35px 24px #392e1844 }
+dl { margin:0 5% 6% }
+dl div { display:flex; align-items:center; gap:5%; padding:16px 0; border-top:1px solid #ccc8bc }
+dt { width:25%; font:14px monospace; color:#5639bc }
+dd { margin:0 }
+.shell { background:#101714; color:#ecf6ee; --cta:#a4fac0; --ink:#102317; font-family:monospace }
+.shell section { background:radial-gradient(#34413b 1px,transparent 1px) center/16px 16px; grid-template-columns: .9fr 1.1fr; padding-block:11% }
+.shell h1 { font-family:system-ui; font-size:clamp(38px,5.8vw,80px) }
+.shell p { font:16px/1.6 system-ui; color:#bbccc0 }
+.shell .install { border-radius:4px }
+small,.shell span { color:#a4fac0 }
+small { display:block; margin:0 0 20px; letter-spacing:.09em }
+.demo { background:#18221e; padding:12px; border:1px solid #4c6557; box-shadow:7px 7px #080e0b; border-radius:12px; font-size:13px }
+label,.row { display:flex; gap:10px; padding:12px; align-items:center }
+label { border-bottom:1px solid #435549; margin-bottom:10px; font-size:18px }
+input { width:100%; min-width:0; background:none; border:none }
+input::placeholder { color:#b7c9bd }
+.row:first-child { background:#284b38; border-radius:6px }
+.row span { margin-left:auto; font-size:11px }
+output { display:block; min-height:210px }
+.demo aside { border-top:1px solid #435549; padding:12px 10px 2px; color:#bdcfc2; font-size:11px }
+@media(max-width:620px) {
+  nav button { padding:9px 7px; font-size:12px }
+  .links { gap:12px; font-size:12px }
+  .brand { font-size:17px }
+  .brand img { width:25px }
+  .buttons { font-size:13px; gap:14px }
+  .install { padding:12px 15px }
+  .paper section,.shell section { grid-template-columns:1fr; gap:32px }
+  .night section { padding:36px 5% 12px }
+  h1 { font-size:clamp(34px,10vw,54px) }
+  .keys { width:85%; margin:auto }
+  footer { font-size:10px }
+  dl { font-size:13px }
+}
+</style>
+<main>
+<nav aria-label="Landing page concept">
+  <button aria-pressed="true">A · Spotlight</button>
+  <button aria-pressed="false">B · Keycaps</button>
+  <button aria-pressed="false">C · Playground</button>
+</nav>
+<template id="mast">
+  <header>
+    <div class="brand"><img src="../docs/assets/tinyspot.svg" alt="">TinySpot</div>
+    <div class="links">
+      <a href="https://github.com/code-sharad/tinyspot/blob/main/docs/FEATURES.md">Docs</a>
+      <a href="https://github.com/code-sharad/tinyspot">GitHub ↗</a>
+    </div>
+  </header>
+</template>
+<article class="night">
+  <section>
+    <h1>Your desktop,<br><span>a few keys away.</span></h1>
+    <p>TinySpot is a native launcher for Omarchy and Hyprland. Press Alt+Space to find files, launch apps, or switch windows.</p>
+    <div class="buttons"></div>
+  </section>
+  <img class="screen" src="../docs/assets/tinyspot-dark.webp" alt="TinySpot preview with Chromium selected above Firefox and system actions" width="1121" style="height:auto">
+  <footer>Open source · MIT license <a href="https://github.com/code-sharad/tinyspot/blob/main/docs/ROADMAP.md">Preview build · Roadmap ↗</a></footer>
+</article>
+<article class="paper" hidden>
+  <section>
+    <div>
+      <h1>One shortcut.<br><em>Everyday <br>essentials.</em></h1>
+      <p>Open a project, find a file, or pick an emoji. TinySpot puts it all under your fingertips on Omarchy and Hyprland.</p>
+      <div class="buttons"></div>
+    </div>
+    <div class="keys" aria-label="Alt plus Space"><kbd>Alt</kbd><kbd>Space</kbd></div>
+  </section>
+  <dl>
+    <div><dt>f report</dt><dd>Find a report in your search folders.</dd></div>
+    <div><dt>em rocket</dt><dd>Pick a rocket emoji to copy.</dd></div>
+    <div><dt>Ctrl + K</dt><dd>See actions for the selected result.</dd></div>
+  </dl>
+  <footer>Made for Wayland <a href="https://github.com/code-sharad/tinyspot/blob/main/LICENSE">MIT license ↗</a></footer>
+</article>
+<article class="shell" hidden>
+  <section>
+    <div>
+      <small>~/ TINYSPOT</small>
+      <h1>Type less.<br>Find your <span>window.</span></h1>
+      <p>Jump straight to an open window, app, or project with a keyboard launcher for Omarchy and Hyprland.</p>
+      <div class="buttons"></div>
+    </div>
+    <div class="demo">
+      <label><span>&gt;</span><input type="search" aria-label="Filter sample results" placeholder="Try typing atlas" autocomplete="off"></label>
+      <output aria-live="polite"></output>
+      <aside>Sample results · Esc clears search</aside>
+    </div>
+  </section>
+  <footer>Alt + Space to open <span>C++20 / Qt 6 / Wayland</span></footer>
+</article>
+</main>
+<script>
+const pages = document.querySelectorAll('article');
+const buttons = document.querySelectorAll('nav button');
+pages.forEach((page,i) => {
+  page.prepend(document.querySelector('#mast').content.cloneNode(true));
+  page.querySelector('.buttons').innerHTML = '<a class="install" href="https://github.com/code-sharad/tinyspot#build-and-run">Install TinySpot ↗</a>';
+  if (i === 0) page.querySelector('.buttons').insertAdjacentHTML('beforeend',
+    '<a href="https://github.com/code-sharad/tinyspot#shortcuts">See shortcuts →</a>');
+  buttons[i].onclick = () => {
+    pages.forEach((item,j) => {
+      item.hidden = i !== j;
+      buttons[j].setAttribute('aria-pressed', String(i === j));
+    });
+  };
+});
+const input = document.querySelector('input');
+const results = document.querySelector('output');
+const samples = [['Atlas · fix-login','Worktree'],['Atlas — Editor','Window'],['Firefox','App'],['Ghostty','App'],['Change Wallpaper','System']];
+function filter() {
+  results.replaceChildren();
+  for (const [title,kind] of samples) {
+    if (!title.toLowerCase().includes(input.value.trim().toLowerCase())) continue;
+    const row = document.createElement('div');
+    row.className = 'row';
+    const tag = document.createElement('span');
+    tag.textContent = kind;
+    row.append(title,tag);
+    results.append(row);
+  }
+  if (!results.childElementCount) results.textContent = 'No matches. Try Firefox or Atlas.';
+}
+input.oninput = filter;
+input.onkeydown = event => {
+  if (event.key === 'Escape') {
+    input.value = '';
+    filter();
+  }
+};
+filter();
+</script>
+</html>
