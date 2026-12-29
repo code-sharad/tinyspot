@@ -118,6 +118,7 @@ HyprlandWindow makeWin(const QString &addr,
 
 void configureLiveBackend(Backend &backend, const QString &dir, bool launchDisabled = true) {
     backend.hyprland()->setTestMode(true);
+    backend.hyprland()->setAvailable(true);
     backend.hyprland()->setSnapshot({}, {});
     backend.omarchyControls()->setStateForTest({false, false, 0, {}});
     backend.setLaunchDisabledForTest(launchDisabled);
