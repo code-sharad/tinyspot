@@ -26,7 +26,7 @@ Describe the path in the change or test. What opens it? Where does typing go? Wh
 
 Handle the innermost applicable step and consume the event. Never let the same press reach the surface underneath.
 
-1. Let an active editor or confirmation cancel its local operation. At the Settings screen level, clear a nonempty sidebar or theme search query first; otherwise close Settings and return to search.
+1. Let an active editor or confirmation cancel its local operation. At the Settings screen level, clear a nonempty top search or theme search query first; otherwise close Settings and return to search.
 2. In Actions, Options or emoji categories, clear a nonempty filter first. With an empty filter, close the popover.
 3. In a search mode, clear the search terms while keeping the mode. From an empty mode, return to global search.
 4. In global search, clear a nonempty query. From empty search, dismiss.

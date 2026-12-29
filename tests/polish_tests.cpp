@@ -214,6 +214,7 @@ private slots:
         auto *settingsThumb = win->findChild<QQuickItem *>(QStringLiteral("settingsScrollThumb"));
         QVERIFY(paneScroll != nullptr);
         QVERIFY(settingsThumb != nullptr);
+        QTRY_VERIFY(paneScroll->height() > 200.0);
         QTRY_VERIFY(paneScroll->property("contentHeight").toReal() > paneScroll->height() + 2.0);
         QTRY_VERIFY(settingsThumb->isVisible());
         const qreal paneMaxY = paneScroll->property("contentHeight").toReal() - paneScroll->height();
